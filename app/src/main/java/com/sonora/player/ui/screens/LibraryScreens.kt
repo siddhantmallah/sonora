@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -606,6 +607,17 @@ fun DetailHeader(art: Uri?, title: String, subtitle: String, meta: String, @Draw
 
 private fun meta(songs: List<Song>) = "${songs.size} songs • ${formatLongDuration(songs.sumOf { it.durationMs })}"
 
+/** What an album or artist page shows when it isn't on this phone: a way back, and a way to find it. */
+@Composable
+private fun MissingPage(title: String, body: String, actions: UiActions, search: Boolean = false) {
+    Column(Modifier.fillMaxSize().then(Modifier.statusBarsPadding())) {
+        DetailTopBar(onBack = { actions.back() })
+        Spacer(Modifier.height(48.dp))
+        com.sonora.player.ui.components.EmptyState(L.drawable.lucide_ic_mic_vocal, title, body,
+            action = if (!search) null else ({ com.sonora.player.ui.components.AppButton(onClick = { actions.searchYouTube() }) { Text("Search") } }))
+    }
+}
+
 @Composable
 fun AlbumScreen(vm: MainViewModel, albumId: Long, actions: UiActions) {
     val albums by vm.albums.collectAsStateWithLifecycle()
@@ -614,7 +626,7 @@ fun AlbumScreen(vm: MainViewModel, albumId: Long, actions: UiActions) {
     val album = albums.firstOrNull { it.id == albumId }
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
     HeroStatusBar(list)
-    if (album == null) return
+    if (album == null) { MissingPage("This album isn't on your phone", "It may have been deleted or moved.", actions); return }
     val tracks = remember(album) { album.songs.map { com.sonora.player.data.Track.Local(it) } }
     val more = remember(album, artists) { artists.firstOrNull { it.name == album.artist }?.albums.orEmpty().filter { it.id != album.id } }
     Box(Modifier.fillMaxSize()) {
@@ -665,7 +677,10 @@ fun ArtistScreen(vm: MainViewModel, name: String, actions: UiActions) {
     val artist = artists.firstOrNull { it.name == name }
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
     HeroStatusBar(list)
-    if (artist == null) return
+    if (artist == null) {
+        MissingPage("No songs by $name on your phone", "Search YouTube Music to hear more from them.", actions, search = true)
+        return
+    }
     val tracks = remember(artist) { artist.songs.map { com.sonora.player.data.Track.Local(it) } }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = com.sonora.player.ui.components.bottomBarSpace())) {
@@ -845,8 +860,11 @@ fun TabHero(
 ) {
     val white = Color.White
     val mosaic = arts.distinct().take(6)
+    // Fluid glass: the label sits in a soft bite out of the card's top corner.
+    val shape = remember { com.sonora.player.ui.components.NotchShape(26.dp, 14.dp, topEnd = 150.dp to 40.dp) }
+    Box(Modifier.fillMaxWidth().padding(horizontal = inset, vertical = 8.dp)) {
     Box(
-        Modifier.fillMaxWidth().padding(horizontal = inset, vertical = 8.dp).clip(RoundedCornerShape(24.dp))
+        Modifier.fillMaxWidth().clip(shape)
             .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xFF3B2F8F), Color(0xFF0E7C86)))),
     ) {
         // Blurred at quarter size (same look, a fraction of the GPU work as covers load).
@@ -857,8 +875,7 @@ fun TabHero(
             ),
         )
         Column(Modifier.fillMaxWidth().padding(20.dp)) {
-            Text(label, style = MaterialTheme.typography.labelMedium, color = white.copy(alpha = 0.8f))
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(14.dp))
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(big, color = white, fontSize = 56.sp, lineHeight = 58.sp, fontWeight = FontWeight.Bold)
                 Text(" $unit", color = white.copy(alpha = 0.9f), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 8.dp))
@@ -886,6 +903,19 @@ fun TabHero(
                     }
                 }
             }
+        }
+    }
+        // In the bite: where these come from.
+        Row(
+            Modifier.align(Alignment.TopEnd).width(150.dp).height(40.dp),
+            horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LIcon(L.drawable.lucide_ic_smartphone, null, tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f), size = 14.dp)
+            Spacer(Modifier.width(6.dp))
+            Text(
+                label.lowercase().replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.SemiBold, maxLines = 1,
+            )
         }
     }
 }

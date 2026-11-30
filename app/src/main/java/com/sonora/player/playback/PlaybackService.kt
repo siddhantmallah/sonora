@@ -686,7 +686,15 @@ class PlaybackService : MediaLibraryService() {
 
     // ---------------------------------------------------------------- sleep timer
 
-    private fun setSleepTimer(minutes: Int, endOfTrack: Boolean) {
+    private fun setSleepTimer(minutes: Int, endOfTrack: Boolean) = startSleep(minutes * 60_000L, endOfTrack)
+
+    /** Adds [minutes] to what's left of the running timer (or starts one that long). */
+    private fun extendSleep(minutes: Int) {
+        val left = (sleepEndsAt - System.currentTimeMillis()).coerceAtLeast(0L)
+        startSleep(left + minutes * 60_000L, false)
+    }
+
+    private fun startSleep(durationMs: Long, endOfTrack: Boolean) {
         sleepJob?.cancel()
         sleepEndsAt = 0
         sleepEndOfTrack = false
@@ -696,10 +704,10 @@ class PlaybackService : MediaLibraryService() {
                 sleepEndOfTrack = true
                 player.pauseAtEndOfMediaItems = true
             }
-            minutes > 0 -> {
-                sleepEndsAt = System.currentTimeMillis() + minutes * 60_000L
+            durationMs > 0 -> {
+                sleepEndsAt = System.currentTimeMillis() + durationMs
                 sleepJob = scope.launch {
-                    delay(minutes * 60_000L - FADE_MS)
+                    delay(durationMs - FADE_MS)
                     // Gentle fade-out over the last seconds instead of an abrupt stop.
                     val start = player.volume
                     val steps = 20
@@ -790,10 +798,10 @@ class PlaybackService : MediaLibraryService() {
             args: Bundle,
         ): ListenableFuture<SessionResult> {
             when (customCommand.customAction) {
-                Commands.SLEEP_TIMER -> setSleepTimer(
-                    args.getInt(Commands.ARG_MINUTES, 0),
-                    args.getBoolean(Commands.ARG_END_OF_TRACK, false),
-                )
+                Commands.SLEEP_TIMER -> args.getInt(Commands.ARG_ADD_MINUTES, 0).let { add ->
+                    if (add > 0) extendSleep(add)
+                    else setSleepTimer(args.getInt(Commands.ARG_MINUTES, 0), args.getBoolean(Commands.ARG_END_OF_TRACK, false))
+                }
                 Commands.SET_OUTPUT -> {
                     // Route Sonora's audio to a specific output (-1 = let Android decide).
                     val id = args.getInt(Commands.ARG_DEVICE_ID, -1)

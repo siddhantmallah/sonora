@@ -250,12 +250,12 @@ half4 main(float2 fc) {
     if (night > 0.0) {
         float scale = res.y / 140.0;
         float2 g = fc / (3.2 * scale);
-        float2 cell = floor(g);
-        float r = hash(cell);
+        float2 starCell = floor(g);
+        float r = hash(starCell);
         if (r > 0.965) {
-            float2 sp = cell + float2(hash(cell + 7.1), hash(cell + 3.3));
+            float2 sp = starCell + float2(hash(starCell + 7.1), hash(starCell + 3.3));
             float dd = length(g - sp) * 3.2;
-            float b = pow(hash(cell + 11.0), 4.0) * 0.9 + 0.1;
+            float b = pow(hash(starCell + 11.0), 4.0) * 0.9 + 0.1;
             float tw = 0.75 + 0.25 * sin(t * (1.5 + r * 3.0) + r * 40.0);
             col += float3(0.9, 0.93, 1.0) * b * tw * exp(-dd * dd * 1.6) * night * smoothstep(0.08, 0.35, h)
                 * (1.0 - dens) * (1.0 - over) * (1.0 - haze * 0.7);
@@ -795,7 +795,7 @@ private val SkyTextShadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy
 private fun SkyRoundButton(icon: Int, label: String, onClick: () -> Unit) {
     Box(
         Modifier.size(40.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.22f))
-            .border(0.6.dp, Color.White.copy(alpha = 0.28f), CircleShape).clickable(onClickLabel = label, onClick = onClick),
+            .border(0.6.dp, Color.White.copy(alpha = 0.28f), CircleShape).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { com.sonora.player.ui.components.LIcon(icon, label, tint = Color.White, size = 19.dp) }
 }

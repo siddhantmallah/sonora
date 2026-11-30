@@ -1,5 +1,7 @@
 package com.sonora.player.ui.player
 
+import com.sonora.player.ui.components.onPressChange
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.graphics.Brush
 
 import androidx.compose.foundation.border
@@ -509,47 +511,55 @@ fun NowPlayingScreen(
                 // ---- Volume (system media volume, like Apple Music)
                 VolumeSlider()
 
-                // ---- Up next: a glass row with the next song's artwork
+                // ---- Up next and the bottom bar, as one panel of glass with a bite out of its top corner where the
+                // queue button sits; the bite closes in around it as you press, then wobbles back.
                 val next = remember(state.queue, state.currentIndex) {
                     val pos = state.queue.indexOfFirst { it.index == state.currentIndex }
                     state.queue.getOrNull(pos + 1)
                 }
-                if (next != null) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(top = 8.dp).glassPill(RoundedCornerShape(16.dp))
-                            .clickable { sheet = Sheet.QUEUE }.padding(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Artwork(next.artUri, Modifier.size(36.dp), RoundedCornerShape(8.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("Up next", style = MaterialTheme.typography.labelSmall, color = White.copy(alpha = 0.55f))
-                            Text(
-                                next.title + if (next.artist.isNotBlank()) " · ${next.artist}" else "",
-                                style = MaterialTheme.typography.bodyMedium, color = White, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            )
+                var queuePressed by remember { mutableStateOf(false) }
+                val tension by com.sonora.player.ui.components.rememberSurfaceTension(queuePressed, next?.mediaId)
+                val bite = (60f - 7f * tension).dp
+                val panel = if (next != null) com.sonora.player.ui.components.NotchShape(24.dp, (15f + 6f * tension).dp, topEnd = bite to bite)
+                    else RoundedCornerShape(26.dp)
+                Box(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 10.dp)) {
+                    Column(Modifier.fillMaxWidth().glassPill(panel)) {
+                        if (next != null) Row(
+                            Modifier.fillMaxWidth().clickable { sheet = Sheet.QUEUE }.padding(start = 10.dp, top = 10.dp, bottom = 6.dp, end = 66.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Artwork(next.artUri, Modifier.size(38.dp), RoundedCornerShape(10.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("Up next", style = MaterialTheme.typography.labelSmall, color = White.copy(alpha = 0.55f))
+                                Text(
+                                    next.title + if (next.artist.isNotBlank()) " · ${next.artist}" else "",
+                                    style = MaterialTheme.typography.bodyMedium, color = White, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
-                        LIcon(L.drawable.lucide_ic_chevron_right, null, tint = White.copy(alpha = 0.5f), size = 18.dp)
+                        // ---- Lyrics · output device · sleep (· queue, when there's no bite for it)
+                        Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { scope.launch { pager.quickScrollTo(if (pager.currentPage == 2) 0 else 2) } }) {
+                                LIcon(L.drawable.lucide_ic_mic_vocal, "Lyrics", tint = if (pager.currentPage == 2) White else White.copy(alpha = 0.6f))
+                            }
+                            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { OutputPill(vm) { sheet = Sheet.OUTPUT } }
+                            IconButton(onClick = { sheet = Sheet.SLEEP }) {
+                                LIcon(L.drawable.lucide_ic_timer, "Sleep timer",
+                                    tint = if (state.sleepEndsAt > 0 || state.sleepEndOfTrack) White else White.copy(alpha = 0.6f))
+                            }
+                            if (next == null) IconButton(onClick = { sheet = Sheet.QUEUE }) {
+                                LIcon(L.drawable.lucide_ic_list_music, "Queue", tint = White.copy(alpha = 0.6f))
+                            }
+                        }
                     }
-                }
-
-                // ---- Bottom bar: lyrics · output device · sleep · queue, in a glass capsule like the app's dock
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 10.dp).height(56.dp)
-                        .glassPill(RoundedCornerShape(26.dp)).padding(horizontal = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(onClick = { scope.launch { pager.quickScrollTo(if (pager.currentPage == 2) 0 else 2) } }) {
-                        LIcon(L.drawable.lucide_ic_mic_vocal, "Lyrics", tint = if (pager.currentPage == 2) White else White.copy(alpha = 0.6f))
-                    }
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { OutputPill(vm) { sheet = Sheet.OUTPUT } }
-                    IconButton(onClick = { sheet = Sheet.SLEEP }) {
-                        LIcon(L.drawable.lucide_ic_timer, "Sleep timer",
-                            tint = if (state.sleepEndsAt > 0 || state.sleepEndOfTrack) White else White.copy(alpha = 0.6f))
-                    }
-                    IconButton(onClick = { sheet = Sheet.QUEUE }) {
-                        LIcon(L.drawable.lucide_ic_list_music, "Queue", tint = White.copy(alpha = 0.6f))
-                    }
+                    if (next != null) Box(
+                        Modifier.align(Alignment.TopEnd).padding(top = 5.dp, end = 5.dp).size(50.dp)
+                            .onPressChange { queuePressed = it }
+                            .bounceClick("Queue", Color.Black, bounded = true, shape = CircleShape) { sheet = Sheet.QUEUE }
+                            .background(White),
+                        contentAlignment = Alignment.Center,
+                    ) { LIcon(L.drawable.lucide_ic_list_music, "Queue", tint = Color.Black, size = 22.dp) }
                 }
             }
         }
@@ -560,7 +570,7 @@ fun NowPlayingScreen(
             Sheet.OUTPUT -> OutputSheet(vm, state.audio, glass, onAudioDetails = { sheet = Sheet.AUDIO }) { sheet = Sheet.NONE }
             Sheet.AUDIO -> AudioSheet(vm, state, glass) { sheet = Sheet.NONE }
             Sheet.QUEUE -> QueueSheet(vm, state, glass) { sheet = Sheet.NONE }
-            Sheet.SLEEP -> SleepSheet(state, glass, onSet = { m, eot -> conn.setSleepTimer(m, eot) }) { sheet = Sheet.NONE }
+            Sheet.SLEEP -> SleepSheet(state, glass, onSet = { m, eot -> conn.setSleepTimer(m, eot) }, onAdd = { conn.addSleepMinutes(it) }) { sheet = Sheet.NONE }
             Sheet.STORY -> SongStorySheet(vm, state, glass) { sheet = Sheet.NONE }
             Sheet.MORE -> MoreSheet(vm, actions, state, localSong, ytSong, song != null, glass, onCollapse, onOpen = { sheet = it }) { sheet = Sheet.NONE }
             Sheet.LYRICS_SEARCH -> if (song != null) {
@@ -1302,9 +1312,11 @@ private fun androidx.compose.foundation.layout.BoxScope.LyricsSearchSheet(
     var artist by remember { mutableStateOf(song.artist) }
     var results by remember { mutableStateOf<List<LyricsCandidate>?>(null) }
     var loading by remember { mutableStateOf(false) }
+    var job by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val search = {
+        job?.cancel()
         loading = true
-        scope.launch {
+        job = scope.launch {
             // A bad answer (no connection, a Wi-Fi login page) just means no results, never a crash or a stuck spinner.
             try {
                 results = runCatching { vm.c.lyrics.search(title, artist) }.getOrDefault(emptyList())
@@ -1445,13 +1457,17 @@ private fun androidx.compose.foundation.layout.BoxScope.QueueSheet(vm: MainViewM
                 Spacer(Modifier.width(6.dp))
                 Text("Clear up next", color = Color.Black, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
             }
+            // A real switch, not a hint: shuffle on or off from right here (reordering by drag works when it's off).
             Row(
-                Modifier.height(38.dp).glassPill(RoundedCornerShape(50)).padding(horizontal = 12.dp),
+                Modifier.height(38.dp).glassPill(RoundedCornerShape(50))
+                    .then(if (state.shuffle) Modifier.border(1.dp, White.copy(alpha = 0.7f), RoundedCornerShape(50)) else Modifier)
+                    .clickable(onClickLabel = if (state.shuffle) "Turn shuffle off" else "Turn shuffle on") { conn.toggleShuffle() }
+                    .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                LIcon(if (canReorder) L.drawable.lucide_ic_grip_vertical else L.drawable.lucide_ic_shuffle, null, tint = White.copy(alpha = 0.85f), size = 16.dp)
+                LIcon(L.drawable.lucide_ic_shuffle, null, tint = White.copy(alpha = if (state.shuffle) 1f else 0.85f), size = 16.dp)
                 Spacer(Modifier.width(6.dp))
-                Text(if (canReorder) "Drag to reorder" else "Shuffle is on", color = White, style = MaterialTheme.typography.labelLarge)
+                Text(if (state.shuffle) "Shuffle on" else "Shuffle", color = White, style = MaterialTheme.typography.labelLarge)
             }
         }
 
@@ -1687,7 +1703,7 @@ private fun androidx.compose.foundation.layout.BoxScope.SongStorySheet(
 
 @Composable
 private fun androidx.compose.foundation.layout.BoxScope.SleepSheet(
-    state: PlayerState, haze: dev.chrisbanes.haze.HazeState, onSet: (Int, Boolean) -> Unit, onDismiss: () -> Unit,
+    state: PlayerState, haze: dev.chrisbanes.haze.HazeState, onSet: (Int, Boolean) -> Unit, onAdd: (Int) -> Unit, onDismiss: () -> Unit,
 ) {
     val now by produceState(System.currentTimeMillis()) { while (true) { value = System.currentTimeMillis(); delay(1000) } }
     val running = state.sleepEndsAt > now
@@ -1701,10 +1717,11 @@ private fun androidx.compose.foundation.layout.BoxScope.SleepSheet(
     val lit = when {
         !active -> null
         state.sleepEndOfTrack -> 0
-        else -> picked?.takeIf { it > 0 } ?: choices.filter { it > 0 }.minBy { kotlin.math.abs(it * 60_000L - left) }
+        else -> picked?.takeIf { it > 0 } ?: choices.filter { it > 0 }.firstOrNull { it * 60_000L >= left - 1_000 } ?: 90
     }
     // The dial shows time left out of the length you picked (or out of the closest preset when reopened).
-    val total = ((lit ?: 0).takeIf { it > 0 } ?: 90) * 60_000L
+    // (Never less than what's left, so after "+10 min" the ring doesn't sit full.)
+    val total = maxOf(((lit ?: 0).takeIf { it > 0 } ?: 90) * 60_000L, left)
     val fraction by androidx.compose.animation.core.animateFloatAsState(
         when { state.sleepEndOfTrack -> 1f; running -> (left.toFloat() / total).coerceIn(0f, 1f); else -> 0f },
         androidx.compose.animation.core.tween(600), label = "sleepDial",
@@ -1775,7 +1792,9 @@ private fun androidx.compose.foundation.layout.BoxScope.SleepSheet(
                     choices.forEach { m ->
                         val on = m == lit
                         Box(
-                            Modifier.weight(1f).fillMaxHeight().clip(shape).clickable {
+                            Modifier.weight(1f).fillMaxHeight().clip(shape)
+                                .semantics { selected = on; contentDescription = if (m == 0) "End of this song" else "$m minutes" }
+                                .clickable(role = androidx.compose.ui.semantics.Role.Tab) {
                                 picked = m
                                 if (m == 0) onSet(0, true) else onSet(m, false)
                             },
@@ -1800,7 +1819,7 @@ private fun androidx.compose.foundation.layout.BoxScope.SleepSheet(
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (running) Row(
-                        Modifier.height(42.dp).glassPill(shape).clickable { onSet((left / 60_000L).toInt() + 10, false) }.padding(horizontal = 16.dp),
+                        Modifier.height(42.dp).glassPill(shape).clickable { picked = null; onAdd(10) }.padding(horizontal = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         LIcon(L.drawable.lucide_ic_plus, null, tint = White, size = 16.dp)

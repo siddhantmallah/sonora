@@ -390,6 +390,11 @@ fun SettingsScreen(vm: MainViewModel, actions: UiActions) {
 
         IosGroup("Updates", largeTitle = true, footer = "Updates come from Sonora's GitHub releases. Android only installs them when they're signed by Sonora, and asks you to confirm.") {
             row { com.sonora.player.ui.components.UpdatePanel(vm.c.updater) }
+            row {
+                IosRow("What's new", L.drawable.lucide_ic_sparkles, IosColors.Pink, subtitle = "What's new and fixed in Sonora ${com.sonora.player.BuildConfig.VERSION_NAME}") {
+                    com.sonora.player.ui.components.WhatsNewUi.show(androidx.compose.ui.geometry.Offset(0.5f, 0.8f))
+                }
+            }
         }
         com.sonora.player.ui.components.MadeWithLove()
     }

@@ -1,5 +1,7 @@
 package com.sonora.player.ui.screens
 
+import com.sonora.player.ui.components.liquidNeck
+import com.sonora.player.ui.components.bounceClick
 import androidx.compose.foundation.border
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.shadow
@@ -202,37 +204,70 @@ fun SearchScreen(vm: MainViewModel, actions: UiActions) {
 @Composable
 private fun SearchField(query: String, onChange: (String) -> Unit, onSubmit: () -> Unit, onFocus: (Boolean) -> Unit) {
     val focus = remember { FocusRequester() }
-    Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 10.dp)
-            .height(44.dp).clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-            .clickable { runCatching { focus.requestFocus() } }
-            .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    val fill = MaterialTheme.colorScheme.surfaceContainerHighest
+    // Fluid: once you type, a round Search button splits off the end of the bar like a drop pulling away, joined by a
+    // neck of liquid that thins and lets go.
+    val split by androidx.compose.animation.core.animateFloatAsState(
+        if (query.isNotEmpty()) 1f else 0f,
+        androidx.compose.animation.core.spring(dampingRatio = 0.55f, stiffness = 260f), label = "searchSplit",
+    )
+    val h = 48.dp
+    val gap = 8.dp
+    androidx.compose.foundation.layout.BoxWithConstraints(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 10.dp).height(h),
     ) {
-        LIcon(L.drawable.lucide_ic_search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, size = 18.dp)
-        Spacer(Modifier.width(8.dp))
-        Box(Modifier.weight(1f)) {
-            if (query.isEmpty()) {
-                Text("Songs, artists, albums, lyrics", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val wPx = with(density) { maxWidth.toPx() }
+        val hPx = with(density) { h.toPx() }
+        val gapPx = with(density) { gap.toPx() }
+        val fieldRight = wPx - split * (hPx + gapPx)
+        val cx = wPx - hPx / 2
+        // The bar, the drop and the neck between them, all one liquid.
+        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+            val r = hPx / 2
+            drawRoundRect(fill, size = androidx.compose.ui.geometry.Size(fieldRight.coerceAtLeast(hPx), hPx), cornerRadius = androidx.compose.ui.geometry.CornerRadius(r))
+            if (split > 0.02f) {
+                drawCircle(fill, r * split.coerceIn(0f, 1f).let { 0.55f + 0.45f * it }, androidx.compose.ui.geometry.Offset(cx, r))
+                liquidNeck(fieldRight, cx, r, r, fill, gapPx * 1.4f)
             }
-            androidx.compose.foundation.text.BasicTextField(
-                value = query, onValueChange = onChange, singleLine = true,
-                textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
-                cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
-                modifier = Modifier.fillMaxWidth().focusRequester(focus)
-                    .onFocusChanged { onFocus(it.isFocused) },
-            )
         }
-        if (query.isNotEmpty()) {
-            Box(
-                Modifier.size(20.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f))
-                    .clickable { onChange("") },
-                contentAlignment = Alignment.Center,
-            ) { LIcon(L.drawable.lucide_ic_x, "Clear", tint = MaterialTheme.colorScheme.surface, size = 13.dp) }
+        Row(
+            Modifier.width(with(density) { fieldRight.coerceAtLeast(hPx).toDp() }).fillMaxHeight()
+                .clip(RoundedCornerShape(50))
+                .clickable { runCatching { focus.requestFocus() } }
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LIcon(L.drawable.lucide_ic_search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, size = 18.dp)
+            Spacer(Modifier.width(8.dp))
+            Box(Modifier.weight(1f)) {
+                if (query.isEmpty()) {
+                    Text("Songs, artists, albums, lyrics", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+                }
+                androidx.compose.foundation.text.BasicTextField(
+                    value = query, onValueChange = onChange, singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus)
+                        .onFocusChanged { onFocus(it.isFocused) },
+                )
+            }
+            if (query.isNotEmpty()) {
+                Box(
+                    Modifier.size(22.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f))
+                        .clickable { onChange("") },
+                    contentAlignment = Alignment.Center,
+                ) { LIcon(L.drawable.lucide_ic_x, "Clear", tint = MaterialTheme.colorScheme.surface, size = 13.dp) }
+            }
         }
+        // The drop: search now.
+        if (split > 0.5f) Box(
+            Modifier.align(Alignment.CenterEnd).size(h).graphicsLayer { alpha = ((split - 0.5f) / 0.4f).coerceIn(0f, 1f) }
+                .bounceClick("Search", shape = CircleShape, onClick = onSubmit),
+            contentAlignment = Alignment.Center,
+        ) { LIcon(L.drawable.lucide_ic_arrow_right, null, tint = MaterialTheme.colorScheme.onSurface, size = 20.dp) }
     }
 }
 

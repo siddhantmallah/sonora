@@ -1,5 +1,10 @@
 package com.sonora.player.ui.player
 
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -106,7 +111,7 @@ fun VolumeSlider(
                 .pointerInput(Unit) {
                     detectHorizontalDragGestures(
                         onDragStart = { dragging = true; set(it.x / size.width, always = true) },
-                        onDragEnd = { dragging = false },
+                        onDragEnd = { dragging = false; if (sentStep[0] >= 0) level = sentStep[0] / max.toFloat() },
                         onDragCancel = { dragging = false },
                     ) { ch, _ -> ch.consume(); set(ch.position.x / size.width) }
                 },
@@ -166,6 +171,8 @@ fun androidx.compose.foundation.layout.BoxScope.OutputSheet(
     onDismiss: () -> Unit,
 ) {
     val output by vm.output.collectAsStateWithLifecycle()
+    // While casting, the music plays on the TV or speaker, so that's the device at the top (and its own volume rules).
+    val casting by com.sonora.player.cast.CastState.target.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var choices by remember { mutableStateOf(vm.c.output.availableOutputs()) }
     var selected by remember { mutableStateOf(vm.c.output.preferredDeviceId) }
@@ -186,30 +193,39 @@ fun androidx.compose.foundation.layout.BoxScope.OutputSheet(
                     Modifier.size(70.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.14f))
                         .border(0.6.dp, Color.White.copy(alpha = 0.25f), CircleShape),
                     contentAlignment = Alignment.Center,
-                ) { LIcon(iconFor(output.type), null, tint = Color.White, size = 32.dp) }
+                ) { LIcon(if (casting != null) L.drawable.lucide_ic_cast else iconFor(output.type), null, tint = Color.White, size = 32.dp) }
             }
             Spacer(Modifier.height(12.dp))
             Text(
-                if (output.type == OutputType.SPEAKER) "This phone" else output.deviceName ?: output.type.label,
+                casting?.name ?: if (output.type == OutputType.SPEAKER) "This phone" else output.deviceName ?: output.type.label,
                 style = MaterialTheme.typography.titleLarge, color = Color.White, fontWeight = FontWeight.SemiBold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             val codec = output.codec
+            val link = when {
+                casting != null -> if (casting?.kind == com.sonora.player.cast.CastTarget.Kind.GOOGLE_CAST) "Google Cast" else "DLNA"
+                codec != null -> listOfNotNull(codec.name, codec.detail, codec.sampleRateHz.takeIf { it > 0 }?.let { AudioInfo.khz(it) })
+                    .joinToString(" · ")
+                output.type == OutputType.BLUETOOTH -> "Bluetooth"
+                output.type == OutputType.USB -> if (output.bitPerfectActive) "USB DAC · bit-perfect" else "USB DAC"
+                else -> output.type.label
+            }
+            // The song's own format, then how it reaches the device; once when they're the same (AAC over AAC).
+            val src = audio.summary
             Text(
-                when {
-                    codec != null -> listOfNotNull(codec.name, codec.detail, codec.sampleRateHz.takeIf { it > 0 }?.let { AudioInfo.khz(it) })
-                        .joinToString(" · ")
-                    output.type == OutputType.BLUETOOTH -> "Bluetooth"
-                    output.type == OutputType.USB -> if (output.bitPerfectActive) "USB DAC · bit-perfect" else "USB DAC"
-                    else -> output.type.label
-                } + (audio.summary?.let { " · $it" } ?: ""),
+                if (src == null || src == link) link else "$src → $link",
                 color = dim, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.clip(RoundedCornerShape(50)).clickable(onClick = onAudioDetails).padding(horizontal = 10.dp, vertical = 4.dp),
+                modifier = Modifier.clip(RoundedCornerShape(50))
+                    .clickable(onClickLabel = "Audio details", role = androidx.compose.ui.semantics.Role.Button, onClick = onAudioDetails)
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
             )
 
             // ---- Volume: a thick bar of glass that fills with light.
-            Spacer(Modifier.height(18.dp))
-            GlassVolumeBar()
+            // The phone's volume; a cast device keeps its own (its remote, or the TV's buttons).
+            if (casting == null) {
+                Spacer(Modifier.height(18.dp))
+                GlassVolumeBar()
+            }
         }
 
         // ---- Where the sound goes.
@@ -261,8 +277,19 @@ private fun GlassVolumeBar() {
     }
     val shown by androidx.compose.animation.core.animateFloatAsState(level, androidx.compose.animation.core.spring(stiffness = if (dragging) 3000f else 400f), label = "vol")
     val shape = RoundedCornerShape(18.dp)
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+    // Where the icon and the % sit, as a share of the bar, so each turns dark only once the light actually reaches it.
+    val iconEdge = with(androidx.compose.ui.platform.LocalDensity.current) { (16.dp + 10.dp).toPx() / constraints.maxWidth.coerceAtLeast(1) }
+    val textEdge = with(androidx.compose.ui.platform.LocalDensity.current) { 1f - (16.dp + 30.dp).toPx() / constraints.maxWidth.coerceAtLeast(1) }
     Box(
-        Modifier.fillMaxWidth().height(52.dp).clip(shape).background(Color.White.copy(alpha = 0.10f))
+        Modifier.fillMaxWidth().height(52.dp)
+            .semantics(mergeDescendants = true) {
+                contentDescription = "Volume"
+                stateDescription = "${kotlin.math.round(level * 100).toInt()}%"
+                progressBarRangeInfo = androidx.compose.ui.semantics.ProgressBarRangeInfo(level, 0f..1f, steps = (max - 1).coerceAtLeast(0))
+                setProgress { set(it, always = true); true }
+            }
+            .clip(shape).background(Color.White.copy(alpha = 0.10f))
             .border(0.6.dp, Color.White.copy(alpha = 0.16f), shape)
             .pointerInput(Unit) { detectTapGestures { set(it.x / size.width, always = true) } }
             .pointerInput(Unit) {
@@ -279,15 +306,16 @@ private fun GlassVolumeBar() {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             LIcon(
                 if (level < 0.01f) L.drawable.lucide_ic_volume_x else if (level < 0.5f) L.drawable.lucide_ic_volume_1 else L.drawable.lucide_ic_volume_2,
-                "Volume", tint = if (shown > 0.08f) Color.Black.copy(alpha = 0.75f) else Color.White, size = 20.dp,
+                null, tint = if (shown > iconEdge) Color.Black.copy(alpha = 0.75f) else Color.White, size = 20.dp,
             )
             Spacer(Modifier.weight(1f))
             Text(
                 "${kotlin.math.round(level * 100).toInt()}%",
-                color = if (shown > 0.9f) Color.Black.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.75f),
+                color = if (shown > textEdge) Color.Black.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.75f),
                 style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
             )
         }
+    }
     }
 }
 

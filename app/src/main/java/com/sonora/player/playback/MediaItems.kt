@@ -21,6 +21,8 @@ object Commands {
     const val ARG_DEVICE_ID = "device_id"
     const val ARG_MINUTES = "minutes"
     const val ARG_END_OF_TRACK = "end_of_track"
+    /** Adds this many minutes to the running sleep timer (to the exact time left, not rounded). */
+    const val ARG_ADD_MINUTES = "add_minutes"
 }
 
 /** Keys of the session extras the service publishes to every controller. */

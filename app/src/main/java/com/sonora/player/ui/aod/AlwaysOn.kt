@@ -243,7 +243,8 @@ class AlwaysOnActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setShowWhenLocked(true)
+        if (android.os.Build.VERSION.SDK_INT >= 27) setShowWhenLocked(true)
+        else @Suppress("DEPRECATION") window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val drive = intent.getBooleanExtra(EXTRA_DRIVE, false)
         // On the road it has to read in daylight: keep your normal brightness there.

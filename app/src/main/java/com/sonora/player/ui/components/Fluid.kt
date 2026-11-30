@@ -1,0 +1,261 @@
+package com.sonora.player.ui.components
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.hypot
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/*
+ * Fluid shapes: glass that looks poured rather than cut. Corners are rounded both ways, so a card can have a bite
+ * taken out of it (with soft inner corners) for a button to sit in, and a bubble can flow out of the screen's edge.
+ */
+
+/**
+ * A closed outline through [points], each corner rounded by its radius in [radii] (px). Works for outer and inner
+ * corners alike: an inner corner gets a soft fillet. A radius is limited by its edges, sharing an edge with the
+ * neighbouring corner when that one is rounded too.
+ */
+fun roundedPolygon(points: List<Offset>, radii: List<Float>): Path {
+    val n = points.size
+    val path = Path()
+    if (n < 3) return path
+    val k = 0.5523f // a cubic that matches a quarter circle
+    fun len(a: Offset, b: Offset) = hypot(b.x - a.x, b.y - a.y)
+    val r = FloatArray(n) { i ->
+        val p = points[(i - 1 + n) % n]; val v = points[i]; val nx = points[(i + 1) % n]
+        val prevShare = if (radii[(i - 1 + n) % n] > 0f) 0.5f else 1f
+        val nextShare = if (radii[(i + 1) % n] > 0f) 0.5f else 1f
+        min(radii[i], min(len(p, v) * prevShare, len(v, nx) * nextShare)).coerceAtLeast(0f)
+    }
+    for (i in 0..n) {
+        val idx = i % n
+        val p = points[(idx - 1 + n) % n]; val v = points[idx]; val nx = points[(idx + 1) % n]
+        val a = v + (p - v) * (r[idx] / len(p, v).coerceAtLeast(0.001f))
+        val b = v + (nx - v) * (r[idx] / len(v, nx).coerceAtLeast(0.001f))
+        if (i == 0) path.moveTo(b.x, b.y)
+        else {
+            path.lineTo(a.x, a.y)
+            if (r[idx] > 0f) path.cubicTo(
+                a.x + (v.x - a.x) * k, a.y + (v.y - a.y) * k,
+                b.x + (v.x - b.x) * k, b.y + (v.y - b.y) * k,
+                b.x, b.y,
+            )
+        }
+    }
+    path.close()
+    return path
+}
+
+/**
+ * A rounded card with a soft bite out of its top-end and/or bottom-end corner, for a button or a label to nest in,
+ * like a drop that has pulled back from it.
+ */
+class NotchShape(
+    private val corner: Dp,
+    private val fillet: Dp,
+    private val topEnd: Pair<Dp, Dp>? = null,
+    private val bottomEnd: Pair<Dp, Dp>? = null,
+) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline = with(density) {
+        val w = size.width; val h = size.height
+        val c = corner.toPx(); val f = fillet.toPx()
+        val pts = ArrayList<Offset>(8); val rs = ArrayList<Float>(8)
+        fun add(x: Float, y: Float, r: Float) { pts += Offset(x, y); rs += r }
+        add(0f, 0f, c)
+        if (topEnd != null) {
+            val nw = topEnd.first.toPx(); val nh = topEnd.second.toPx()
+            add(w - nw, 0f, c); add(w - nw, nh, f); add(w, nh, c)
+        } else add(w, 0f, c)
+        if (bottomEnd != null) {
+            val nw = bottomEnd.first.toPx(); val nh = bottomEnd.second.toPx()
+            add(w, h - nh, c); add(w - nw, h - nh, f); add(w - nw, h, c)
+        } else add(w, h, c)
+        add(0f, h, c)
+        var path = roundedPolygon(pts, rs)
+        if (layoutDirection == LayoutDirection.Rtl) {
+            path = Path().apply { addPath(path) }.also { it.transform(androidx.compose.ui.graphics.Matrix().apply { scale(-1f, 1f); translate(-w, 0f) }) }
+        }
+        Outline.Generic(path)
+    }
+}
+
+/**
+ * A bubble glued to the screen's end edge: a pill whose end flares into the edge with soft fillets, the way a drop
+ * clings to glass. [fillet] is the flare's size in px.
+ */
+class EdgeBubbleShape(private val fillet: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val w = size.width; val h = size.height
+        val f = min(fillet, h / 4f)
+        val body = h - 2 * f
+        val path = roundedPolygon(
+            listOf(Offset(w, 0f), Offset(w, f), Offset(0f, f), Offset(0f, h - f), Offset(w, h - f), Offset(w, h)),
+            listOf(0f, f, body / 2, body / 2, f, 0f),
+        )
+        if (layoutDirection == LayoutDirection.Rtl) path.transform(androidx.compose.ui.graphics.Matrix().apply { scale(-1f, 1f); translate(-w, 0f) })
+        return Outline.Generic(path)
+    }
+}
+
+/**
+ * A bubble that squeezes out of the screen's end edge like liquid, settles with a wobble, and draws back in when you
+ * swipe it away. [visible] false pours it back into the edge.
+ */
+@Composable
+fun BoxScope.EdgeBubble(
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+    color: Color = Color.White,
+    label: String,
+    onClick: () -> Unit,
+    onDismiss: () -> Unit,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val grow = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val flare = with(density) { 12.dp.toPx() }
+    LaunchedEffect(visible) {
+        if (visible) {
+            delay(450)
+            // Out it comes, overshooting a little like a drop let go.
+            grow.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = 170f))
+            // Two soft pulses so it catches the eye, then it rests.
+            repeat(2) {
+                delay(2600)
+                grow.animateTo(0.9f, tween(220))
+                grow.animateTo(1f, spring(dampingRatio = 0.4f, stiffness = 260f))
+            }
+        } else grow.animateTo(0f, tween(260))
+    }
+    if (!visible && grow.value == 0f) return
+    Box(
+        modifier.align(Alignment.TopEnd)
+            // Measured at full size, shown at the current share of its width: it pours out from the edge.
+            .layout { measurable, constraints ->
+                val p = measurable.measure(constraints)
+                val g = grow.value.coerceAtLeast(0f)
+                val w = (p.width * g).roundToInt().coerceAtLeast(0)
+                layout(w, p.height) { p.placeRelative(w - p.width, 0) }
+            }
+            .graphicsLayer {
+                // A touch of squash as it stretches: taller when narrow, settling round.
+                val g = grow.value
+                scaleY = 1f + (1f - g.coerceIn(0f, 1f)) * 0.18f + (g - 1f).coerceAtLeast(0f) * -0.25f
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0.5f)
+            }
+            .shadow(10.dp, EdgeBubbleShape(flare), clip = false, ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.25f))
+            .background(color, EdgeBubbleShape(flare))
+            .clip(EdgeBubbleShape(flare))
+            .pointerInput(Unit) {
+                var dx = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { dx = 0f },
+                    onDragEnd = { if (dx > 40f) scope.launch { grow.animateTo(0f, tween(220)); onDismiss() } else scope.launch { grow.animateTo(1f, spring(dampingRatio = 0.5f)) } },
+                ) { ch, d -> ch.consume(); dx += d; scope.launch { grow.snapTo((1f - dx.coerceAtLeast(0f) / 400f).coerceIn(0.2f, 1f)) } }
+            }
+            .clickable(onClickLabel = label, role = Role.Button, onClick = onClick),
+    ) {
+        Row(
+            Modifier.padding(start = 16.dp, end = 22.dp, top = 12.dp + with(density) { flare.toDp() }, bottom = 12.dp + with(density) { flare.toDp() })
+                .graphicsLayer { alpha = ((grow.value - 0.55f) / 0.45f).coerceIn(0f, 1f) },
+            verticalAlignment = Alignment.CenterVertically,
+            content = content,
+        )
+    }
+}
+
+// ---------------------------------------------------------------- liquid motion
+
+/** Calls [onChange] when a finger lands on this element and lifts off, without taking the touch from its click. */
+fun Modifier.onPressChange(onChange: (Boolean) -> Unit): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false)
+        onChange(true)
+        waitForUpOrCancellation()
+        onChange(false)
+    }
+}
+
+/**
+ * Surface tension for a bite and the button nested in it: 0 at rest, rising to 1 while the button is pressed (the
+ * bite closes in around it) and springing back with a wobble when let go. It also ripples once whenever [pulse]
+ * changes (play turning to pause, say).
+ */
+@Composable
+fun rememberSurfaceTension(pressed: Boolean, pulse: Any? = null): androidx.compose.runtime.State<Float> {
+    val a = remember { Animatable(0f) }
+    LaunchedEffect(pressed) {
+        if (pressed) a.animateTo(1f, spring(dampingRatio = 0.8f, stiffness = 900f))
+        else a.animateTo(0f, spring(dampingRatio = 0.32f, stiffness = 300f))
+    }
+    val first = remember { booleanArrayOf(true) }
+    LaunchedEffect(pulse) {
+        if (first[0]) { first[0] = false; return@LaunchedEffect }
+        a.animateTo(0.7f, tween(90))
+        a.animateTo(0f, spring(dampingRatio = 0.3f, stiffness = 260f))
+    }
+    return a.asState()
+}
+
+/**
+ * Two drops joined by a neck of liquid that thins as they pull apart: the end of a pill ([fieldRight], radius
+ * [r] about [cy]) and a circle of the same radius centred at [cx]. Nothing is drawn once they've parted.
+ */
+fun androidx.compose.ui.graphics.drawscope.DrawScope.liquidNeck(fieldRight: Float, cx: Float, cy: Float, r: Float, color: Color, breakGap: Float) {
+    val x1 = fieldRight - r
+    val d = cx - x1
+    val gap = d - 2 * r
+    if (gap > breakGap || d <= 0f) return
+    // Full thickness while overlapping, pinching to nothing at the break.
+    val w = (r * (1f - ((gap + r * 0.6f) / (breakGap + r * 0.6f)).coerceIn(0f, 1f))).let { it * it / r }
+    if (w < 0.5f) return
+    val th = Math.toRadians(52.0)
+    val cs = (r * kotlin.math.cos(th)).toFloat(); val sn = (r * kotlin.math.sin(th)).toFloat()
+    val xm = (x1 + cx) / 2
+    val p = Path().apply {
+        moveTo(x1 + cs, cy - sn)
+        quadraticTo(xm, 2 * (cy - w) - (cy - sn), cx - cs, cy - sn)
+        lineTo(cx - cs, cy + sn)
+        quadraticTo(xm, 2 * (cy + w) - (cy + sn), x1 + cs, cy + sn)
+        close()
+    }
+    drawPath(p, color)
+}

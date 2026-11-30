@@ -287,6 +287,7 @@ private fun EqCurve(eq: EqInfo, levels: List<Int>, modifier: Modifier = Modifier
             pts.forEach { drawLine(grid.copy(alpha = 0.35f), Offset(it.x, pad), Offset(it.x, size.height - pad), 1f) }
 
             // Smooth curve through the band points, flat out to the edges.
+            if (pts.isEmpty()) return@Canvas
             val curve = Path().apply {
                 moveTo(0f, pts.first().y)
                 lineTo(pts.first().x, pts.first().y)

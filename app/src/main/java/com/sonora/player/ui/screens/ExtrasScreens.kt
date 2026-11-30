@@ -183,10 +183,12 @@ fun ReplayScreen(vm: MainViewModel, actions: UiActions) {
 
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
     HeroStatusBar(list)
-    val topTracks = remember(stats) { stats?.topSongs.orEmpty().mapNotNull { vm.trackOf(it.first) } }
+    // Songs with their play counts, kept together (a song that no longer resolves drops out with its count).
+    val topPairs = remember(stats) { stats?.topSongs.orEmpty().mapNotNull { (e, n) -> vm.trackOf(e)?.let { it to n } } }
+    val topTracks = remember(topPairs) { topPairs.map { it.first } }
     val share: () -> Unit = {
-        scope.launch {
-            val bmp = layer.toImageBitmap().asAndroidBitmap()
+        if (layer.size != androidx.compose.ui.unit.IntSize.Zero) scope.launch {
+            val bmp = runCatching { layer.toImageBitmap().asAndroidBitmap() }.getOrNull() ?: return@launch
             val file = withContext(Dispatchers.IO) {
                 File(context.cacheDir, "share").apply { mkdirs() }.let { dir ->
                     File(dir, "sonora-replay.png").also { f -> f.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } }
@@ -239,7 +241,7 @@ fun ReplayScreen(vm: MainViewModel, actions: UiActions) {
                                 contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 itemsIndexed(topTracks, key = { _, t -> "top-${t.key}" }) { i, t ->
-                                    val plays = s.topSongs.getOrNull(i)?.second ?: 0
+                                    val plays = topPairs.getOrNull(i)?.second ?: 0
                                     Column(Modifier.width(140.dp).clickable { vm.playTracks(topTracks, i) }) {
                                         Box {
                                             Artwork(t.art, Modifier.size(140.dp), RoundedCornerShape(12.dp))

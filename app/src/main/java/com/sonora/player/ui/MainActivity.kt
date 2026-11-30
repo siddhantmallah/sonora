@@ -1,6 +1,7 @@
 package com.sonora.player.ui
 
 import com.sonora.player.ui.components.bounceClick
+import com.sonora.player.ui.components.onPressChange
 
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -196,7 +197,11 @@ class MainActivity : ComponentActivity() {
                     SonoraAppUi(vm, openPlayer)
                     if (inMapMode.value) com.sonora.player.ui.drive.MapModeWindow(vm)
                     // Offers a newer release from GitHub (checked quietly, at most every few hours).
-                    else com.sonora.player.ui.components.UpdatePrompt(vm.c.updater)
+                    else {
+                        com.sonora.player.ui.components.UpdatePrompt(vm.c.updater)
+                        // After an update: what's new and what's fixed (offered by a bubble on Home).
+                        com.sonora.player.ui.components.WhatsNewHost()
+                    }
                 }
             }
         }
@@ -574,8 +579,9 @@ private fun AppNavHost(nav: NavHostController, actions: UiActions, modifier: Mod
     NavHost(
         nav, startDestination = Routes.HOME, modifier = modifier,
         enterTransition = {
-            if (betweenTabs()) androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(110))
-            else androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(240, easing = backEase)) { it }
+            if (betweenTabs()) androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(160)) +
+                androidx.compose.animation.scaleIn(androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 500f), initialScale = 0.97f)
+            else androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.spring(dampingRatio = 0.86f, stiffness = 420f, visibilityThreshold = androidx.compose.ui.unit.IntOffset(1, 1))) { it }
         },
         exitTransition = {
             if (betweenTabs()) androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(80))
@@ -695,20 +701,47 @@ private fun Dock(
     ) { compact ->
         if (compact) {
             CollapsedDock(nav, actions, state, connection, haze, glass, miniAlpha, onExpand, onOpen)
-        } else Column(
+        } else Box(
             Modifier.fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(start = 12.dp, end = 12.dp, bottom = 8.dp)
-                .shadow(12.dp, shape, ambientColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f), spotColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f))
-                .clip(shape)
-                .hazeBlur(dev.chrisbanes.haze.HazeInput.Sources(haze), glass)
-                .border(0.6.dp, glassRim(), shape)
-                .animateContentSize(androidx.compose.animation.core.spring(stiffness = 500f)),
+                .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
         ) {
-            if (state.hasMedia) {
-                Box(Modifier.graphicsLayer { alpha = miniAlpha() }) { NowPlayingRow(state, connection, onOpen) }
+            // Fluid glass: play/pause sits in a bite out of the dock's top corner, and the bite closes in around it
+            // while you press, then wobbles back like liquid (and ripples when play turns to pause).
+            var pressed by remember { mutableStateOf(false) }
+            val tension by com.sonora.player.ui.components.rememberSurfaceTension(pressed, state.isPlaying)
+            val bite = (64f - 7f * tension).dp
+            val dockShape = if (state.hasMedia) com.sonora.player.ui.components.NotchShape(26.dp, (16f + 6f * tension).dp, topEnd = bite to (bite - 2.dp))
+                else shape
+            Column(
+                Modifier.fillMaxWidth()
+                    .shadow(12.dp, dockShape, ambientColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f), spotColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f))
+                    .clip(dockShape)
+                    .hazeBlur(dev.chrisbanes.haze.HazeInput.Sources(haze), glass)
+                    .border(0.6.dp, glassRim(), dockShape)
+                    .animateContentSize(androidx.compose.animation.core.spring(stiffness = 500f)),
+            ) {
+                if (state.hasMedia) {
+                    Box(Modifier.graphicsLayer { alpha = miniAlpha() }) { NowPlayingRow(state, connection, onOpen, inBite = true) }
+                }
+                DockTabs(nav, actions)
             }
-            DockTabs(nav, actions)
+            if (state.hasMedia) {
+                val fill = MaterialTheme.colorScheme.onSurface
+                Box(
+                    Modifier.align(Alignment.TopEnd).padding(top = 5.dp, end = 6.dp).size(52.dp)
+                        .graphicsLayer { alpha = miniAlpha() }
+                        .shadow(8.dp, CircleShape, ambientColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.4f), spotColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.4f))
+                        .onPressChange { pressed = it }
+                        .bounceClick("Play or pause", shape = CircleShape) { connection.togglePlay() }
+                        .background(fill, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    androidx.compose.animation.Crossfade(state.isPlaying, label = "miniPlay") { playing ->
+                        LIcon(if (playing) L.drawable.lucide_ic_pause else L.drawable.lucide_ic_play, if (playing) "Pause" else "Play", tint = MaterialTheme.colorScheme.surface, size = 22.dp)
+                    }
+                }
+            }
         }
     }
 }
@@ -819,7 +852,7 @@ private fun DockTabs(nav: NavHostController, actions: UiActions) {
 }
 
 @Composable
-private fun NowPlayingRow(state: PlayerState, connection: PlayerConnection, onOpen: () -> Unit) {
+private fun NowPlayingRow(state: PlayerState, connection: PlayerConnection, onOpen: () -> Unit, inBite: Boolean = false) {
     // Polled often enough to look continuous, with no animation left running. Under the full player the
     // line can't be seen, so it stops polling until the player is pulled down again.
     val covered = com.sonora.player.ui.components.LocalPlayerCovering.current.value
@@ -865,7 +898,7 @@ private fun NowPlayingRow(state: PlayerState, connection: PlayerConnection, onOp
             },
     ) {
         Row(
-            Modifier.fillMaxWidth().height(60.dp).padding(start = 10.dp, end = 4.dp)
+            Modifier.fillMaxWidth().height(60.dp).padding(start = 10.dp, end = if (inBite) 66.dp else 4.dp)
                 .graphicsLayer { translationX = dragX * 0.35f; alpha = 1f - (kotlin.math.abs(dragX) / 700f).coerceAtMost(0.6f) },
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -881,7 +914,7 @@ private fun NowPlayingRow(state: PlayerState, connection: PlayerConnection, onOp
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Box(Modifier.size(48.dp).bounceClick("Play or pause") { connection.togglePlay() }, contentAlignment = Alignment.Center) {
+            if (!inBite) Box(Modifier.size(48.dp).bounceClick("Play or pause") { connection.togglePlay() }, contentAlignment = Alignment.Center) {
                 LIcon(if (state.isPlaying) L.drawable.lucide_ic_pause else L.drawable.lucide_ic_play, "Play/pause", size = 24.dp)
             }
             Box(Modifier.size(48.dp).bounceClick("Next") { connection.next() }, contentAlignment = Alignment.Center) { LIcon(L.drawable.lucide_ic_skip_forward, "Next", size = 22.dp) }

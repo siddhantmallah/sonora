@@ -2,6 +2,10 @@ package com.sonora.player.ui.screens
 
 import androidx.compose.runtime.remember
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.border
+import androidx.compose.ui.geometry.Offset
+import com.sonora.player.ui.components.bounceClick
+import com.sonora.player.ui.components.onPressChange
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsTopHeight
@@ -71,6 +75,8 @@ import com.sonora.player.ui.youtube.shelves
 import com.sonora.player.youtube.hiResThumb
 import java.util.Calendar
 import com.composables.icons.lucide.R as L
+import com.sonora.player.ui.components.EdgeBubble
+import com.sonora.player.ui.components.WhatsNewUi
 
 @Composable
 fun HomeScreen(vm: MainViewModel, actions: UiActions) {
@@ -82,7 +88,6 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
     val playlists by vm.playlists.collectAsStateWithLifecycle()
     val account by vm.ytAccount.collectAsStateWithLifecycle()
     val signedIn by vm.ytSignedIn.collectAsStateWithLifecycle()
-    val liked by vm.likedTracks.collectAsStateWithLifecycle()
     val online by vm.online.collectAsStateWithLifecycle()
     val downloaded by vm.downloadedTracks.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.loadFeed(); vm.refreshWeather(); vm.loadTrending() }
@@ -148,18 +153,22 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
                 kotlinx.coroutines.delay(5 * 60_000)
             }
         }
-        val tilesHeight = remember { intArrayOf(0) }
+        // Heights of the first rows under the sky, remembered as they scroll past, so the sky's tint can be carried
+        // down to where the hero ends even after it has left the screen.
+        val rowHeights = remember { IntArray(8) }
         LazyColumn(
             Modifier.fillMaxSize().drawBehind {
                 val first = list.layoutInfo.visibleItemsInfo.firstOrNull() ?: return@drawBehind
                 // Where the hero ends, from whichever of the first rows is on screen.
                 val items = list.layoutInfo.visibleItemsInfo
-                items.firstOrNull { it.index == 1 }?.let { tilesHeight[0] = it.size }
-                val heroEnd = items.firstOrNull { it.index == 0 }?.let { it.offset + it.size }
-                    ?: items.firstOrNull { it.index == 1 }?.offset
-                    ?: items.firstOrNull { it.index == 2 }?.takeIf { tilesHeight[0] > 0 }?.let { it.offset - tilesHeight[0] }
-                    ?: return@drawBehind
-                if (first.index > 2) return@drawBehind
+                items.forEach { if (it.index in 1 until rowHeights.size) rowHeights[it.index] = it.size }
+                if (first.index >= rowHeights.size) return@drawBehind
+                val heroEnd = if (first.index == 0) first.offset + first.size else {
+                    // The hero ended above the screen: subtract the rows between it and the first one we see.
+                    var y = first.offset
+                    for (i in 1 until first.index) { if (rowHeights[i] == 0) return@drawBehind; y -= rowHeights[i] }
+                    y
+                }
                 drawSkyCarry(heroEnd.toFloat(), floor, page)
             },
             state = list, contentPadding = PaddingValues(bottom = com.sonora.player.ui.components.bottomBarSpace()),
@@ -375,6 +384,27 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
             androidx.compose.runtime.derivedStateOf { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset < 600 }
         }
         val scrim by androidx.compose.animation.core.animateFloatAsState(if (overSky) 0f else 0.96f, label = "statusScrim")
+        // Just updated: a bubble flows out of the edge, over the sky, offering what's new.
+        val bubbleY = 100.dp
+        val screenH = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
+        run {
+            EdgeBubble(
+                visible = WhatsNewUi.bubble && overSky,
+                modifier = Modifier.padding(top = bubbleY),
+                label = "See what's new",
+                onClick = { WhatsNewUi.show(androidx.compose.ui.geometry.Offset(0.92f, ((bubbleY + 30.dp) / screenH).coerceIn(0f, 1f))) },
+                onDismiss = { WhatsNewUi.bubble = false; com.sonora.player.data.WhatsNew.markSeen(context) },
+            ) {
+                Box(Modifier.size(8.dp).background(com.sonora.player.ui.theme.Brand.Pink, CircleShape))
+                Spacer(Modifier.width(10.dp))
+                Column {
+                    Text("New in ${com.sonora.player.BuildConfig.VERSION_NAME}", color = Color.Black, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                    Text("See what's new", color = Color.Black.copy(alpha = 0.55f), style = MaterialTheme.typography.labelSmall)
+                }
+                Spacer(Modifier.width(8.dp))
+                LIcon(L.drawable.lucide_ic_chevron_right, null, tint = Color.Black.copy(alpha = 0.6f), size = 16.dp)
+            }
+        }
         // The fade is read only while drawing, so it doesn't rebuild the whole page every frame.
         val scrimColor = MaterialTheme.colorScheme.background
         Box(
@@ -452,30 +482,49 @@ private fun TopPickCard(label: String, mix: SmartMix, onPlay: () -> Unit) {
     val colors by com.sonora.player.ui.player.rememberArtPalette(mix.covers.firstOrNull(), fallback)
     val top by androidx.compose.animation.animateColorAsState(androidx.compose.ui.graphics.lerp(colors.getOrElse(0) { fallback[0] }, Color.Black, 0.15f), label = "pickTop")
     val bottom by androidx.compose.animation.animateColorAsState(androidx.compose.ui.graphics.lerp(colors.getOrElse(1) { fallback[1] }, Color.Black, 0.55f), label = "pickBottom")
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-            .background(Brush.verticalGradient(listOf(top, bottom)))
-            .clickable(onClick = onPlay)
-            .padding(14.dp),
-    ) {
-        Text(label, color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelMedium)
-        Spacer(Modifier.height(10.dp))
-        MixCollage(
-            mix.covers,
-            Modifier.fillMaxWidth().aspectRatio(1f)
-                .clip(RoundedCornerShape(12.dp)),
-        )
-        Spacer(Modifier.height(14.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
+    // Fluid glass: the card is poured around a soft bite in its corner, and the play button sits in the bite.
+    val notch = 62.dp
+    var pressed by remember { androidx.compose.runtime.mutableStateOf(false) }
+    val tension by com.sonora.player.ui.components.rememberSurfaceTension(pressed)
+    val bite = notch - (7f * tension).dp
+    val shape = com.sonora.player.ui.components.NotchShape(corner = 24.dp, fillet = (16f + 6f * tension).dp, bottomEnd = bite to bite)
+    val ink = MaterialTheme.colorScheme.onBackground
+    Box(Modifier.fillMaxWidth()) {
+        Column(
+            Modifier.fillMaxWidth().clip(shape)
+                .background(Brush.verticalGradient(listOf(top, bottom)))
+                .drawBehind {
+                    // A wash of the artwork's own light across the glass.
+                    drawCircle(
+                        Brush.radialGradient(listOf(Color.White.copy(alpha = 0.22f), Color.Transparent), center = Offset(size.width * 0.15f, 0f), radius = size.width),
+                        radius = size.width, center = Offset(size.width * 0.15f, 0f),
+                    )
+                }
+                .border(0.8.dp, Color.White.copy(alpha = 0.22f), shape)
+                .clickable(onClick = onPlay)
+                .padding(14.dp),
+        ) {
+            Text(label, color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelMedium)
+            Spacer(Modifier.height(10.dp))
+            MixCollage(
+                mix.covers,
+                Modifier.fillMaxWidth().aspectRatio(1f)
+                    .clip(RoundedCornerShape(16.dp)),
+            )
+            Spacer(Modifier.height(14.dp))
+            Column(Modifier.padding(end = notch - 8.dp)) {
                 Text(mix.title, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(mix.subtitle, color = Color.White.copy(alpha = 0.78f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Spacer(Modifier.width(10.dp))
-            Box(Modifier.size(40.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) {
-                LIcon(L.drawable.lucide_ic_play, "Play", tint = Color.Black, size = 18.dp)
-            }
         }
+        // The play button, nested in the card's bite.
+        Box(
+            Modifier.align(Alignment.BottomEnd).size(notch - 10.dp)
+                .then(Modifier.onPressChange { pressed = it })
+                .bounceClick("Play ${mix.title}", shape = CircleShape, onClick = onPlay)
+                .background(ink, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) { LIcon(L.drawable.lucide_ic_play, null, tint = MaterialTheme.colorScheme.background, size = 20.dp) }
     }
 }
 

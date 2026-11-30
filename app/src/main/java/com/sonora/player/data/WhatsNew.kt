@@ -1,0 +1,101 @@
+package com.sonora.player.data
+
+import android.content.Context
+import com.sonora.player.BuildConfig
+
+/**
+ * What changed in each Sonora release, shipped inside the app so it reads the same offline. After an update, Home
+ * shows a bubble that opens the newest entry; Settings › What's new opens it any time.
+ *
+ * Add the new release at the top of [releases] whenever versionName is bumped.
+ */
+object WhatsNew {
+    data class Item(val title: String, val detail: String)
+    data class Release(val version: String, val date: String, val headline: String, val new: List<Item>, val fixed: List<Item>)
+
+    val releases: List<Release> = listOf(
+        Release(
+            "1.5.9", "30 Nov 2026", "A liquid look, and a note after every update",
+            new = listOf(
+                Item("What's new, after every update", "When Sonora updates, a bubble flows out on Home. Tap it to see what's new and what's fixed, like this. It's in Settings too."),
+                Item("A liquid look", "Cards are poured around soft cut-outs where their buttons sit: play/pause in the mini player, the queue in the player, play on Top picks, and the labels on Library. Press one and the cut-out closes in around it, then wobbles back."),
+                Item("A search bar that flows", "Start typing and a round search button splits off the bar like a drop."),
+                Item("Smoother pages", "Pages slide in on springs, and tabs rise softly into place."),
+                Item("Shuffle from the queue", "The second button in the queue now turns shuffle on and off."),
+                Item("Clearer Playing on", "It shows the song's format and how it reaches your device, and the TV or speaker while you're casting."),
+            ),
+            fixed = listOf(
+                Item("Sleep timer", "+10 min adds exactly ten minutes, and the dial shows the right time left when you open it again."),
+                Item("Volume bar", "The percentage matches your phone after a drag, the text stays readable at every level, and TalkBack can use it."),
+                Item("Always-On screen", "No longer crashes on Android 8.0."),
+                Item("Replay", "Sharing your card no longer crashes, and each song shows its own play count."),
+                Item("Artists and albums", "One that isn't on your phone opens a page with a way back, not a blank screen."),
+                Item("Equalizer", "No longer crashes on phones that have no EQ bands."),
+                Item("Lyrics search", "Shows the results of your latest search, not an older one."),
+                Item("Home", "The sky's colour no longer jumps as you scroll."),
+                Item("TalkBack", "Reads the sleep timer lengths, the sky buttons and Audio details properly."),
+            ),
+        ),
+        Release(
+            "1.5.8", "30 Nov 2026", "A tidier Playing on",
+            new = emptyList(),
+            fixed = listOf(Item("Playing on", "Tidier spacing in the line under your device's name.")),
+        ),
+        Release(
+            "1.5.7", "30 Nov 2026", "Smooth clouds and new glass sheets",
+            new = listOf(
+                Item("A new Sleep timer", "A glass dial with a ring of light that runs down, one slider for the length, and +10 min or Turn off while it runs."),
+                Item("A new Playing on sheet", "Your device big in the middle with its codec, a thick glass volume bar and a clean list of outputs."),
+                Item("A cleaner Home", "Liked songs and Driving mode are round glass buttons beside Sky Mix."),
+                Item("Smarter autoplay", "Never queues a second version of a song that's already in your queue."),
+            ),
+            fixed = listOf(
+                Item("Clouds", "No more blocky steps and streaks, however long the app stays open."),
+                Item("Back button", "Closes the player first."),
+                Item("Artwork", "Covers that failed offline come back when you reconnect."),
+                Item("Driving mode", "Starts fresh each time, and Where to? understands more Google Maps links."),
+            ),
+        ),
+        Release(
+            "1.5.6", "30 Nov 2026", "Works offline",
+            new = listOf(
+                Item("Offline mode", "With no internet, Home shows what you can still play: downloads, your phone's music, and one tap to shuffle it all."),
+                Item("Cancel downloads anywhere", "From song and player menus, the Downloads page, Cancel all, or the notification."),
+                Item("Buttons you can feel", "Play, pause, next and previous shrink, ripple and tick when you tap them."),
+            ),
+            fixed = listOf(
+                Item("Downloads", "Tell you what's happening: started, already saved, finished or failed."),
+                Item("Artwork offline", "Covers of downloaded songs are saved with them."),
+            ),
+        ),
+        Release(
+            "1.5.5", "30 Nov 2026", "A new icon: the Sonic sun",
+            new = listOf(
+                Item("The Sonic sun", "A setting sun made of equalizer bars over a dusk horizon."),
+                Item("Themed icons", "Keeps its shape in your wallpaper's colours."),
+            ),
+            fixed = emptyList(),
+        ),
+    )
+
+    /** This build's notes (or the newest, if this build has none). */
+    val current: Release get() = releases.firstOrNull { it.version == BuildConfig.VERSION_NAME } ?: releases.first()
+
+    private fun prefs(c: Context) = c.getSharedPreferences("whats_new", Context.MODE_PRIVATE)
+
+    /**
+     * True the first time Sonora opens after an update (not after a fresh install, which has nothing "new" to show).
+     */
+    fun justUpdated(c: Context): Boolean {
+        val seen = prefs(c).getInt("seen_code", 0)
+        if (seen >= BuildConfig.VERSION_CODE) return false
+        if (seen == 0) {
+            // No record yet: either a fresh install, or an update from a version before this feature.
+            val info = runCatching { c.packageManager.getPackageInfo(c.packageName, 0) }.getOrNull()
+            if (info == null || info.firstInstallTime == info.lastUpdateTime) { markSeen(c); return false }
+        }
+        return true
+    }
+
+    fun markSeen(c: Context) { prefs(c).edit().putInt("seen_code", BuildConfig.VERSION_CODE).apply() }
+}

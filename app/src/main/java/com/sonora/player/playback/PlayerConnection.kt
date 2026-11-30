@@ -345,6 +345,14 @@ class PlayerConnection(private val context: Context) {
         )
     }
 
+    /** Adds [minutes] to the exact time left on the sleep timer. */
+    fun addSleepMinutes(minutes: Int) = withController {
+        it.sendCustomCommand(
+            SessionCommand(Commands.SLEEP_TIMER, Bundle.EMPTY),
+            Bundle().apply { putInt(Commands.ARG_ADD_MINUTES, minutes) },
+        )
+    }
+
     /** Sends Sonora's audio to [deviceId] (an AudioDeviceInfo id), or back to automatic with -1. */
     fun setOutputDevice(deviceId: Int) = withController {
         it.sendCustomCommand(
