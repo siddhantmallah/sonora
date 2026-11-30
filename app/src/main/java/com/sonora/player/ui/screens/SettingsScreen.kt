@@ -118,7 +118,7 @@ fun SettingsScreen(vm: MainViewModel, actions: UiActions) {
         // Quick tiles, like Home's.
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(
-                ShortcutItem(if (sources.isEmpty()) "Connected apps" else "Connected apps · ${sources.size}", null, icon = L.drawable.lucide_ic_link) { actions.connections() },
+                ShortcutItem("Downloads", null, icon = L.drawable.lucide_ic_circle_arrow_down) { actions.downloads() },
                 ShortcutItem("Equalizer", null, icon = L.drawable.lucide_ic_sliders_horizontal) { actions.equalizer() },
                 ShortcutItem("Driving mode", null, icon = L.drawable.lucide_ic_car) { actions.drive() },
                 ShortcutItem("Your Replay", null, replay = true) { actions.replay() },
@@ -392,14 +392,6 @@ fun SettingsScreen(vm: MainViewModel, actions: UiActions) {
             row { com.sonora.player.ui.components.UpdatePanel(vm.c.updater) }
         }
         com.sonora.player.ui.components.MadeWithLove()
-        // The birds in Home's sky are real photos.
-        Text(
-            "Bird photos in the sky: Wikimedia Commons (public domain and CC0), by the US National Park Service, " +
-                "USFWS, Trikansh Sharma, John Robert McPherson, Jacob W. Frank and others.",
-            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(start = 32.dp, end = 32.dp, bottom = 16.dp),
-        )
     }
     // Read the scroll position through derivedStateOf so the screen only recomposes when this flips,
     // not on every scrolled frame.

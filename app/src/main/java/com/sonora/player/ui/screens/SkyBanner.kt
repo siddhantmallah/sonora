@@ -3,6 +3,7 @@ package com.sonora.player.ui.screens
 import androidx.compose.ui.preferredFrameRate
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.animation.core.animateFloat
@@ -119,22 +120,14 @@ internal fun sunAltitude(now: Long, rise: Long, set: Long): Pair<Float, Float> {
     return p to -(nearest / 60_000f / 80f * 0.2f).coerceAtMost(1f)
 }
 
-private fun cloudiness(sky: Sky?) = when (sky) {
-    Sky.CLEAR, null -> 0.04f
-    Sky.PARTLY -> 0.38f
-    Sky.CLOUDY -> 0.75f
-    Sky.FOG -> 0.85f
-    Sky.DRIZZLE, Sky.RAIN -> 0.82f
-    Sky.SNOW -> 0.8f
-    Sky.STORM -> 0.95f
-}
-
 // ------------------------------------------------------------------ the sky shader
 
 /**
- * A photographic-looking sky: zenith→horizon gradient driven by the real sun altitude (blue day, warm low sun,
- * twilight, night), a sun disc with glare, a star field at night, soft drifting clouds, and the Moon rendered as a
- * sphere from NASA's LRO colour map, lit for its actual phase (with faint earthshine on the dark side).
+ * A photographic sky driven by the real weather: zenith→horizon light from the real sun altitude (blue day, golden
+ * hour, blue hour, night), the actual cloud cover (Open-Meteo, %) as lit, volumetric-looking clouds that drift with
+ * the real wind and squash towards the horizon in perspective, overcast skies that turn grey with the sun only a
+ * bright patch behind them, haze from the air quality and visibility (the brown-white band over a polluted city),
+ * thin high cirrus on fair days, stars, and the Moon rendered from NASA's LRO colour map, lit for its actual phase.
  */
 private const val SKY_SHADER = """
 uniform float2 res;
@@ -145,7 +138,8 @@ uniform float moonR;
 uniform float3 moonL;
 uniform float t;
 uniform float cloud;
-uniform float boost;
+uniform float haze;
+uniform float wind;
 uniform float2 texSize;
 uniform shader moonTex;
 
@@ -158,61 +152,91 @@ float noise(float2 p) {
 }
 float fbm(float2 p) {
     float v = 0.0; float a = 0.5;
-    for (int i = 0; i < 5; i++) { v += a * noise(p); p = p * 2.03 + float2(17.1, 9.2); a *= 0.5; }
+    for (int i = 0; i < 4; i++) { v += a * noise(p); p = p * 2.03 + float2(17.1, 9.2); a *= 0.5; }
     return v;
 }
+float fbm3(float2 p) {
+    float v = 0.0; float a = 0.5;
+    for (int i = 0; i < 3; i++) { v += a * noise(p); p = p * 2.03 + float2(17.1, 9.2); a *= 0.5; }
+    return v;
+}
+float fbm2(float2 p) { return 0.5 * noise(p) + 0.25 * noise(p * 2.03 + float2(17.1, 9.2)); }
 
 half4 main(float2 fc) {
     float2 uv = fc / res;
     float h = 1.0 - uv.y;
+    float hh = clamp(h, 0.0, 1.0);
     float day = smoothstep(-0.10, 0.12, sunAlt);
-    // Golden hour / afterglow; gone ~40 min after sunset instead of lingering into the night.
     float low = (1.0 - smoothstep(0.0, 0.30, abs(sunAlt - 0.02))) * smoothstep(-0.14, -0.02, sunAlt);
+    float blue = (1.0 - smoothstep(-0.02, 0.06, sunAlt)) * smoothstep(-0.24, -0.08, sunAlt);
 
-    // Three bands (horizon, middle, zenith) for each light: day, golden hour, blue hour and night. Real skies are
-    // never a straight two-colour fade: the middle carries most of the hue, the horizon is pale (day), hot (dusk)
-    // or faintly lit by the city (night).
-    float blue = (1.0 - smoothstep(-0.02, 0.06, sunAlt)) * smoothstep(-0.24, -0.08, sunAlt);   // just after sunset
-    float3 zen = mix(float3(0.006, 0.010, 0.030), float3(0.07, 0.27, 0.72), day);
-    float3 mid = mix(float3(0.016, 0.028, 0.072), float3(0.26, 0.53, 0.90), day);
-    float3 hor = mix(float3(0.060, 0.070, 0.115), float3(0.68, 0.83, 0.98), day);
-    // Golden hour: indigo overhead, a dusty pink-violet middle, orange at the horizon.
+    // Clear-sky light in three bands.
+    float3 zen = mix(float3(0.006, 0.010, 0.030), float3(0.10, 0.30, 0.68), day);
+    float3 mid = mix(float3(0.016, 0.028, 0.072), float3(0.30, 0.55, 0.86), day);
+    float3 hor = mix(float3(0.060, 0.070, 0.115), float3(0.72, 0.83, 0.94), day);
     zen = mix(zen, float3(0.13, 0.15, 0.36), low * 0.65);
-    mid = mix(mid, float3(0.55, 0.36, 0.58), low * 0.70);
-    // Orange while the sun is up; as the light goes it deepens to plum (a darkened orange reads as brown).
-    hor = mix(hor, mix(float3(0.36, 0.14, 0.30), float3(1.00, 0.56, 0.26), day), low * 0.85);
-    // Blue hour: deep, saturated blue that settles into night.
+    mid = mix(mid, float3(0.55, 0.38, 0.55), low * 0.70);
+    hor = mix(hor, mix(float3(0.36, 0.14, 0.30), float3(1.00, 0.58, 0.30), day), low * 0.85);
     zen = mix(zen, float3(0.035, 0.06, 0.20), blue * 0.7);
     mid = mix(mid, float3(0.09, 0.15, 0.38), blue * 0.7);
-    float hh = clamp(h, 0.0, 1.0);
     float3 col = mix(hor, mid, smoothstep(0.0, 0.42, hh));
     col = mix(col, zen, smoothstep(0.30, 1.0, hh));
-    // Around sunrise / sunset the horizon burns brightest on the sun's side.
     float side = exp(-abs(uv.x - sun.x / res.x) * 2.6);
     col += float3(1.0, 0.45, 0.18) * pow(1.0 - hh, 3.0) * side * low * 0.55;
 
-    // Sun glare (persists briefly after sunset as a horizon glow).
-    float d = distance(fc, sun) / res.y;
-    float3 sunCol = mix(float3(1.0, 0.52, 0.22), float3(1.0, 0.97, 0.90), smoothstep(0.0, 0.35, sunAlt));
-    float vis = smoothstep(-0.12, 0.0, sunAlt);
-    col += sunCol * exp(-d * mix(2.2, 4.6, day)) * 0.46 * vis * boost;
-    col += sunCol * exp(-d * 10.0) * 0.85 * vis * boost;
-    // Light rays, turning very slowly.
-    float2 dv = fc - sun;
-    float ang = atan(dv.y, dv.x);
-    float rays = pow(abs(sin(ang * 9.0 + t * 0.05)), 10.0) + 0.6 * pow(abs(sin(ang * 5.0 - t * 0.03 + 1.3)), 14.0);
-    col += sunCol * rays * exp(-d * 4.2) * 0.22 * vis * boost * (1.0 - cloud);
-    // Sun disc: a big blown-out white core, like in a photo.
-    float disc = (1.0 - smoothstep(0.060, 0.076, d)) * smoothstep(-0.03, 0.01, sunAlt);
-    col = mix(col, float3(1.0, 0.995, 0.97), disc);
+    // Overcast: the whole sky goes a flat, slightly blue grey (darker under heavy cloud).
+    float over = smoothstep(0.45, 1.0, cloud);
+    float lum = dot(col, float3(0.299, 0.587, 0.114));
+    float3 greyDay = mix(float3(0.64, 0.67, 0.72), float3(0.46, 0.49, 0.54), smoothstep(0.85, 1.0, cloud));
+    float3 grey = mix(float3(0.045, 0.05, 0.065), greyDay, day);
+    grey = mix(grey, float3(0.62, 0.50, 0.50), low * 0.45);
+    col = mix(col, mix(float3(lum), grey, 0.7), over * 0.85);
 
-    // Clouds.
-    float2 cp = float2(uv.x * res.x / res.y * 2.2 + t * 0.012, uv.y * 3.2);
-    float c = fbm(cp) * 0.75 + fbm(cp * 2.7 - t * 0.02) * 0.25;
-    float cover = smoothstep(1.02 - cloud * 0.75, 1.25 - cloud * 0.55, c) * smoothstep(0.0, 0.25, h);
-    float3 cloudCol = mix(float3(0.07, 0.08, 0.11), float3(0.94, 0.95, 0.97), day);
-    cloudCol = mix(cloudCol, float3(1.0, 0.70, 0.50), low * 0.6);
-    cloudCol *= 1.0 - cloud * 0.35;
+    // Haze (pollution, humidity, dust): a pale band at the horizon, thinning upwards, and dulled colour overall.
+    float3 hazeCol = mix(float3(0.14, 0.11, 0.10), float3(0.76, 0.72, 0.65), day);
+    hazeCol = mix(hazeCol, float3(0.96, 0.66, 0.42), low * 0.6);
+    col = mix(col, hazeCol, haze * (0.12 + 0.70 * pow(1.0 - hh, 1.8)));
+
+    // The sun: how much direct light gets through the cloud and haze.
+    float d = distance(fc, sun) / res.y;
+    float3 sunCol = mix(float3(1.0, 0.55, 0.25), float3(1.0, 0.98, 0.93), smoothstep(0.0, 0.35, sunAlt));
+    float vis = smoothstep(-0.12, 0.0, sunAlt);
+    float clear = (1.0 - smoothstep(0.25, 0.92, cloud) * 0.94) * (1.0 - haze * 0.45);
+    col += sunCol * exp(-d * mix(2.8, 5.5, day)) * 0.28 * vis * clear;
+    col += sunCol * exp(-d * 16.0) * 0.55 * vis * clear;
+    float disc = (1.0 - smoothstep(0.026, 0.034, d)) * smoothstep(-0.03, 0.01, sunAlt);
+    col = mix(col, float3(1.0, 0.99, 0.95), disc * clear);
+    // Behind thick cloud the sun is just a brighter, softer patch.
+    col += float3(1.0, 0.97, 0.92) * exp(-d * 3.2) * 0.16 * vis * (1.0 - clear) * day;
+
+    // Clouds on a sky plane: further away (lower down) they shrink and flatten.
+    float aspect = res.x / res.y;
+    float z = 1.0 / (hh + 0.20);
+    float2 cp = float2((uv.x - 0.5) * aspect * z * 0.9 + t * wind, z * 1.25);
+    float2 q = float2(fbm2(cp * 1.1 + float2(0.0, t * 0.002)), fbm2(cp * 1.1 + float2(5.2, 1.3))) * 1.33;
+    float c = fbm(cp * 1.5 + q * 0.85);
+    float thresh = mix(0.66, 0.30, cloud);
+    float dens = smoothstep(thresh, thresh + 0.26, c) * smoothstep(0.02, 0.18, hh);
+    // Light from the sun's side: a point is in shadow where the cloud between it and the sun is thicker.
+    float2 toSun = normalize(sun / res - uv + float2(0.0001, 0.0001));
+    float c2 = fbm2(cp * 1.5 + q * 0.85 + toSun * 0.10) * 1.33;
+    float shade = clamp(0.62 - (c2 - c) * 5.0, 0.0, 1.0);
+    float3 lit = mix(float3(0.10, 0.11, 0.14), float3(1.0, 0.99, 0.97), day);
+    lit = mix(lit, float3(1.0, 0.72, 0.52), low * 0.7);
+    lit *= 1.0 - over * 0.25;
+    float3 dark = mix(float3(0.035, 0.04, 0.055), float3(0.56, 0.59, 0.66), day) * (1.0 - over * 0.30);
+    dark = mix(dark, float3(0.42, 0.30, 0.38), low * 0.5);
+    float3 cloudCol = mix(dark, lit, shade);
+    // Thin edges near the sun light up (silver lining).
+    cloudCol += sunCol * exp(-d * 6.0) * (1.0 - dens) * 0.7 * vis * clear;
+    cloudCol = mix(cloudCol, hazeCol, haze * 0.35 * (1.0 - hh));
+
+    // High, thin cirrus streaks on fair days.
+    if (hh > 0.35 && over < 0.95 && day > 0.0) {
+        float ci = fbm3(float2(uv.x * aspect * 0.9 + t * wind * 0.4, uv.y * 7.0) * float2(1.0, 0.35) + float2(3.1, 0.0));
+        float cirrus = smoothstep(0.52, 0.80, ci) * (0.30 - 0.30 * over) * smoothstep(0.35, 0.95, hh);
+        col = mix(col, lit, cirrus * day);
+    }
 
     // Stars.
     float night = 1.0 - smoothstep(-0.20, -0.03, sunAlt);
@@ -226,7 +250,8 @@ half4 main(float2 fc) {
             float dd = length(g - sp) * 3.2;
             float b = pow(hash(cell + 11.0), 4.0) * 0.9 + 0.1;
             float tw = 0.75 + 0.25 * sin(t * (1.5 + r * 3.0) + r * 40.0);
-            col += float3(0.9, 0.93, 1.0) * b * tw * exp(-dd * dd * 1.6) * night * smoothstep(0.08, 0.35, h) * (1.0 - cover);
+            col += float3(0.9, 0.93, 1.0) * b * tw * exp(-dd * dd * 1.6) * night * smoothstep(0.08, 0.35, h)
+                * (1.0 - dens) * (1.0 - over) * (1.0 - haze * 0.7);
         }
     }
 
@@ -235,31 +260,29 @@ half4 main(float2 fc) {
         float2 p = (fc - moon) / moonR;
         float rr = dot(p, p);
         float lightAmt = clamp(moonL.z * 0.5 + 0.5, 0.0, 1.0);
-        col += float3(0.55, 0.62, 0.78) * exp(-sqrt(rr) * 1.8) * 0.10 * lightAmt * (1.0 - day * 0.8);
+        col += float3(0.55, 0.62, 0.78) * exp(-sqrt(rr) * 1.8) * 0.10 * lightAmt * (1.0 - day * 0.8) * (1.0 - over);
         if (rr < 1.0) {
-            float z = sqrt(1.0 - rr);
-            float3 n = float3(p.x, -p.y, z);
+            float zz = sqrt(1.0 - rr);
+            float3 n = float3(p.x, -p.y, zz);
             float lon = atan(n.x, n.z);
             float lat = asin(clamp(n.y, -1.0, 1.0));
             float2 tuv = float2(0.5 + lon / 6.2831853, 0.5 - lat / 3.1415926) * texSize;
             float3 alb = moonTex.eval(tuv).rgb;
-            float lum = dot(alb, float3(0.299, 0.587, 0.114));
-            alb = pow(mix(float3(lum), alb, 0.3), float3(1.9));
+            float l2 = dot(alb, float3(0.299, 0.587, 0.114));
+            alb = pow(mix(float3(l2), alb, 0.3), float3(1.9));
             float ndl = dot(n, moonL);
-            float lit = smoothstep(-0.04, 0.10, ndl);
-            float3 shaded = alb * (1.30 * lit * (0.78 + 0.22 * clamp(ndl, 0.0, 1.0))) + alb * 0.035;
+            float litM = smoothstep(-0.04, 0.10, ndl);
+            float3 shaded = alb * (1.30 * litM * (0.78 + 0.22 * clamp(ndl, 0.0, 1.0))) + alb * 0.035;
             float edge = 1.0 - smoothstep(0.965, 1.0, sqrt(rr));
-            float3 nightMoon = mix(col, shaded, edge);
-            float3 dayMoon = col + alb * lit * 0.55 * edge;
+            float3 nightMoon = mix(col, shaded, edge * (1.0 - over * 0.9));
+            float3 dayMoon = col + alb * litM * 0.45 * edge * (1.0 - over);
             col = mix(nightMoon, dayMoon, day);
         }
     }
 
-    col = mix(col, cloudCol, cover * 0.88);
-    // Slightly darker at the bottom so text stays readable; gentle filmic curve + grain.
-    col *= 0.84 + 0.16 * smoothstep(0.0, 0.55, h);
+    col = mix(col, cloudCol, dens * 0.94);
+    col *= 0.86 + 0.14 * smoothstep(0.0, 0.55, h);
     col = clamp(col, 0.0, 1.0);
-    // Dither (two hashes, triangular-ish noise of about one colour step) so dark gradients never band.
     col += (hash(fc + fract(t)) + hash(fc * 1.37 + 7.1) - 1.0) * (1.6 / 255.0);
     return half4(half3(col), 1.0);
 }
@@ -275,17 +298,20 @@ private fun sunPoint(w: Float, h: Float, p: Float, alt: Float) =
  * screen, and carries on from there after.
  */
 @Composable
-private fun rememberSkyClock(): androidx.compose.runtime.State<Float> {
-    val covered = com.sonora.player.ui.components.LocalPlayerCovering.current
+private fun rememberSkyClock(fast: Boolean): androidx.compose.runtime.State<Float> {
+    // Rests while the player is open or sliding over it (the sky barely moves; the slide gets the whole frame).
+    val covered = com.sonora.player.ui.components.LocalPlayerShowing.current
     val time = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(covered) {
+    // Clouds drift a pixel or two a second, so 15 updates a second look the same as 60 and cost a quarter.
+    val step = if (fast) 15_000_000L else 66_000_000L
+    LaunchedEffect(covered, step) {
         androidx.compose.runtime.snapshotFlow { covered.value }.collectLatest { hidden ->
             if (hidden) return@collectLatest
             var last = 0L
             while (true) {
                 androidx.compose.runtime.withFrameNanos { now ->
                     if (last == 0L) last = now
-                    if (now - last >= 15_000_000L) {
+                    if (now - last >= step) {
                         time.floatValue += ((now - last) / 1e9f).coerceAtMost(0.1f)
                         last = now
                     }
@@ -296,12 +322,9 @@ private fun rememberSkyClock(): androidx.compose.runtime.State<Float> {
     return time
 }
 
-/** Slow "breathing" of the sun's brightness (0.88..1.18 over ~10 s), shared by the sky and the light it casts. */
-private fun sunBoost(t: Float): Float = 0.88f + 0.30f * (0.5f - 0.5f * cos(2.0 * PI * t / 10.4).toFloat())
-
 @RequiresApi(33)
 @Composable
-private fun RealSky(now: Long, rise: Long, set: Long, sky: Sky?, time: androidx.compose.runtime.State<Float>, modifier: Modifier) {
+private fun RealSky(now: Long, rise: Long, set: Long, weather: Weather?, time: androidx.compose.runtime.State<Float>, modifier: Modifier) {
     val context = LocalContext.current
     // Compiling the shader and decoding the moon photo take tens of milliseconds, so they're done once per app run
     // and reused; coming back to Home no longer stalls a frame on them.
@@ -310,7 +333,25 @@ private fun RealSky(now: Long, rise: Long, set: Long, sky: Sky?, time: androidx.
     val moonState = remember(now / 600_000) { MoonState(now) }
     val (sunP, sunAlt) = remember(now / 60_000, rise, set) { sunAltitude(now, rise, set) }
     val moonP = remember(now / 60_000, rise, set) { arcProgress(now, rise + moonState.lagMs, set + moonState.lagMs) }
-    val cloud = cloudiness(sky)
+    val cloud = weather?.cloudFraction ?: 0.04f
+    val haze = weather?.hazeFraction ?: 0f
+    // Clouds drift with the real wind (and always a little, as they do).
+    val wind = remember(weather?.windKmh, weather?.windFromDeg) {
+        val w = weather ?: return@remember 0.004f
+        val toward = Math.toRadians(w.windFromDeg + 180.0)
+        val push = sin(toward).toFloat()
+        (if (push >= 0f) 1f else -1f) * (0.004f + (kotlin.math.abs(push) * (w.windKmh / 40.0)).toFloat().coerceAtMost(1f) * 0.02f)
+    }
+
+    val showing = com.sonora.player.ui.components.LocalPlayerShowing.current
+    val still = remember { androidx.compose.runtime.mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    val skyLayer = remember { androidx.compose.runtime.mutableStateOf<androidx.compose.ui.graphics.layer.GraphicsLayer?>(null) }
+    // The moment the player starts to cover Home, the current sky is captured once (on the GPU) for the slide.
+    LaunchedEffect(Unit) {
+        androidx.compose.runtime.snapshotFlow { showing.value }.collect { on ->
+            still.value = if (on) runCatching { skyLayer.value?.toImageBitmap() }.getOrNull() else null
+        }
+    }
 
     // The sky is soft light and gradients, so it's rendered at half resolution into an offscreen layer and scaled
     // up: a quarter of the pixels for the shader to work out each frame, and it looks the same.
@@ -339,7 +380,15 @@ private fun RealSky(now: Long, rise: Long, set: Long, sky: Sky?, time: androidx.
             // Altitude fraction (of 90°) -> height above the horizon.
             fun y(alt: Float) = horizon - alt * h * 1.15f
             val brush = ShaderBrush(shader)
+            val live = obtainGraphicsLayer()
             onDrawBehind {
+                // While the player is open or sliding over Home, show a still photo of the sky (a plain image, almost
+                // free to draw) instead of running the cloud shader again for every frame of the slide.
+                val photo = still.value
+                if (photo != null && showing.value) {
+                    drawImage(photo)
+                    return@onDrawBehind
+                }
                 shader.setFloatUniform("res", w, h)
                 shader.setFloatUniform("sun", x(sunP.coerceIn(-0.2f, 1.2f)), y(sunAlt))
                 shader.setFloatUniform("sunAlt", sunAlt)
@@ -357,11 +406,16 @@ private fun RealSky(now: Long, rise: Long, set: Long, sky: Sky?, time: androidx.
                 val t = time.value
                 shader.setFloatUniform("t", t)
                 shader.setFloatUniform("cloud", cloud)
-                shader.setFloatUniform("boost", sunBoost(t))
+                shader.setFloatUniform("haze", haze)
+                shader.setFloatUniform("wind", wind)
                 shader.setFloatUniform("texSize", moonTex[0], moonTex[1])
-                translate(SKY_BLEED.toFloat(), SKY_BLEED.toFloat()) {
-                    drawRect(brush, topLeft = androidx.compose.ui.geometry.Offset(-SKY_BLEED.toFloat(), -SKY_BLEED.toFloat()), size = this@onDrawBehind.size)
+                live.record {
+                    translate(SKY_BLEED.toFloat(), SKY_BLEED.toFloat()) {
+                        drawRect(brush, topLeft = androidx.compose.ui.geometry.Offset(-SKY_BLEED.toFloat(), -SKY_BLEED.toFloat()), size = this@onDrawBehind.size)
+                    }
                 }
+                drawLayer(live)
+                skyLayer.value = live
             }
         },
     )
@@ -416,7 +470,7 @@ fun androidx.compose.ui.graphics.drawscope.DrawScope.drawSkyCarry(top: Float, fl
 fun preloadSky(context: android.content.Context) { if (Build.VERSION.SDK_INT >= 33) SkyAssets.preload(context) }
 
 /** Resolution the sky is rendered at (then scaled up to fill the banner). */
-private const val SKY_SCALE = 0.5f
+private const val SKY_SCALE = 0.4f
 private const val SKY_BLEED = 3
 
 /** Older Android: a calm photographic-style gradient for the time of day. */
@@ -467,11 +521,13 @@ fun SkyBanner(
     }
     val moon = remember(now / 600_000) { MoonState(now) }
     val isNight = alt < -0.03f
-    val skyTime = rememberSkyClock()
+    val precip = weather?.kind.let { it == Sky.RAIN || it == Sky.DRIZZLE || it == Sky.STORM || it == Sky.SNOW }
+    val skyTime = rememberSkyClock(fast = precip)
     val (sunP, _) = remember(now / 60_000, rise, set) { sunAltitude(now, rise, set) }
-    val cloud = cloudiness(weather?.kind)
+    val cloud = weather?.cloudFraction ?: 0.04f
     // How strongly the sky lights up the page: full sun at midday, golden at sunset, a faint cool glow at night.
-    val sunStrength = (alt / 0.25f).coerceIn(0f, 1f) * (1f - cloud * 0.8f)
+    val sunStrength = (alt / 0.25f).coerceIn(0f, 1f) * (1f - ((cloud - 0.2f) / 0.7f).coerceIn(0f, 1f) * 0.95f) *
+        (1f - (weather?.hazeFraction ?: 0f) * 0.5f)
     val goldness = (1f - (alt / 0.22f)).coerceIn(0f, 1f)
     val lightColor = androidx.compose.ui.graphics.lerp(Color(0xFFFFF4DA), Color(0xFFFFB066), goldness)
 
@@ -487,6 +543,7 @@ fun SkyBanner(
         Sky.RAIN, Sky.DRIZZLE, Sky.STORM -> "Rainy $part"
         Sky.CLOUDY, Sky.FOG -> "Cloudy $part"
         Sky.SNOW -> "Snowy $part"
+        Sky.PARTLY -> if (isNight) "Cloudy night" else if ((weather.cloudFraction) >= 0.6f) "Cloudy $part" else "Bright $part"
         else -> if (isNight) (if (moon.illumination > 0.9) "Full-moon night" else "Starry night") else "Clear $part"
     }
     val skyQuery = when (weather?.kind) {
@@ -509,7 +566,6 @@ fun SkyBanner(
             .drawWithContent {
                 drawContent()
                 if (Build.VERSION.SDK_INT < 33) return@drawWithContent
-                val b = sunBoost(skyTime.value)
                 if (sunStrength > 0.02f) {
                     val c = sunPoint(size.width, size.height, sunP, alt)
                     val reach = size.width * 1.55f
@@ -517,26 +573,10 @@ fun SkyBanner(
                     val warm = androidx.compose.ui.graphics.lerp(Color(0xFFFFC46B), Color(0xFFFF8A3D), goldness)
                     drawCircle(
                         Brush.radialGradient(
-                            listOf(warm.copy(alpha = 0.26f * sunStrength * b), warm.copy(alpha = 0.10f * sunStrength * b), Color.Transparent),
+                            listOf(warm.copy(alpha = 0.22f * sunStrength), warm.copy(alpha = 0.08f * sunStrength), Color.Transparent),
                             center = c, radius = reach,
                         ),
                         radius = reach, center = c,
-                    )
-                    // Lens flare: soft ghosts and a ring along the line from the sun through the screen.
-                    val mid = androidx.compose.ui.geometry.Offset(size.width * 0.35f, size.height * 2.1f)
-                    val dir = mid - c
-                    listOf(0.45f to 22f, 0.75f to 10f, 1.05f to 38f, 1.45f to 16f, 1.85f to 56f).forEachIndexed { i, (f, r) ->
-                        val ghost = c + dir * f
-                        val tint = listOf(Color(0xFFFFB347), Color(0xFF7FC8FF), Color(0xFFFF8FC8), Color(0xFF8CF0B0), Color(0xFFFFD27A))[i]
-                        drawCircle(
-                            Brush.radialGradient(listOf(tint.copy(alpha = 0.20f * sunStrength * b), tint.copy(alpha = 0.06f * sunStrength * b), Color.Transparent), ghost, r.dp.toPx()),
-                            radius = r.dp.toPx(), center = ghost,
-                        )
-                    }
-                    val ring = c + dir * 1.25f
-                    drawCircle(
-                        Color(0xFFFFC46B).copy(alpha = 0.18f * sunStrength * b), radius = 30.dp.toPx(), center = ring,
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx()),
                     )
                 } else if (isNight) {
                     // Moonlight: a faint cool glow below the banner. It fades in from nothing (no hard top edge) and out again.
@@ -553,20 +593,19 @@ fun SkyBanner(
             }
             .pointerInput(Unit) { detectTapGestures(onLongPress = { previewSteps = (previewSteps + 1) % 8 }) },
     ) {
-        if (Build.VERSION.SDK_INT >= 33) RealSky(now, rise, set, weather?.kind, skyTime, Modifier.fillMaxSize())
+        if (Build.VERSION.SDK_INT >= 33) RealSky(now, rise, set, weather, skyTime, Modifier.fillMaxSize())
         else SimpleSky(now, rise, set, Modifier.fillMaxSize())
-        // Birds that live here and the weather that's actually happening outside.
+        // The weather that's actually happening outside.
         val dayPart = when (phase) {
             Phase.DAWN -> DayPart.DAWN
             Phase.MORNING, Phase.AFTERNOON -> DayPart.DAY
             Phase.DUSK -> DayPart.DUSK
-            // Just after sunset the afterglow still has birds heading home; later it is the bats.
             Phase.EVENING -> if (now < set + 75 * 60_000L) DayPart.DUSK else DayPart.NIGHT
             Phase.NIGHT -> DayPart.NIGHT
         }
         // The sky only changes ~60 times a second; asking for 60 Hz here (scrolling still asks for more) gives
         // each frame the full 16 ms instead of racing a 120 Hz deadline it doesn't need.
-        SkyLife(weather, dayPart, skyTime, now, Modifier.fillMaxSize().preferredFrameRate(60f))
+        SkyLife(weather, dayPart, skyTime, Modifier.fillMaxSize().preferredFrameRate(60f))
         // The sky doesn't end here: its last stretch settles into its own base colour, which the page then carries on
         // down behind the tiles (see skyFloor + HomeScreen), lightening slowly. No edge, no fog band.
         val floor = remember(now / 60_000, weather) { skyFloor(now, weather) }
@@ -579,23 +618,34 @@ fun SkyBanner(
             ),
         )
 
+        // A soft shade behind the greeting and the weather line, so white text reads on a bright grey or hazy sky
+        // (stronger the paler the sky).
+        val pale = ((weather?.cloudFraction ?: 0f) * 0.6f + (weather?.hazeFraction ?: 0f) * 0.6f).coerceIn(0f, 1f) * (if (isNight) 0f else 1f)
+        if (pale > 0.05f) Box(
+            Modifier.fillMaxSize().background(
+                Brush.verticalGradient(
+                    0f to Color.Black.copy(alpha = 0.22f * pale), 0.32f to Color.Black.copy(alpha = 0.04f * pale),
+                    0.55f to Color.Transparent, 0.78f to Color.Black.copy(alpha = 0.14f * pale), 1f to Color.Transparent,
+                ),
+            ),
+        )
         Column(Modifier.fillMaxSize().padding(start = 20.dp, end = 16.dp, top = topInset + 14.dp, bottom = 56.dp)) {
             Row(verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             "${phase.greeting}${firstName?.let { ", $it" } ?: ""}",
-                            color = Color.White, style = MaterialTheme.typography.headlineSmall,
+                            color = Color.White, style = MaterialTheme.typography.headlineSmall.copy(shadow = SkyTextShadow),
                             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
                         )
                         Spacer(Modifier.width(10.dp))
-                        PhaseGlyph(phase, Modifier.size(26.dp))
+                        PhaseGlyph(phase, (weather?.cloudFraction ?: 0f) >= 0.6f, Modifier.size(26.dp))
                     }
                     Text(
                         (if (previewSteps > 0) "Preview · " else "") +
                             DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(now)) + " · " +
                             java.text.SimpleDateFormat("EEEE, d MMMM", java.util.Locale.getDefault()).format(Date(now)),
-                        color = Color.White.copy(alpha = 0.82f), style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.88f), style = MaterialTheme.typography.bodySmall.copy(shadow = SkyTextShadow),
                     )
                 }
                 Box(
@@ -611,11 +661,11 @@ fun SkyBanner(
                 Column(Modifier.weight(1f)) {
                     if (weather != null) {
                         Row(verticalAlignment = Alignment.Bottom) {
-                            Text("${weather.tempC.toInt()}°", color = Color.White, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Light)
+                            Text("${weather.tempC.toInt()}°", color = Color.White, style = MaterialTheme.typography.displaySmall.copy(shadow = SkyTextShadow), fontWeight = FontWeight.Light)
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.padding(bottom = 7.dp)) {
-                                Text(weather.kind.label, color = Color.White, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-                                weather.place?.let { Text(it, color = Color.White.copy(alpha = 0.78f), style = MaterialTheme.typography.labelMedium, maxLines = 1) }
+                                Text(weather.kind.label, color = Color.White, style = MaterialTheme.typography.labelLarge.copy(shadow = SkyTextShadow), maxLines = 1)
+                                weather.place?.let { Text(it, color = Color.White.copy(alpha = 0.88f), style = MaterialTheme.typography.labelMedium.copy(shadow = SkyTextShadow), maxLines = 1) }
                             }
                         }
                     } else if (!hasLocation) {
@@ -659,7 +709,7 @@ fun SkyBanner(
  * resting on the horizon at dawn and dusk, a crescent moon with a star at night.
  */
 @Composable
-private fun PhaseGlyph(phase: Phase, modifier: Modifier) {
+private fun PhaseGlyph(phase: Phase, cloudy: Boolean, modifier: Modifier) {
     androidx.compose.foundation.Canvas(modifier) {
         val c = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height / 2f)
         val r = size.minDimension / 2f
@@ -672,6 +722,18 @@ private fun PhaseGlyph(phase: Phase, modifier: Modifier) {
                     drawLine(Color(0xFFFFE6A6), c + d * (r * 0.58f), c + d * (r * 0.86f), r * 0.11f, androidx.compose.ui.graphics.StrokeCap.Round)
                 }
                 drawCircle(Brush.radialGradient(listOf(Color.White, Color(0xFFFFD970)), c, r * 0.42f), r * 0.40f, c)
+                if (cloudy) {
+                    // Overcast: the sun peeks out from behind a cloud.
+                    val base = androidx.compose.ui.geometry.Offset(c.x + r * 0.15f, c.y + r * 0.42f)
+                    val cloudColor = Color(0xFFF2F4F8)
+                    drawCircle(cloudColor, r * 0.34f, base + androidx.compose.ui.geometry.Offset(-r * 0.30f, 0f))
+                    drawCircle(cloudColor, r * 0.44f, base + androidx.compose.ui.geometry.Offset(r * 0.08f, -r * 0.22f))
+                    drawCircle(cloudColor, r * 0.30f, base + androidx.compose.ui.geometry.Offset(r * 0.48f, 0.02f * r))
+                    drawRect(
+                        cloudColor, topLeft = base + androidx.compose.ui.geometry.Offset(-r * 0.30f, -r * 0.02f),
+                        size = androidx.compose.ui.geometry.Size(r * 0.78f, r * 0.34f),
+                    )
+                }
             }
             Phase.DAWN, Phase.DUSK -> {
                 val hy = size.height * 0.68f
@@ -706,6 +768,9 @@ private fun PhaseGlyph(phase: Phase, modifier: Modifier) {
         }
     }
 }
+
+/** A faint shadow under the sky's white text, like iOS weather. */
+private val SkyTextShadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.28f), androidx.compose.ui.geometry.Offset(0f, 1.5f), 6f)
 
 @Composable
 private fun AqiPill(aqi: Int, modifier: Modifier) {

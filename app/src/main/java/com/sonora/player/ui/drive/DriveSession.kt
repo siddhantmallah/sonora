@@ -73,6 +73,16 @@ object DriveSession {
     private val _info = MutableStateFlow(DriveInfo())
     val info: StateFlow<DriveInfo> = _info.asStateFlow()
 
+    /** The latest GPS fix, for the map's position puck (one location source for the whole of Driving mode). */
+    private val _location = MutableStateFlow<Location?>(null)
+    val location: StateFlow<Location?> = _location.asStateFlow()
+
+    // Sensor readings arrive ~60 times a second; they're published a few times a second so the screen doesn't
+    // redraw on every tiny wobble.
+    @Volatile private var leanNow: Float? = null
+    @Volatile private var gNow = 0f
+    @Volatile private var compassNow: Float? = null
+
     private var users = 0
     private var scope: CoroutineScope? = null
     private var app: Context? = null
@@ -101,6 +111,7 @@ object DriveSession {
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         startLocation()
         startSensors()
+        scope?.launch { while (isActive) { publishSensors(); delay(250) } }
         scope?.launch { while (isActive) { runCatching { refresh() }; delay(5_000) } }
         scope?.launch { NavJourney.state.collect { j -> trackDelay(j) } }
     }
@@ -112,10 +123,51 @@ object DriveSession {
         runCatching { sm?.unregisterListener(sensorListener) }
         scope?.let { s -> s.coroutineContext[Job]?.cancel() }
         scope = null
+        lm = null
+    }
+
+    /** Starts over with the current permissions (after you allow precise location). */
+    fun restart(context: Context, client: OkHttpClient) {
+        if (users == 0) return
+        runCatching { lm?.removeUpdates(locListener) }
+        app = context.applicationContext
+        http = client
+        startLocation()
+    }
+
+    /** Altitude above mean sea level, when the phone can tell (Android 14+ converts GPS height itself). */
+    private var mslConvertAt = 0L
+    private fun mslAltitude(loc: Location): Double? {
+        if (Build.VERSION.SDK_INT < 34 || !loc.hasAltitude()) return null
+        if (loc.hasMslAltitude()) return loc.mslAltitudeMeters
+        // Converting reads a small geoid model from disk: off the main thread, at most every 10 s.
+        val now = System.currentTimeMillis()
+        if (now - mslConvertAt > 10_000) {
+            mslConvertAt = now
+            val ctx = app ?: return null
+            val copy = Location(loc)
+            scope?.launch(Dispatchers.IO) {
+                runCatching { android.location.altitude.AltitudeConverter().addMslAltitudeToLocation(ctx, copy) }
+                if (copy.hasMslAltitude()) _info.update { it.copy(altitudeM = copy.mslAltitudeMeters) }
+            }
+        }
+        return null
+    }
+
+    private fun publishSensors() {
+        val lean = leanNow; val g = gNow; val compass = compassNow
+        val i = _info.value
+        val slow = (i.speedKmh ?: 0f) <= 8f
+        val newLean = if (lean == null) null else if (abs(lean - (i.leanDeg ?: 99f)) >= 1f) lean else i.leanDeg
+        val newG = if (abs(g - i.gForce) >= 0.05f) g else i.gForce
+        val newBearing = if (slow && compass != null && abs(((compass - i.bearing + 540) % 360) - 180) >= 4f) compass else i.bearing
+        if (newLean != i.leanDeg || newG != i.gForce || newBearing != i.bearing) {
+            _info.update { it.copy(leanDeg = newLean, gForce = newG, bearing = newBearing) }
+        }
     }
 
     /** Sets the current lean as upright (riders: tap the lean readout with the bike straight). */
-    fun zeroLean() { leanZero = leanRaw }
+    fun zeroLean() { leanZero = leanRaw; leanNow = 0f }
 
     // ------------------------------------------------------------------ GPS
 
@@ -146,13 +198,16 @@ object DriveSession {
             else -> 0f
         }
         last = loc
+        _location.value = loc
         Trip.onLocation(loc)
         _info.update {
             it.copy(
                 located = true, lat = loc.latitude, lon = loc.longitude,
                 speedKmh = speed?.takeIf { s -> s.isFinite() }?.let { s -> if (s < 2f) 0f else s },
                 bearing = if (loc.hasBearing() && (speed ?: 0f) > 8f) loc.bearing else it.bearing,
-                altitudeM = if (loc.hasAltitude()) loc.altitude else it.altitudeM,
+                // Height above sea level only (raw GPS height is above an ellipsoid: tens of metres off, even negative
+                // on the coast).
+                altitudeM = mslAltitude(loc) ?: it.altitudeM,
             )
         }
     }
@@ -165,15 +220,16 @@ object DriveSession {
                 Sensor.TYPE_GRAVITY -> {
                     // Phone upright in a mount: leaning the bike tilts the phone left/right in its screen plane.
                     leanRaw = Math.toDegrees(atan2(e.values[0].toDouble(), e.values[1].toDouble())).toFloat()
-                    val lean = -(leanRaw - leanZero)
-                    if (abs(lean - (_info.value.leanDeg ?: 0f)) > 0.8f) _info.update { it.copy(leanDeg = lean) }
+                    // Lean only means something with the phone upright in a mount; lying flat it's just noise.
+                    val upright = abs(e.values[2]) < 6.5f
+                    leanNow = if (upright) -(leanRaw - leanZero) else null
                 }
                 Sensor.TYPE_LINEAR_ACCELERATION -> {
                     val g = sqrt(e.values[0] * e.values[0] + e.values[1] * e.values[1] + e.values[2] * e.values[2]) / 9.81f
                     val now = System.currentTimeMillis()
                     // Hold the peak for a second so a hard brake is readable.
                     if (g > gPeak || now - gPeakAt > 1000) { gPeak = g; gPeakAt = now }
-                    if (abs(gPeak - _info.value.gForce) > 0.03f) _info.update { it.copy(gForce = gPeak) }
+                    gNow = gPeak
                 }
                 Sensor.TYPE_ROTATION_VECTOR -> {
                     // Compass heading, used for the direction you face while slow or stopped.
@@ -181,8 +237,7 @@ object DriveSession {
                     val r = FloatArray(9); val o = FloatArray(3)
                     SensorManager.getRotationMatrixFromVector(r, e.values)
                     SensorManager.getOrientation(r, o)
-                    val az = ((Math.toDegrees(o[0].toDouble()) + 360) % 360).toFloat()
-                    if (abs(az - _info.value.bearing) > 2f) _info.update { it.copy(bearing = az) }
+                    compassNow = ((Math.toDegrees(o[0].toDouble()) + 360) % 360).toFloat()
                 }
             }
         }
@@ -388,6 +443,11 @@ object DriveSession {
     internal fun get(url: String): String =
         (http ?: OkHttpClient()).newCall(Request.Builder().url(url).header("User-Agent", "Sonora/1.5 (Android music player)").build())
             .execute().use { r -> if (!r.isSuccessful) error("HTTP ${r.code}"); r.body.string() }
+
+    /** Where a link ends up after its redirects (for shared map links). */
+    internal fun resolve(url: String): String =
+        (http ?: OkHttpClient()).newCall(Request.Builder().url(url).header("User-Agent", "Mozilla/5.0 (Linux; Android 14) Sonora/1.5").build())
+            .execute().use { r -> r.request.url.toString() }
 
     internal fun post(url: String, overpass: String): String =
         (http ?: OkHttpClient()).newCall(

@@ -67,35 +67,87 @@ import androidx.compose.ui.graphics.Color as C
 import com.sonora.player.youtube.YtPage
 import com.sonora.player.youtube.YtSearchFilter
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import androidx.compose.runtime.produceState
+import com.sonora.player.data.Song
 import java.text.Normalizer
 import com.composables.icons.lucide.R as L
 
 private val diacritics = Regex("\\p{Mn}+")
 private fun norm(s: String) = Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(diacritics, "")
 
-/** Recent searches, kept on the device (most recent first). */
-private class SearchHistory(context: android.content.Context) {
-    private val prefs = context.getSharedPreferences("search", android.content.Context.MODE_PRIVATE)
-    var items by mutableStateOf(prefs.getString("recent", "").orEmpty().split('\n').filter { it.isNotBlank() })
+/** A song with its search text worked out once (lowercase, accents stripped), so typing doesn't redo it per key. */
+private class SongKey(val song: Song, val title: String, val titleArtist: String, val full: String)
+
+/** The normalised search text for the whole library, built once per library change (off the main thread). */
+private var songIndexCache: Pair<List<Song>, List<SongKey>>? = null
+
+private fun songIndex(songs: List<Song>): List<SongKey> {
+    songIndexCache?.let { (list, index) -> if (list === songs) return index }
+    val index = songs.map { s ->
+        val ta = norm("${s.title} ${s.artist}")
+        // Same as norm("title artist album"): normalising never reaches across a space, so the pieces join up exactly.
+        SongKey(s, norm(s.title), ta, ta + " " + norm(s.album))
+    }
+    songIndexCache = songs to index
+    return index
+}
+
+/**
+ * Recent searches, kept on the device (most recent first). Read once per app run, off the main thread (see
+ * [preloadSearchHistory]); a change made before that finishes reads it right away so nothing is lost.
+ */
+private object SearchHistory {
+    private const val KEY = "recent"
+    private var appContext: android.content.Context? = null
+    private var prefs: android.content.SharedPreferences? = null
+    var items by mutableStateOf(emptyList<String>())
         private set
+
+    private fun read(p: android.content.SharedPreferences) = p.getString(KEY, "").orEmpty().split('\n').filter { it.isNotBlank() }
+
+    suspend fun load(context: android.content.Context) {
+        if (prefs != null) return
+        val app = context.applicationContext
+        appContext = app
+        val (p, saved) = withContext(Dispatchers.IO) {
+            val p = app.getSharedPreferences("search", android.content.Context.MODE_PRIVATE)
+            p to read(p)
+        }
+        if (prefs == null) { prefs = p; items = saved }
+    }
+
+    private fun loadNow(): android.content.SharedPreferences? {
+        prefs?.let { return it }
+        val p = appContext?.getSharedPreferences("search", android.content.Context.MODE_PRIVATE) ?: return null
+        prefs = p
+        items = read(p)
+        return p
+    }
 
     fun add(q: String) {
         val t = q.trim()
         if (t.length < 2) return
+        loadNow()
         save(listOf(t) + items.filterNot { it.equals(t, ignoreCase = true) })
     }
-    fun remove(q: String) = save(items - q)
-    fun clear() = save(emptyList())
+    fun remove(q: String) { loadNow(); save(items - q) }
+    fun clear() { loadNow(); save(emptyList()) }
     private fun save(list: List<String>) {
         items = list.take(12)
-        prefs.edit().putString("recent", items.joinToString("\n")).apply()
+        prefs?.edit()?.putString(KEY, items.joinToString("\n"))?.apply()
     }
 }
+
+/** Reads recent searches in the background ahead of time, so the Search tab opens with them already there. */
+suspend fun preloadSearchHistory(context: android.content.Context) = SearchHistory.load(context)
 
 @Composable
 fun SearchScreen(vm: MainViewModel, actions: UiActions) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val history = remember { SearchHistory(context) }
+    val history = SearchHistory
+    LaunchedEffect(Unit) { history.load(context) }
     var query by rememberSaveable { mutableStateOf("") }
     // What the results show; typing only shows suggestions until you submit or pick one.
     var submitted by rememberSaveable { mutableStateOf("") }
@@ -367,18 +419,25 @@ private fun MoodTile(m: Mood, card: com.sonora.player.ui.MoodCard?, modifier: Mo
 private fun Suggestions(vm: MainViewModel, actions: UiActions, query: String, onSubmit: (String) -> Unit, onFill: (String) -> Unit) {
     val songs by vm.songs.collectAsStateWithLifecycle()
     val artists by vm.artists.collectAsStateWithLifecycle()
-    val player by vm.player.collectAsStateWithLifecycle()
+    val nowId = com.sonora.player.ui.components.LocalNowPlayingId.current?.toLongOrNull()
     var online by remember { mutableStateOf<List<String>>(emptyList()) }
     LaunchedEffect(query) {
         delay(150)
         online = vm.yt.suggestions(query.trim()).take(8)
     }
-    val terms = remember(query) { norm(query).split(' ').filter { it.isNotBlank() } }
-    val localArtists = remember(terms, artists) { artists.filter { a -> val hay = norm(a.name); terms.all { it in hay } }.take(2) }
-    val localSongs = remember(terms, songs) {
-        songs.filter { s -> val hay = norm("${s.title} ${s.artist}"); terms.all { it in hay } }
-            .sortedBy { if (norm(it.title).startsWith(terms.firstOrNull().orEmpty())) 0 else 1 }.take(3)
+    // Matching runs off the main thread against a once-built index, so typing stays smooth on big libraries.
+    // The previous matches stay up until the new ones are ready.
+    val local by produceState(emptyList<com.sonora.player.data.Artist>() to emptyList<Song>(), query, songs, artists) {
+        value = withContext(Dispatchers.Default) {
+            val terms = norm(query).split(' ').filter { it.isNotBlank() }
+            val first = terms.firstOrNull().orEmpty()
+            val foundArtists = artists.filter { a -> val hay = norm(a.name); terms.all { it in hay } }.take(2)
+            val foundSongs = songIndex(songs).filter { k -> terms.all { it in k.titleArtist } }
+                .sortedBy { if (it.title.startsWith(first)) 0 else 1 }.take(3).map { it.song }
+            Pair(foundArtists, foundSongs)
+        }
     }
+    val (localArtists, localSongs) = local
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = com.sonora.player.ui.components.bottomBarSpace())) {
         items(online.ifEmpty { listOf(query.trim()) }, key = { "s-$it" }) { s ->
             Row(
@@ -399,7 +458,7 @@ private fun Suggestions(vm: MainViewModel, actions: UiActions, query: String, on
                 ListRow(a.name, "Artist · ${a.songs.size} songs", a.artUri, CircleShape, L.drawable.lucide_ic_mic_vocal) { actions.artist(a.name) }
             }
             itemsIndexed(localSongs, key = { _, s -> "ls-${s.id}" }) { i, s ->
-                SongRow(s, { vm.play(localSongs, i) }, actions.song, isCurrent = player.songId == s.id)
+                SongRow(s, { vm.play(localSongs, i) }, actions.song, isCurrent = nowId == s.id)
             }
         }
     }
@@ -421,7 +480,6 @@ private fun highlight(s: String, typed: String): androidx.compose.ui.text.Annota
 @Composable
 private fun SearchResults(vm: MainViewModel, actions: UiActions, query: String) {
     val songs by vm.songs.collectAsStateWithLifecycle()
-    val player by vm.player.collectAsStateWithLifecycle()
     var filter by rememberSaveable { mutableStateOf(YtSearchFilter.ALL) }
     var result by remember { mutableStateOf<Load<YtPage>?>(null) }
     LaunchedEffect(query, filter) {
@@ -440,9 +498,12 @@ private fun SearchResults(vm: MainViewModel, actions: UiActions, query: String) 
             androidx.compose.runtime.withFrameNanos { }
         }
     }
-    val terms = remember(query) { norm(query).split(' ').filter { it.isNotBlank() } }
-    val localSongs = remember(terms, songs) {
-        songs.filter { s -> val hay = norm("${s.title} ${s.artist} ${s.album}"); terms.all { it in hay } }.take(3)
+    // Matched off the main thread against the once-built index (it shows below the top result anyway).
+    val localSongs by produceState(emptyList<Song>(), query, songs) {
+        value = withContext(Dispatchers.Default) {
+            val terms = norm(query).split(' ').filter { it.isNotBlank() }
+            songIndex(songs).filter { k -> terms.all { it in k.full } }.take(3).map { it.song }
+        }
     }
 
     Column(Modifier.fillMaxSize()) {

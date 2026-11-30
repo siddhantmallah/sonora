@@ -27,6 +27,7 @@ import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.LocalAppWidgetOptions
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
@@ -86,6 +87,8 @@ data class WidgetData(
     /** A soft gradient in the album's own colours, behind everything. */
     val backdrop: Bitmap? = null,
     val accent: Int = 0xFFEFFF1A.toInt(),
+    /** The next few songs ("Title · Artist"), so a big widget can list what's coming. */
+    val queue: List<String> = emptyList(),
 )
 
 /** Feeds now-playing state from the service to every widget, and survives process restarts. */
@@ -98,6 +101,7 @@ object WidgetBridge {
     fun push(
         context: Context, title: String?, artist: String?, artUri: Uri?, isPlaying: Boolean,
         upNext: String? = null, liked: Boolean = false, later: String? = null, album: String? = null,
+        queue: List<String> = emptyList(),
     ) {
         val app = context.applicationContext
         scope.launch {
@@ -105,12 +109,12 @@ object WidgetBridge {
             val same = artUri == prev.artUri && prev.art != null
             val art = if (same) prev.art else crisp(Artwork.load(app, artUri, ART_PX))
             val (backdrop, accent) = if (same) prev.backdrop to prev.accent else colours(art)
-            val next = WidgetData(title, artist, artUri, art, isPlaying, upNext, later, album, liked, backdrop, accent)
+            val next = WidgetData(title, artist, artUri, art, isPlaying, upNext, later, album, liked, backdrop, accent, queue)
             if (next == prev) return@launch
             _state.value = next
             app.getSharedPreferences("widget", Context.MODE_PRIVATE).edit()
                 .putString("title", title).putString("artist", artist).putString("art", artUri?.toString())
-                .putString("next", upNext).apply()
+                .putString("next", upNext).putString("queue", queue.joinToString(QUEUE_SEP)).apply()
             PlayerWidget().updateAll(app)
             CoverWidget().updateAll(app)
         }
@@ -126,8 +130,12 @@ object WidgetBridge {
         _state.value = WidgetData(
             p.getString("title", null), p.getString("artist", null), uri, art, false, p.getString("next", null),
             backdrop = backdrop, accent = accent,
+            queue = p.getString("queue", null)?.split(QUEUE_SEP)?.filter { it.isNotBlank() }.orEmpty(),
         )
     }
+
+    /** Separates the saved queue's songs (a character no title contains). */
+    private const val QUEUE_SEP = "\u001F"
 
     /** Connects a short-lived controller to the service and runs [block] on it. */
     suspend fun control(context: Context, block: (MediaController) -> Unit) = withContext(Dispatchers.Main) {
@@ -147,9 +155,23 @@ object WidgetBridge {
         }
     }
 
-    // Widgets travel to the launcher in one parcel (one copy per size), so the images stay small: 300 px artwork
+    /** Clear at the top, dark at the bottom: the shade under text laid over artwork (shared, tiny, scaled up). */
+    val shade: Bitmap? by lazy {
+        runCatching {
+            Bitmap.createBitmap(8, 64, Bitmap.Config.ARGB_8888).also { bmp ->
+                Canvas(bmp).drawPaint(Paint().apply {
+                    shader = LinearGradient(
+                        0f, 0f, 0f, 64f, intArrayOf(0x00000000, 0x1A000000, 0x9E000000.toInt(), 0xCC000000.toInt(), 0xE6000000.toInt()),
+                        floatArrayOf(0f, 0.28f, 0.55f, 0.78f, 1f), Shader.TileMode.CLAMP,
+                    )
+                })
+            }
+        }.getOrNull()
+    }
+
+    // Widgets travel to the launcher in one parcel (one copy per size), so the images stay modest: 480 px artwork
     // without alpha (rounded by the widget itself) and a tiny gradient that scales up smoothly.
-    private const val ART_PX = 240
+    private const val ART_PX = 480
 
     private fun crisp(b: Bitmap?): Bitmap? = b?.let {
         val s = minOf(it.width, it.height, ART_PX)
@@ -200,8 +222,9 @@ class LikeAction : ActionCallback {
 }
 
 /**
- * The player widget, drawn for the exact size it has on your home screen: the more room, the more it shows (bigger
- * artwork, the album, the next two songs, bigger buttons); small sizes keep just what fits.
+ * The player widget, drawn for the size it really has on your home screen and always filling it: artwork, text and
+ * buttons grow with the widget, and the bigger it gets the more it shows (the album, then more and more of what's
+ * coming up). Small sizes keep just what fits, still edge to edge, with nothing cut off.
  */
 class PlayerWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Exact
@@ -210,18 +233,22 @@ class PlayerWidget : GlanceAppWidget() {
         WidgetBridge.ensureRestored(context)
         provideContent {
             val data by WidgetBridge.state.collectAsState()
-            val size = LocalSize.current
+            val m = metrics()
             when {
-                size.height < 92.dp -> if (size.width < 200.dp) SmallLayout(data) else WideLayout(data, size)
-                size.width < 230.dp -> TallLayout(data, size)
-                size.height < 200.dp -> MediumLayout(data, size)
-                else -> LargeLayout(data, size)
+                m.h < 92f && m.w < 130f || maxOf(m.w, m.h) < 110f -> TinyLayout(data, m)
+                // Short and narrow: the cover across the whole bar with the song and play on it (no room beside it).
+                m.h < 100f -> if (m.w < 210f) PosterLayout(data, m) else BarLayout(data, m)
+                // Narrow: very tall ones stack cover, song, queue and controls; shorter ones put it all on the cover.
+                m.w < 190f -> if (m.h >= m.w * 1.6f && m.h >= 300f) TallLayout(data, m) else PosterLayout(data, m)
+                m.h < 200f -> MediumLayout(data, m)
+                m.h >= m.w * 1.15f -> TallLayout(data, m)
+                else -> LargeLayout(data, m)
             }
         }
     }
 }
 
-/** Square artwork tile: the cover full bleed, the song over a soft shade, and a play button. */
+/** The artwork tile: the cover edge to edge at any size, with as much on top as the size allows. */
 class CoverWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Exact
 
@@ -229,19 +256,8 @@ class CoverWidget : GlanceAppWidget() {
         WidgetBridge.ensureRestored(context)
         provideContent {
             val data by WidgetBridge.state.collectAsState()
-            Box(GlanceModifier.fillMaxSize().cornerRadius(28.dp).clickable(actionStartActivity<MainActivity>())) {
-                Backdrop(data)
-                data.art?.let { Image(ImageProvider(it), "Album art", GlanceModifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-                Box(GlanceModifier.fillMaxSize().background(ColorProvider(Color(0x33000000))), contentAlignment = Alignment.BottomStart) {
-                    Row(GlanceModifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(GlanceModifier.defaultWeight()) {
-                            Text(data.title ?: "Sonora", maxLines = 1, style = TextStyle(color = White, fontSize = 15.sp, fontWeight = FontWeight.Bold))
-                            Text(data.artist ?: "Tap to play", maxLines = 1, style = TextStyle(color = Soft, fontSize = 12.sp))
-                        }
-                        PlayButton(data, 46)
-                    }
-                }
-            }
+            val m = metrics()
+            if (minOf(m.w, m.h) < 110f) TinyLayout(data, m) else PosterLayout(data, m)
         }
     }
 }
@@ -254,11 +270,44 @@ class CoverWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = CoverWidget()
 }
 
+// ------------------------------------------------------------------ sizing
+
+/**
+ * The widget's size as you actually see it, and a converter from that to what to draw. Samsung's One UI tells the
+ * widget a bigger size than it shows and then shrinks the whole thing to fit (its `hsResizeRatio`, about 0.7):
+ * without undoing that, every font, button and gap ends up ~30% smaller than designed. So layouts are planned in
+ * visible dp ([w], [h]) and every measurement goes through [dp] / [sp], which scale it back up.
+ */
+private class Metrics(val w: Float, val h: Float, private val unit: Float) {
+    fun dp(v: Float) = (v * unit).dp
+    fun sp(v: Float) = (v * unit).sp
+    /** For the button helpers, which take whole dp. */
+    fun px(v: Float) = (v * unit).toInt()
+    val min get() = minOf(w, h)
+}
+
+@Composable
+private fun metrics(): Metrics {
+    val size = LocalSize.current
+    @Suppress("DEPRECATION")
+    val ratio = (LocalAppWidgetOptions.current.get("hsResizeRatio") as? Number)?.toFloat()?.takeIf { it in 0.3f..1f } ?: 1f
+    return Metrics(size.width.value * ratio, size.height.value * ratio, 1f / ratio)
+}
+
 // ------------------------------------------------------------------ layouts
 
 private val White = ColorProvider(Color.White)
 private val Soft = ColorProvider(Color(0xCCFFFFFF))
 private val Faint = ColorProvider(Color(0x99FFFFFF))
+
+/** Corner radius matching the launcher's own widget corners. */
+private fun Metrics.radius() = dp((min * 0.14f).coerceIn(16f, 28f))
+
+/** Inner padding that grows a little with the widget. */
+private fun Metrics.pad() = (min * 0.065f).coerceIn(8f, 18f)
+
+/** What's coming up (the next few songs, or at least the next one or two). */
+private fun upcoming(data: WidgetData): List<String> = data.queue.ifEmpty { listOfNotNull(data.upNext, data.later) }
 
 /** The album-coloured gradient behind a widget (dark enough for white text, whatever the cover). */
 @Composable
@@ -268,168 +317,292 @@ private fun Backdrop(data: WidgetData) {
     else Box(GlanceModifier.fillMaxSize().background(ColorProvider(Color(0xFF1C2033)))) {}
 }
 
-/** One-row sizes: artwork and play. */
+/** 1x1 and other tiny sizes: the cover edge to edge with a play button in the corner. */
 @Composable
-private fun SmallLayout(data: WidgetData) {
-    Box(GlanceModifier.fillMaxSize().cornerRadius(24.dp)) {
+private fun TinyLayout(data: WidgetData, m: Metrics) {
+    Box(GlanceModifier.fillMaxSize().cornerRadius(m.radius()).clickable(actionStartActivity<MainActivity>())) {
         Backdrop(data)
-        Row(GlanceModifier.fillMaxSize().padding(7.dp), verticalAlignment = Alignment.CenterVertically) {
-            ArtImage(data, GlanceModifier.size(42.dp).cornerRadius(13.dp).clickable(actionStartActivity<MainActivity>()))
+        data.art?.let { Image(ImageProvider(it), "Album art", GlanceModifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+        Box(GlanceModifier.fillMaxSize().padding(m.dp(m.min * 0.08f)), contentAlignment = Alignment.BottomEnd) {
+            PlayButton(data, m.px((m.min * 0.40f).coerceIn(26f, 48f)))
+        }
+    }
+}
+
+/**
+ * One row (2x1 to 5x1): artwork as tall as the widget, the song, and as many controls as still leave the title room
+ * (play, then next, previous and like).
+ */
+@Composable
+private fun BarLayout(data: WidgetData, m: Metrics) {
+    val p = (m.h * 0.13f).coerceIn(6f, 14f)
+    val art = m.h - 2 * p
+    val play = (m.h * 0.52f).coerceIn(28f, 52f)
+    val icon = play * 0.86f
+    // Play always shows; the song's name next if there's room for it; then next, previous and like while the title
+    // keeps a readable width.
+    var room = m.w - 2 * p - art - p - play
+    val showText = room >= 56f
+    val extras = listOf("next" to icon, "prev" to icon, "like" to icon)
+    val shown = mutableSetOf("play")
+    if (showText) for ((k, s) in extras) { if (room - s >= 96f) { shown += k; room -= s } else break }
+    val title = (m.h * 0.2f).coerceIn(12f, 18f)
+    Box(GlanceModifier.fillMaxSize().cornerRadius(m.radius())) {
+        Backdrop(data)
+        Row(GlanceModifier.fillMaxSize().padding(m.dp(p)), verticalAlignment = Alignment.CenterVertically) {
+            ArtImage(data, GlanceModifier.size(m.dp(art)).cornerRadius(m.dp(art * 0.22f)).clickable(actionStartActivity<MainActivity>()))
+            Spacer(GlanceModifier.width(m.dp(p)))
+            if (showText) Column(GlanceModifier.defaultWeight().clickable(actionStartActivity<MainActivity>())) {
+                Text(data.title ?: "Sonora", maxLines = 1, style = TextStyle(color = White, fontSize = m.sp(title), fontWeight = FontWeight.Bold))
+                Text(data.artist ?: "Tap play for your music", maxLines = 1, style = TextStyle(color = Soft, fontSize = m.sp(title * 0.8f)))
+            } else Spacer(GlanceModifier.defaultWeight())
+            if ("like" in shown && data.title != null) LikeButton(data, m.px(icon))
+            if ("prev" in shown) IconAction(L.drawable.lucide_ic_skip_back, "Previous", m.px(icon), actionRunCallback<PreviousAction>())
+            if ("play" in shown) PlayButton(data, m.px(play))
+            if ("next" in shown) IconAction(L.drawable.lucide_ic_skip_forward, "Next", m.px(icon), actionRunCallback<NextAction>())
+        }
+    }
+}
+
+/**
+ * Narrow and tall sizes (2x2, 2x3, 2x4) and the artwork widget: the cover edge to edge, the song over a soft shade at
+ * the bottom, then controls and what's next as the height allows. Everything is sized so it always fits.
+ */
+@Composable
+private fun PosterLayout(data: WidgetData, m: Metrics) {
+    val p = m.pad()
+    val fs = (m.w * 0.085f).coerceIn(12f, 22f)
+    val play = (m.w * 0.27f).coerceIn(34f, 64f)
+    val line = fs * 1.32f
+    // Room at the bottom for text and controls, leaving the top of the cover clear.
+    val room = m.h * 0.62f - 2 * p
+    val full = room >= line + line * 0.8f + p * 0.6f + play
+    val next = full && room >= line * 1.8f + p + play + line * 0.75f && m.h >= 240f
+    val twoLines = full && m.h >= 330f
+    Box(GlanceModifier.fillMaxSize().cornerRadius(m.radius())) {
+        Backdrop(data)
+        data.art?.let { Image(ImageProvider(it), "Album art", GlanceModifier.fillMaxSize().clickable(actionStartActivity<MainActivity>()), contentScale = ContentScale.Crop) }
+        WidgetBridge.shade?.let { Image(ImageProvider(it), null, GlanceModifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
+        Column(GlanceModifier.fillMaxSize().padding(m.dp(p))) {
             Spacer(GlanceModifier.defaultWeight())
-            PlayButton(data, 40)
-        }
-    }
-}
-
-/** Wide and short (4x1, 5x1): a bar with the song and the three controls. */
-@Composable
-private fun WideLayout(data: WidgetData, size: DpSize) {
-    val art = (size.height - 20.dp).coerceIn(40.dp, 64.dp)
-    Box(GlanceModifier.fillMaxSize().cornerRadius(26.dp)) {
-        Backdrop(data)
-        Row(GlanceModifier.fillMaxSize().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            ArtImage(data, GlanceModifier.size(art).cornerRadius(15.dp).clickable(actionStartActivity<MainActivity>()))
-            Spacer(GlanceModifier.width(12.dp))
-            Column(GlanceModifier.defaultWeight().clickable(actionStartActivity<MainActivity>())) {
-                Text(data.title ?: "Sonora", maxLines = 1, style = TextStyle(color = White, fontSize = 15.sp, fontWeight = FontWeight.Bold))
-                Text(subtitle(data), maxLines = 1, style = TextStyle(color = Soft, fontSize = 12.sp))
-            }
-            if (size.width >= 290.dp) IconAction(L.drawable.lucide_ic_skip_back, "Previous", 36, actionRunCallback<PreviousAction>())
-            PlayButton(data, 42)
-            IconAction(L.drawable.lucide_ic_skip_forward, "Next", 36, actionRunCallback<NextAction>())
-        }
-    }
-}
-
-/** Narrow and tall (2x2, 2x3): artwork on top, the song, the controls. */
-@Composable
-private fun TallLayout(data: WidgetData, size: DpSize) {
-    val art = minOf(size.width - 28.dp, size.height - 130.dp).coerceIn(44.dp, 170.dp)
-    Box(GlanceModifier.fillMaxSize().cornerRadius(26.dp)) {
-        Backdrop(data)
-        Column(GlanceModifier.fillMaxSize().padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(GlanceModifier.fillMaxWidth().defaultWeight(), contentAlignment = Alignment.Center) {
-                ArtImage(data, GlanceModifier.size(art).cornerRadius(18.dp).clickable(actionStartActivity<MainActivity>()))
-            }
-            Spacer(GlanceModifier.height(8.dp))
-            Text(data.title ?: "Sonora", maxLines = 1, style = TextStyle(color = White, fontSize = 14.sp, fontWeight = FontWeight.Bold))
-            Text(data.artist ?: "Tap play", maxLines = 1, style = TextStyle(color = Soft, fontSize = 12.sp))
-            Spacer(GlanceModifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconAction(L.drawable.lucide_ic_skip_back, "Previous", 36, actionRunCallback<PreviousAction>())
-                Spacer(GlanceModifier.width(6.dp))
-                PlayButton(data, 44)
-                Spacer(GlanceModifier.width(6.dp))
-                IconAction(L.drawable.lucide_ic_skip_forward, "Next", 36, actionRunCallback<NextAction>())
-            }
-        }
-    }
-}
-
-/** Medium (3x2, 4x2, 5x2): artwork beside the song and what's next, controls along the bottom. */
-@Composable
-private fun MediumLayout(data: WidgetData, size: DpSize) {
-    val art = (size.height - 86.dp).coerceIn(52.dp, 110.dp)
-    Box(GlanceModifier.fillMaxSize().cornerRadius(26.dp)) {
-        Backdrop(data)
-        Column(GlanceModifier.fillMaxSize().padding(12.dp)) {
-            Row(GlanceModifier.fillMaxWidth().defaultWeight(), verticalAlignment = Alignment.CenterVertically) {
-                ArtImage(data, GlanceModifier.size(art).cornerRadius(18.dp).clickable(actionStartActivity<MainActivity>()))
-                Spacer(GlanceModifier.width(12.dp))
-                Column(GlanceModifier.defaultWeight().clickable(actionStartActivity<MainActivity>())) {
-                    Text(data.title ?: "Sonora", maxLines = 2, style = TextStyle(color = White, fontSize = 16.sp, fontWeight = FontWeight.Bold))
-                    Text(data.artist ?: "Tap play for your music", maxLines = 1, style = TextStyle(color = Soft, fontSize = 13.sp))
-                    if (size.width >= 280.dp && art >= 80.dp) data.upNext?.let {
-                        Spacer(GlanceModifier.height(6.dp))
-                        Text("Up next · $it", maxLines = 1, style = TextStyle(color = Faint, fontSize = 12.sp))
+            if (full) {
+                Text(data.title ?: "Sonora", maxLines = if (twoLines) 2 else 1, style = TextStyle(color = White, fontSize = m.sp(fs), fontWeight = FontWeight.Bold))
+                Text(data.artist ?: "Tap play for your music", maxLines = 1, style = TextStyle(color = Soft, fontSize = m.sp(fs * 0.78f)))
+                if (next) upcoming(data).firstOrNull()?.let {
+                    Text("Next · $it", maxLines = 1, modifier = GlanceModifier.padding(top = m.dp(3f)), style = TextStyle(color = Faint, fontSize = m.sp(fs * 0.66f)))
+                }
+                Row(GlanceModifier.fillMaxWidth().padding(top = m.dp(p * 0.6f)), verticalAlignment = Alignment.CenterVertically) {
+                    IconAction(L.drawable.lucide_ic_skip_back, "Previous", m.px(play * 0.8f), actionRunCallback<PreviousAction>())
+                    Spacer(GlanceModifier.defaultWeight())
+                    PlayButton(data, m.px(play))
+                    Spacer(GlanceModifier.defaultWeight())
+                    IconAction(L.drawable.lucide_ic_skip_forward, "Next", m.px(play * 0.8f), actionRunCallback<NextAction>())
+                }
+            } else {
+                Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(GlanceModifier.defaultWeight().clickable(actionStartActivity<MainActivity>())) {
+                        Text(data.title ?: "Sonora", maxLines = 1, style = TextStyle(color = White, fontSize = m.sp(fs), fontWeight = FontWeight.Bold))
+                        Text(data.artist ?: "Tap play", maxLines = 1, style = TextStyle(color = Soft, fontSize = m.sp(fs * 0.78f)))
                     }
+                    Spacer(GlanceModifier.width(m.dp(6f)))
+                    PlayButton(data, m.px((m.min * 0.3f).coerceIn(30f, 50f)))
                 }
             }
-            Spacer(GlanceModifier.height(6.dp))
-            Row(GlanceModifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalAlignment = Alignment.CenterVertically) {
-                if (data.title != null) IconAction(L.drawable.lucide_ic_heart, if (data.liked) "Unlike" else "Like", 38, actionRunCallback<LikeAction>(), tint = if (data.liked) Color(0xFFFF2D55) else Color(0xB3FFFFFF))
-                Spacer(GlanceModifier.width(10.dp))
-                IconAction(L.drawable.lucide_ic_skip_back, "Previous", 42, actionRunCallback<PreviousAction>())
-                Spacer(GlanceModifier.width(10.dp))
-                PlayButton(data, 50)
-                Spacer(GlanceModifier.width(10.dp))
-                IconAction(L.drawable.lucide_ic_skip_forward, "Next", 42, actionRunCallback<NextAction>())
-                Spacer(GlanceModifier.width(48.dp))
+        }
+    }
+}
+
+/**
+ * Medium (3x2 to 5x2): artwork as tall as the widget, and beside it the song, what's next and the controls, sized to
+ * fill the height exactly.
+ */
+@Composable
+private fun MediumLayout(data: WidgetData, m: Metrics) {
+    val p = m.pad()
+    val art = minOf(m.h - 2 * p, m.w * 0.42f)
+    val colW = m.w - 2 * p - art - p
+    val play = minOf((m.h * 0.30f).coerceIn(34f, 58f), colW / 3.2f)
+    val icon = play * 0.8f
+    val fs = (m.h * 0.115f).coerceIn(13f, 21f)
+    val line = fs * 1.32f
+    val textRoom = m.h - 2 * p - play - p * 0.5f
+    val titleLines = if (textRoom >= line * 2 + line * 0.8f) 2 else 1
+    val showNext = textRoom >= line * titleLines + line * 0.8f + line * 0.75f + 4f && colW >= 170f
+    val showLike = data.title != null && colW >= play + 3 * icon + 40f
+    Box(GlanceModifier.fillMaxSize().cornerRadius(m.radius())) {
+        Backdrop(data)
+        Row(GlanceModifier.fillMaxSize().padding(m.dp(p)), verticalAlignment = Alignment.CenterVertically) {
+            ArtImage(data, GlanceModifier.size(m.dp(art)).cornerRadius(m.dp(art * 0.14f)).clickable(actionStartActivity<MainActivity>()))
+            Spacer(GlanceModifier.width(m.dp(p)))
+            Column(GlanceModifier.defaultWeight().fillMaxHeight()) {
+                Column(GlanceModifier.fillMaxWidth().defaultWeight().clickable(actionStartActivity<MainActivity>()), verticalAlignment = Alignment.CenterVertically) {
+                    Text(data.title ?: "Sonora", maxLines = titleLines, style = TextStyle(color = White, fontSize = m.sp(fs), fontWeight = FontWeight.Bold))
+                    Text(data.artist ?: "Tap play for your music", maxLines = 1, style = TextStyle(color = Soft, fontSize = m.sp(fs * 0.8f)))
+                    if (showNext) upcoming(data).firstOrNull()?.let {
+                        Text("Up next · $it", maxLines = 1, modifier = GlanceModifier.padding(top = m.dp(4f)), style = TextStyle(color = Faint, fontSize = m.sp(fs * 0.68f)))
+                    }
+                }
+                Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    if (showLike) { LikeButton(data, m.px(icon)); Spacer(GlanceModifier.defaultWeight()) }
+                    IconAction(L.drawable.lucide_ic_skip_back, "Previous", m.px(icon), actionRunCallback<PreviousAction>())
+                    Spacer(GlanceModifier.defaultWeight())
+                    PlayButton(data, m.px(play))
+                    Spacer(GlanceModifier.defaultWeight())
+                    IconAction(L.drawable.lucide_ic_skip_forward, "Next", m.px(icon), actionRunCallback<NextAction>())
+                }
             }
         }
     }
 }
 
-/** Large (4x3 and up): big artwork, the album, the next two songs, big controls. Everything scales with the size. */
+/**
+ * Large (3x3 and up): big artwork beside the song, artist and album, then the queue, then big controls. The queue
+ * takes as many songs as fit (up to six) and its rows grow to fill the height, so there's no empty band anywhere.
+ */
 @Composable
-private fun LargeLayout(data: WidgetData, size: DpSize) {
-    val roomy = size.height >= 320.dp
-    val art = minOf(size.width * 0.40f, size.height * (if (roomy) 0.42f else 0.36f)).coerceIn(72.dp, 170.dp)
-    val play = (size.height * 0.17f).coerceIn(50.dp, 68.dp)
-    Box(GlanceModifier.fillMaxSize().cornerRadius(30.dp)) {
+private fun LargeLayout(data: WidgetData, m: Metrics) {
+    val p = (m.min * 0.06f).coerceIn(12f, 20f)
+    val header = 26f
+    val play = (m.min * 0.2f).coerceIn(48f, 84f)
+    val icon = play * 0.74f
+    val gaps = 8f + 12f + 10f
+    val fixed = 2 * p + header + play + gaps
+    val all = upcoming(data)
+    // Rows at their smallest; as many as fit beside a reasonable artwork.
+    val rowMin = (m.h * 0.075f).coerceIn(32f, 44f)
+    val artFloor = minOf(m.w * 0.34f, m.h * 0.28f)
+    val label = 18f
+    val fit = ((m.h - fixed - artFloor - label) / (rowMin + 5f)).toInt().coerceAtLeast(0)
+    val n = minOf(all.size, fit, 6)
+    val queueMin = if (n > 0) label + n * (rowMin + 5f) else 0f
+    // The artwork takes what's left (up to almost half the width); anything beyond that makes the rows taller.
+    val art = (m.h - fixed - queueMin).coerceAtMost(m.w * 0.46f).coerceAtLeast(56f)
+    val spare = m.h - fixed - queueMin - art
+    val rowH = if (n > 0) (rowMin + spare / n).coerceAtMost(64f) else rowMin
+    val rowFs = minOf(rowH * 0.36f, m.w * 0.075f).coerceIn(11f, 17f)
+    val title = (art * 0.15f).coerceIn(15f, 28f)
+    val titleLines = ((art - title * 1.3f * 0.75f - (if (art >= 110f) title * 0.95f else 0f)) / (title * 1.3f)).toInt().coerceIn(1, 3)
+    Box(GlanceModifier.fillMaxSize().cornerRadius(m.radius())) {
         Backdrop(data)
-        Column(GlanceModifier.fillMaxSize().padding(16.dp)) {
-            Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(GlanceModifier.fillMaxSize().padding(m.dp(p))) {
+            Row(GlanceModifier.fillMaxWidth().height(m.dp(header)), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     if (data.isPlaying) "NOW PLAYING" else if (data.title != null) "PAUSED" else "SONORA",
                     modifier = GlanceModifier.defaultWeight(),
-                    style = TextStyle(color = ColorProvider(Color(data.accent)), fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                    style = TextStyle(color = ColorProvider(Color(data.accent)), fontSize = m.sp(12f), fontWeight = FontWeight.Bold),
                 )
-                if (data.title != null) IconAction(
-                    L.drawable.lucide_ic_heart, if (data.liked) "Unlike" else "Like", 34, actionRunCallback<LikeAction>(),
-                    tint = if (data.liked) Color(0xFFFF2D55) else Color(0xB3FFFFFF),
-                )
+                if (data.title != null) LikeButton(data, m.px(header))
             }
-            Spacer(GlanceModifier.height(8.dp))
-            Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                ArtImage(data, GlanceModifier.size(art).cornerRadius(22.dp).clickable(actionStartActivity<MainActivity>()))
-                Spacer(GlanceModifier.width(16.dp))
+            Row(GlanceModifier.fillMaxWidth().padding(top = m.dp(8f)), verticalAlignment = Alignment.CenterVertically) {
+                ArtImage(data, GlanceModifier.size(m.dp(art)).cornerRadius(m.dp(art * 0.12f)).clickable(actionStartActivity<MainActivity>()))
+                Spacer(GlanceModifier.width(m.dp(p)))
                 Column(GlanceModifier.defaultWeight().clickable(actionStartActivity<MainActivity>())) {
-                    Text(data.title ?: "Nothing playing", maxLines = if (roomy) 3 else 2, style = TextStyle(color = White, fontSize = if (roomy) 22.sp else 19.sp, fontWeight = FontWeight.Bold))
-                    Spacer(GlanceModifier.height(3.dp))
-                    Text(data.artist ?: "Tap play for your music", maxLines = 1, style = TextStyle(color = Soft, fontSize = 15.sp))
-                    data.album?.takeIf { roomy && it != data.title }?.let {
-                        Spacer(GlanceModifier.height(2.dp))
-                        Text(it, maxLines = 1, style = TextStyle(color = Faint, fontSize = 13.sp))
+                    Text(data.title ?: "Nothing playing", maxLines = titleLines, style = TextStyle(color = White, fontSize = m.sp(title), fontWeight = FontWeight.Bold))
+                    Text(data.artist ?: "Tap play for your music", maxLines = 1, modifier = GlanceModifier.padding(top = m.dp(3f)), style = TextStyle(color = Soft, fontSize = m.sp(title * 0.72f)))
+                    data.album?.takeIf { it != data.title && art >= 110f }?.let {
+                        Text(it, maxLines = 1, modifier = GlanceModifier.padding(top = m.dp(2f)), style = TextStyle(color = Faint, fontSize = m.sp(title * 0.6f)))
                     }
                 }
             }
-            // What's coming: one song on medium-large, two when there's room.
-            Column(GlanceModifier.fillMaxWidth().defaultWeight().padding(top = 12.dp)) {
-                if (data.upNext != null) {
-                    Text("UP NEXT", style = TextStyle(color = Faint, fontSize = 11.sp, fontWeight = FontWeight.Bold))
-                    Spacer(GlanceModifier.height(4.dp))
-                    NextRow(data.upNext)
-                    if (roomy) data.later?.let { Spacer(GlanceModifier.height(4.dp)); NextRow(it) }
+            // The queue: label and rows as siblings with padding (a Glance column holds at most ten children).
+            Column(GlanceModifier.fillMaxWidth().defaultWeight().padding(top = m.dp(12f)), verticalAlignment = Alignment.CenterVertically) {
+                if (n > 0) {
+                    Text("UP NEXT", modifier = GlanceModifier.height(m.dp(label)), style = TextStyle(color = Faint, fontSize = m.sp(11f), fontWeight = FontWeight.Bold))
+                    all.take(n).forEach { NextRow(it, m, rowH, rowFs) }
                 }
             }
-            Row(GlanceModifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalAlignment = Alignment.CenterVertically) {
-                IconAction(L.drawable.lucide_ic_skip_back, "Previous", 50, actionRunCallback<PreviousAction>())
-                Spacer(GlanceModifier.width(22.dp))
-                PlayButton(data, play.value.toInt())
-                Spacer(GlanceModifier.width(22.dp))
-                IconAction(L.drawable.lucide_ic_skip_forward, "Next", 50, actionRunCallback<NextAction>())
+            Row(GlanceModifier.fillMaxWidth().padding(top = m.dp(10f)), verticalAlignment = Alignment.CenterVertically) {
+                Spacer(GlanceModifier.defaultWeight())
+                IconAction(L.drawable.lucide_ic_skip_back, "Previous", m.px(icon), actionRunCallback<PreviousAction>())
+                Spacer(GlanceModifier.defaultWeight())
+                PlayButton(data, m.px(play))
+                Spacer(GlanceModifier.defaultWeight())
+                IconAction(L.drawable.lucide_ic_skip_forward, "Next", m.px(icon), actionRunCallback<NextAction>())
+                Spacer(GlanceModifier.defaultWeight())
+            }
+        }
+    }
+}
+
+/**
+ * Tall sizes (taller than wide, 3x4 and up): the artwork across the top as big as it can be, the song under it, then
+ * the queue and the controls. Whatever height is left over makes the artwork and then the queue rows bigger.
+ */
+@Composable
+private fun TallLayout(data: WidgetData, m: Metrics) {
+    val p = (m.min * 0.06f).coerceIn(12f, 20f)
+    val play = (m.w * 0.2f).coerceIn(48f, 84f)
+    val icon = play * 0.74f
+    val title = (m.w * 0.07f).coerceIn(15f, 26f)
+    val textH = title * 1.32f + title * 0.75f * 1.32f + 4f
+    val base = 2 * p + 26f + 8f + 10f + textH + 12f + play + 10f
+    val artMax = m.w - 2 * p
+    val all = upcoming(data)
+    val rowMin = (m.h * 0.06f).coerceIn(32f, 44f)
+    val label = 18f
+    fun queueH(n: Int) = if (n > 0) label + n * (rowMin + 5f) else 0f
+    // Room for the artwork with up to two songs of queue under it, then as many more songs as still fit.
+    var art = (m.h - base - queueH(minOf(all.size, 2))).coerceIn(56f, artMax)
+    val n = minOf(all.size, 6, ((m.h - base - art - label) / (rowMin + 5f)).toInt().coerceAtLeast(0))
+    var spare = m.h - base - art - queueH(n)
+    // Leftover height: first a bigger cover, then taller rows.
+    val grow = minOf(spare, artMax - art).coerceAtLeast(0f)
+    art += grow; spare -= grow
+    val rowH = if (n > 0) (rowMin + spare / n).coerceAtMost(54f) else rowMin
+    val rowFs = minOf(rowH * 0.36f, m.w * 0.075f).coerceIn(11f, 17f)
+    Box(GlanceModifier.fillMaxSize().cornerRadius(m.radius())) {
+        Backdrop(data)
+        Column(GlanceModifier.fillMaxSize().padding(m.dp(p)), horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(GlanceModifier.fillMaxWidth().height(m.dp(26f)), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (data.isPlaying) "NOW PLAYING" else if (data.title != null) "PAUSED" else "SONORA",
+                    modifier = GlanceModifier.defaultWeight(),
+                    style = TextStyle(color = ColorProvider(Color(data.accent)), fontSize = m.sp(12f), fontWeight = FontWeight.Bold),
+                )
+                if (data.title != null) LikeButton(data, m.px(26f))
+            }
+            Box(GlanceModifier.fillMaxWidth().padding(top = m.dp(8f)), contentAlignment = Alignment.Center) {
+                ArtImage(data, GlanceModifier.size(m.dp(art)).cornerRadius(m.dp(art * 0.08f)).clickable(actionStartActivity<MainActivity>()))
+            }
+            Column(GlanceModifier.fillMaxWidth().padding(top = m.dp(10f)).clickable(actionStartActivity<MainActivity>())) {
+                Text(data.title ?: "Nothing playing", maxLines = 1, style = TextStyle(color = White, fontSize = m.sp(title), fontWeight = FontWeight.Bold))
+                Text(data.artist ?: "Tap play for your music", maxLines = 1, modifier = GlanceModifier.padding(top = m.dp(2f)), style = TextStyle(color = Soft, fontSize = m.sp(title * 0.75f)))
+            }
+            Column(GlanceModifier.fillMaxWidth().defaultWeight().padding(top = m.dp(12f)), verticalAlignment = Alignment.CenterVertically) {
+                if (n > 0) {
+                    Text("UP NEXT", modifier = GlanceModifier.height(m.dp(label)), style = TextStyle(color = Faint, fontSize = m.sp(11f), fontWeight = FontWeight.Bold))
+                    all.take(n).forEach { NextRow(it, m, rowH, rowFs) }
+                }
+            }
+            Row(GlanceModifier.fillMaxWidth().padding(top = m.dp(10f)), verticalAlignment = Alignment.CenterVertically) {
+                Spacer(GlanceModifier.defaultWeight())
+                IconAction(L.drawable.lucide_ic_skip_back, "Previous", m.px(icon), actionRunCallback<PreviousAction>())
+                Spacer(GlanceModifier.defaultWeight())
+                PlayButton(data, m.px(play))
+                Spacer(GlanceModifier.defaultWeight())
+                IconAction(L.drawable.lucide_ic_skip_forward, "Next", m.px(icon), actionRunCallback<NextAction>())
+                Spacer(GlanceModifier.defaultWeight())
             }
         }
     }
 }
 
 @Composable
-private fun NextRow(text: String) {
-    Row(
-        GlanceModifier.fillMaxWidth().cornerRadius(12.dp).background(ColorProvider(Color(0x1FFFFFFF))).padding(horizontal = 10.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Image(ImageProvider(L.drawable.lucide_ic_music), null, GlanceModifier.size(14.dp), colorFilter = ColorFilter.tint(Faint))
-        Spacer(GlanceModifier.width(8.dp))
-        Text(text, maxLines = 1, style = TextStyle(color = Soft, fontSize = 13.sp))
+private fun NextRow(text: String, m: Metrics, height: Float, fs: Float) {
+    Box(GlanceModifier.fillMaxWidth().padding(top = m.dp(5f))) {
+        Row(
+            GlanceModifier.fillMaxWidth().height(m.dp(height)).cornerRadius(m.dp((height * 0.32f).coerceAtMost(14f)))
+                .background(ColorProvider(Color(0x1FFFFFFF))).padding(horizontal = m.dp(10f)),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // The note icon only where the width can spare it.
+            if (m.w >= 200f) {
+                Image(ImageProvider(L.drawable.lucide_ic_music), null, GlanceModifier.size(m.dp(fs * 1.05f)), colorFilter = ColorFilter.tint(Faint))
+                Spacer(GlanceModifier.width(m.dp(8f)))
+            }
+            Text(text, maxLines = 1, style = TextStyle(color = Soft, fontSize = m.sp(fs)))
+        }
     }
-}
-
-private fun subtitle(data: WidgetData): String = when {
-    data.title == null -> "Tap play for your music"
-    data.upNext != null && !data.isPlaying -> data.artist ?: ""
-    else -> data.artist ?: ""
 }
 
 @Composable
@@ -463,6 +636,12 @@ private fun PlayButton(data: WidgetData, size: Int) {
         )
     }
 }
+
+@Composable
+private fun LikeButton(data: WidgetData, size: Int) = IconAction(
+    L.drawable.lucide_ic_heart, if (data.liked) "Unlike" else "Like", size, actionRunCallback<LikeAction>(),
+    tint = if (data.liked) Color(0xFFFF2D55) else Color(0xB3FFFFFF),
+)
 
 @Composable
 private fun IconAction(res: Int, desc: String, size: Int, action: androidx.glance.action.Action, tint: Color = Color.White) {

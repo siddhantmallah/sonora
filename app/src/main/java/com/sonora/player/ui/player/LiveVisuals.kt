@@ -51,6 +51,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.palette.graphics.Palette
@@ -70,12 +71,18 @@ import kotlin.math.sin
 @Stable
 class LiveAudio(val analyzer: SpectrumAnalyzer, val frame: MutableLongState)
 
+/**
+ * [detail] says whether anything on screen needs the whole spectrum (the visualizer, the sung lyric line); when it
+ * doesn't, only the bass and beat are worked out.
+ */
 @Composable
-fun rememberLiveAudio(playing: Boolean): LiveAudio {
+fun rememberLiveAudio(playing: Boolean, detail: () -> Boolean = { true }): LiveAudio {
     val context = LocalContext.current
     val live = remember { LiveAudio(SpectrumAnalyzer(context.container.audioTap), mutableLongStateOf(0L)) }
     val conn = context.container.playerConnection
-    // Analyse + redraw every frame (up to 120 fps) so the visuals keep up with the music.
+    val wantDetail = androidx.compose.runtime.rememberUpdatedState(detail)
+    // Analyse + redraw at most every 10 ms: every frame at 60 or 90 Hz, every other frame on a 120 Hz screen, so the
+    // analysis on the main thread doesn't run twice as often there for nothing (the visuals are smoothed for 60).
     // While paused it runs one more second (so bars and pulses fall to rest) and then stops, instead of waking
     // the screen up every frame for nothing.
     LaunchedEffect(live, playing) {
@@ -83,9 +90,9 @@ fun rememberLiveAudio(playing: Boolean): LiveAudio {
         val stopAt = if (playing) Long.MAX_VALUE else System.nanoTime() + 1_000_000_000L
         while (System.nanoTime() < stopAt) {
             withFrameNanos { t ->
-                if (t - last >= 7_000_000L) {
+                if (t - last >= 10_000_000L) {
                     last = t
-                    live.analyzer.update(conn.positionMs)
+                    live.analyzer.update(conn.positionMs, full = wantDetail.value())
                     live.frame.longValue = t
                 }
             }
@@ -226,7 +233,7 @@ fun LiveArtwork(uri: Uri?, playing: Boolean, live: LiveAudio, active: Boolean, m
  * album's base colour, so there's no hard edge anywhere. Motion settles down while paused.
  */
 @Composable
-fun LiveBackdrop(uri: Uri?, playing: Boolean, live: LiveAudio, tiltActive: Boolean, base: Color, modifier: Modifier = Modifier, showCover: Boolean = true) {
+fun LiveBackdrop(uri: Uri?, playing: Boolean, live: LiveAudio, tiltActive: Boolean, base: () -> Color, modifier: Modifier = Modifier, showCover: Boolean = true) {
     Box(modifier.fillMaxSize()) {
         // 1) Blurred, oversized copy fills the whole screen with the artwork's colours.
         //    Blurred at 1/8 size and scaled up: it looks the same (it's a blur), but the GPU blurs 64x fewer pixels
@@ -240,7 +247,13 @@ fun LiveBackdrop(uri: Uri?, playing: Boolean, live: LiveAudio, tiltActive: Boole
                     .then(if (android.os.Build.VERSION.SDK_INT >= 31) Modifier.blur(70.dp / k) else Modifier),
             )
         }
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(base.copy(alpha = 0.35f), base.copy(alpha = 0.75f), base))))
+        // The base colour fades on a track change; read while drawing, so that only redraws this.
+        Box(
+            Modifier.fillMaxSize().drawBehind {
+                val b = base()
+                drawRect(Brush.verticalGradient(listOf(b.copy(alpha = 0.35f), b.copy(alpha = 0.75f), b)))
+            },
+        )
 
         // 2) The sharp, moving cover, faded out at its bottom edge so it melts into the backdrop.
         if (showCover) Box(

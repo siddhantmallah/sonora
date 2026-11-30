@@ -8,6 +8,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -57,31 +60,196 @@ object Trip {
     private var offCount = 0
     private var lastRoute = 0L
 
-    suspend fun search(query: String, near: Pair<Double, Double>?): List<Place> = withContext(Dispatchers.IO) {
-        runCatching {
-            val q = URLEncoder.encode(query, "UTF-8")
-            // Strongly prefer places near you.
-            val bias = near?.let { "&lat=${"%.4f".format(Locale.US, it.first)}&lon=${"%.4f".format(Locale.US, it.second)}&location_bias_scale=0.6&zoom=11" }.orEmpty()
-            val fs = JSONObject(DriveSession.get("https://photon.komoot.io/api/?q=$q&limit=12&lang=en$bias")).getJSONArray("features")
-            (0 until fs.length()).mapNotNull { k ->
-                val f = fs.getJSONObject(k)
-                val c = f.getJSONObject("geometry").getJSONArray("coordinates")
-                val p = f.getJSONObject("properties")
-                val name = p.optString("name").ifBlank { listOf(p.optString("housenumber"), p.optString("street")).filter { it.isNotBlank() }.joinToString(" ") }
-                if (name.isBlank()) return@mapNotNull null
-                val detail = listOf(p.optString("street"), p.optString("city"), p.optString("state"), p.optString("country"))
-                    .filter { it.isNotBlank() && it != name }.distinct().joinToString(", ")
-                Place(name, detail, c.getDouble(1), c.getDouble(0))
-            }.let { places ->
-                // Drop matches on other continents when there are ones within driving distance.
-                if (near == null) places.take(7)
-                else {
-                    val d = places.associateWith { dist(near.first, near.second, it.lat, it.lon) }
-                    val close = places.filter { d.getValue(it) < 800_000 }
-                    (close.ifEmpty { places }).take(7)
-                }
+    /** What a place search found, and whether every search service failed (no internet, or they're down). */
+    data class Found(val places: List<Place>, val failed: Boolean)
+
+    /**
+     * Finds places and addresses, nearest first among equally good matches. Asks two services at once and merges them:
+     * Photon (OpenStreetMap: buildings, societies, roads) and TomTom (shops, offices, house addresses); Nominatim is
+     * the fallback when both find nothing.
+     */
+    suspend fun search(query: String, near: Pair<Double, Double>?, tomtomKey: String?): Found = coroutineScope {
+        val q = query.trim()
+        if (q.isEmpty()) return@coroutineScope Found(emptyList(), false)
+        // A Google Maps link or plain coordinates pasted in: go straight there.
+        if (looksLikeLink(q) || coords(q) != null) {
+            val p = withContext(Dispatchers.IO) { runCatching { fromLink(q) }.onFailure { android.util.Log.w("SonoraTrip", "link failed", it) }.getOrNull() }
+            return@coroutineScope Found(listOfNotNull(p), p == null)
+        }
+        // Also ask with "status2" split into "status 2", and with just the place name before the first comma
+        // ("Status 2, Kalina, Santacruz East" -> "Status 2"): the services miss places when the area is written out
+        // differently from how they store it.
+        val split = q.replace(letterDigit, "$1 $2").replace(digitLetter, "$1 $2")
+        val head = q.substringBefore(',').trim()
+        val asks = listOf(q, split, head).filter { it.length >= 2 }.distinct()
+        val photon = asks.map { a -> async(Dispatchers.IO) { runCatching { photon(a, near) } } }
+        val tomtom = asks.map { a -> async(Dispatchers.IO) { if (tomtomKey.isNullOrBlank()) null else runCatching { tomtom(a, near, tomtomKey) } } }
+        val a = photon.awaitAll()
+        val b = tomtom.awaitAll()
+        a.firstNotNullOfOrNull { it.exceptionOrNull() }?.let { android.util.Log.w("SonoraTrip", "photon failed", it) }
+        b.firstNotNullOfOrNull { it?.exceptionOrNull() }?.let { android.util.Log.w("SonoraTrip", "tomtom failed", it) }
+        var all = a.flatMap { it.getOrNull().orEmpty() } + b.flatMap { it?.getOrNull().orEmpty() }
+        var failed = a.all { it.isFailure } && b.all { it == null || it.isFailure }
+        if (all.isEmpty()) {
+            val c = withContext(Dispatchers.IO) { runCatching { nominatim(q, near) } }
+            all = c.getOrNull().orEmpty()
+            failed = failed && c.isFailure
+        }
+        Found(rank(q, all, near), failed && all.isEmpty())
+    }
+
+    private val letterDigit = Regex("(\\p{L})(\\d)")
+    private val digitLetter = Regex("(\\d)(\\p{L})")
+
+    private fun looksLikeLink(q: String) = q.contains("http", ignoreCase = true) || q.contains("goo.gl") || q.contains("google.") && q.contains("/maps")
+
+    /** "19.0773, 72.8536" typed or pasted. */
+    private fun coords(q: String): Pair<Double, Double>? {
+        val m = Regex("""^\s*(-?\d{1,2}\.\d+)\s*[, ]\s*(-?\d{1,3}\.\d+)\s*$""").find(q) ?: return null
+        val la = m.groupValues[1].toDouble(); val lo = m.groupValues[2].toDouble()
+        return if (la in -90.0..90.0 && lo in -180.0..180.0) la to lo else null
+    }
+
+    /**
+     * A shared Google Maps link (maps.app.goo.gl/…, google.com/maps/place/…) or coordinates: where it points, named
+     * as in the link, with the street address looked up from OpenStreetMap.
+     */
+    private fun fromLink(q: String): Place? {
+        coords(q)?.let { (la, lo) -> return Place("%.5f, %.5f".format(Locale.US, la, lo), reverse(la, lo), la, lo) }
+        val url = Regex("""https?://\S+""").find(q)?.value ?: return null
+        // Short links redirect to the full one; OkHttp follows the redirects.
+        val finalUrl = DriveSession.resolve(url)
+        val decoded = java.net.URLDecoder.decode(finalUrl, "UTF-8")
+        val lat: Double; val lon: Double
+        val pin = Regex("""!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)""").find(decoded)
+        val q2 = Regex("""[?&](?:q|query|destination|ll)=(-?\d+\.\d+),\s*(-?\d+\.\d+)""").find(decoded)
+        val at = Regex("""@(-?\d+\.\d+),(-?\d+\.\d+)""").find(decoded)
+        val m = pin ?: q2 ?: at ?: return null
+        lat = m.groupValues[1].toDouble(); lon = m.groupValues[2].toDouble()
+        val name = Regex("""/place/([^/@]+)""").find(decoded)?.groupValues?.get(1)?.replace('+', ' ')?.trim()
+            ?.substringBefore(",")?.ifBlank { null }
+        val address = reverse(lat, lon)
+        val title = name ?: address.substringBefore(",").ifBlank { "Pinned place" }
+        // The address under the name, without repeating the name.
+        return Place(title, address.removePrefix(title).trimStart(',', ' '), lat, lon)
+    }
+
+    /** The street address at a point (Photon reverse geocoding). */
+    private fun reverse(lat: Double, lon: Double): String = runCatching {
+        val f = JSONObject(DriveSession.get("https://photon.komoot.io/reverse?lat=$lat&lon=$lon&lang=en")).getJSONArray("features")
+        if (f.length() == 0) return@runCatching ""
+        val p = f.getJSONObject(0).getJSONObject("properties")
+        val street = listOf(p.optString("housenumber"), p.optString("street")).filter { it.isNotBlank() }.joinToString(" ")
+        val city = listOf(p.optString("city").ifBlank { p.optString("county") }, p.optString("postcode")).filter { it.isNotBlank() }.joinToString(" ")
+        listOf(p.optString("name"), street, p.optString("locality"), city, p.optString("state")).filter { it.isNotBlank() }.distinct().joinToString(", ")
+    }.getOrDefault("")
+
+    /** Best text match first; nearer first among equals; drops duplicates and far-away matches when there are close ones. */
+    private fun rank(q: String, places: List<Place>, near: Pair<Double, Double>?): List<Place> {
+        val d = places.associateWith { p -> near?.let { dist(it.first, it.second, p.lat, p.lon) } ?: 0.0 }
+        val close = if (near == null) places else places.filter { d.getValue(it) < 800_000 }.ifEmpty { places }
+        val sorted = close.sortedWith(
+            compareByDescending<Place> { score(q, it) - (if (d.getValue(it) > 60_000) 2 else 0) }.thenBy { d.getValue(it) },
+        )
+        val out = mutableListOf<Place>()
+        for (p in sorted) {
+            val dup = out.indexOfFirst { o ->
+                val gap = dist(o.lat, o.lon, p.lat, p.lon)
+                (norm(o.name) == norm(p.name) && gap < 250) || gap < 15
             }
-        }.getOrDefault(emptyList())
+            if (dup < 0) out += p
+            // The same place from both services: keep the fuller address.
+            else if (norm(out[dup].name) == norm(p.name) && p.detail.length > out[dup].detail.length) out[dup] = out[dup].copy(detail = p.detail)
+        }
+        return out.take(12)
+    }
+
+    private val nonWord = Regex("[^\\p{L}\\p{N}]+")
+
+    /** Lower case, words only, and letters split from numbers ("Status2" -> "status 2"). */
+    private fun norm(s: String) = s.lowercase(Locale.ROOT).replace(letterDigit, "$1 $2").replace(digitLetter, "$1 $2")
+        .replace(nonWord, " ").trim()
+
+    /**
+     * How well a place matches what you typed: your words found in its name count double, in its address once; a name
+     * that is exactly (or entirely inside) what you typed scores highest, so "Status 2, Kalina" puts the building
+     * "Status 2" above "2, Kalina Kurla Road".
+     */
+    private fun score(q: String, p: Place): Int {
+        val head = norm(q.substringBefore(','))
+        val words = norm(q).split(' ').filter { it.isNotEmpty() }
+        val name = norm(p.name)
+        val nameWords = name.split(' ').filter { it.isNotEmpty() }
+        val detailWords = norm(p.detail).split(' ').filter { it.isNotEmpty() }
+        fun hit(w: String, set: List<String>) = set.any { it == w || (w.length >= 3 && it.startsWith(w)) }
+        var s = 0
+        for (w in words) s += when { hit(w, nameWords) -> 2; hit(w, detailWords) -> 1; else -> 0 }
+        if (name == head) s += 4 else if (name.startsWith(head)) s += 2
+        if (nameWords.isNotEmpty() && nameWords.all { it in words }) s += 2
+        return s
+    }
+
+    private fun bias(near: Pair<Double, Double>?) =
+        near?.let { "&lat=${"%.4f".format(Locale.US, it.first)}&lon=${"%.4f".format(Locale.US, it.second)}" }.orEmpty()
+
+    private fun photon(q: String, near: Pair<Double, Double>?): List<Place> {
+        val url = "https://photon.komoot.io/api/?q=${URLEncoder.encode(q, "UTF-8")}&limit=15&lang=en" +
+            (if (near != null) bias(near) + "&location_bias_scale=0.5&zoom=12" else "")
+        val fs = JSONObject(DriveSession.get(url)).getJSONArray("features")
+        return (0 until fs.length()).mapNotNull { k ->
+            val f = fs.getJSONObject(k)
+            val c = f.getJSONObject("geometry").getJSONArray("coordinates")
+            val p = f.getJSONObject("properties")
+            val street = listOf(p.optString("housenumber"), p.optString("street")).filter { it.isNotBlank() }.joinToString(" ")
+            val name = p.optString("name").ifBlank { street }
+            if (name.isBlank() || name.length > 80) return@mapNotNull null
+            // Municipal wards ("H/E Ward") mean nothing to a driver.
+            val area = p.optString("district").takeUnless { it.contains("Ward", ignoreCase = true) }.orEmpty()
+            val city = listOf(p.optString("city").ifBlank { p.optString("county") }, p.optString("postcode")).filter { it.isNotBlank() }.joinToString(" ")
+            val detail = listOf(street, p.optString("locality"), area, city, p.optString("state"))
+                .filter { it.isNotBlank() && !it.equals(name, ignoreCase = true) }.distinct().joinToString(", ")
+            Place(name, detail, c.getDouble(1), c.getDouble(0))
+        }
+    }
+
+    private fun tomtom(q: String, near: Pair<Double, Double>?, key: String): List<Place> {
+        val url = "https://api.tomtom.com/search/2/search/${URLEncoder.encode(q, "UTF-8").replace("+", "%20")}.json" +
+            "?key=$key&limit=12&typeahead=true&language=en-GB" + bias(near)
+        val rs = JSONObject(DriveSession.get(url)).getJSONArray("results")
+        return (0 until rs.length()).mapNotNull { k ->
+            val r = rs.getJSONObject(k)
+            val a = r.getJSONObject("address")
+            val pos = r.getJSONObject("position")
+            val full = a.optString("freeformAddress")
+            val poi = r.optJSONObject("poi")?.optString("name").orEmpty()
+            val name = poi.ifBlank {
+                when (r.optString("type")) {
+                    "Point Address", "Address Range" ->
+                        listOf(a.optString("streetNumber"), a.optString("streetName")).filter { it.isNotBlank() }.joinToString(" ")
+                    "Street", "Cross Street" -> a.optString("streetName")
+                    else -> ""
+                }
+            }.ifBlank { full.substringBefore(",") }
+            if (name.isBlank()) return@mapNotNull null
+            val state = a.optString("countrySubdivision")
+            val rest = full.removePrefix(name).trimStart(',', ' ')
+            val detail = if (state.isBlank() || rest.contains(state)) rest else listOf(rest, state).filter { it.isNotBlank() }.joinToString(", ")
+            Place(name, detail, pos.getDouble("lat"), pos.getDouble("lon"))
+        }
+    }
+
+    private fun nominatim(q: String, near: Pair<Double, Double>?): List<Place> {
+        val box = near?.let { (la, lo) -> "&viewbox=${lo - 1},${la + 1},${lo + 1},${la - 1}" }.orEmpty()
+        val arr = JSONArray(DriveSession.get("https://nominatim.openstreetmap.org/search?q=${URLEncoder.encode(q, "UTF-8")}&format=jsonv2&limit=10$box"))
+        return (0 until arr.length()).mapNotNull { k ->
+            val o = arr.getJSONObject(k)
+            val full = o.optString("display_name")
+            val name = o.optString("name").ifBlank { full.substringBefore(",") }
+            if (name.isBlank()) return@mapNotNull null
+            // Drop the country at the end; the rest is the address.
+            val detail = full.removePrefix(name).trimStart(',', ' ').substringBeforeLast(",").trim()
+            Place(name, detail, o.getString("lat").toDouble(), o.getString("lon").toDouble())
+        }
     }
 
     /** Plans the route from where you are; returns an error message or null. */

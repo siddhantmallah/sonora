@@ -88,8 +88,10 @@ fun SmallHeart(modifier: Modifier = Modifier, size: Dp = 12.dp) {
 @Composable
 fun MadeWithLove(modifier: Modifier = Modifier) {
     // The heart only beats while it's actually on screen; scrolled away, it rests (no redraws for nothing).
+    // Under the full player it rests too. The beat is read only while drawing, so it doesn't recompose the row.
     var visible by remember { androidx.compose.runtime.mutableStateOf(false) }
-    val beat = if (visible) {
+    val covered = LocalPlayerCovering.current.value
+    val beat = if (visible && !covered) {
         rememberInfiniteTransition(label = "beat").animateFloat(
             initialValue = 1f, targetValue = 1f,
             animationSpec = infiniteRepeatable(
@@ -97,8 +99,8 @@ fun MadeWithLove(modifier: Modifier = Modifier) {
                 RepeatMode.Restart,
             ),
             label = "beatScale",
-        ).value
-    } else 1f
+        )
+    } else null
     Row(
         modifier.fillMaxWidth()
             .onGloballyPositioned { c -> visible = c.boundsInWindow().height > 0f }
@@ -110,7 +112,7 @@ fun MadeWithLove(modifier: Modifier = Modifier) {
         Spacer(Modifier.width(6.dp))
         Icon(
             remember { HeartFilled }, contentDescription = "love", tint = HeartRed,
-            modifier = Modifier.size(16.dp).graphicsLayer { scaleX = beat; scaleY = beat },
+            modifier = Modifier.size(16.dp).graphicsLayer { val s = beat?.value ?: 1f; scaleX = s; scaleY = s },
         )
         Spacer(Modifier.width(6.dp))
         Text("by ", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

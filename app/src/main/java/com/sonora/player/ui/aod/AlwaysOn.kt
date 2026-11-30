@@ -180,7 +180,6 @@ fun DriveAlwaysOnFace(onClose: () -> Unit) {
         if (located) com.sonora.player.ui.drive.DriveSession.start(context, c.http)
         onDispose { if (located) com.sonora.player.ui.drive.DriveSession.stop() }
     }
-    val info by com.sonora.player.ui.drive.DriveSession.info.collectAsState()
     val trip by com.sonora.player.ui.drive.Trip.state.collectAsState()
     val trafficKey = com.sonora.player.ui.drive.trafficKey(c.settings.state.collectAsState().value)
     val fontName = c.settings.state.collectAsState().value.fontStyle
@@ -202,12 +201,12 @@ fun DriveAlwaysOnFace(onClose: () -> Unit) {
         if (located) Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(24.dp))) {
             com.sonora.player.ui.drive.LiveMap(Modifier.fillMaxSize(), trafficKey = trafficKey)
             Column(Modifier.align(Alignment.TopStart).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                com.sonora.player.ui.drive.WeatherChip(info)
-                com.sonora.player.ui.drive.RiderChip(info)
+                com.sonora.player.ui.drive.LiveWeatherChip()
+                com.sonora.player.ui.drive.LiveRiderChip()
             }
             Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                com.sonora.player.ui.drive.AlertBanner(info.alerts)
-                com.sonora.player.ui.drive.SpeedBadge(info, large = true)
+                com.sonora.player.ui.drive.LiveAlertBanner()
+                com.sonora.player.ui.drive.LiveSpeedBadge(large = true)
             }
         }
         else Spacer(Modifier.weight(1f))

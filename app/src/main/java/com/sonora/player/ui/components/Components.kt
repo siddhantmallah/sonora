@@ -114,6 +114,38 @@ fun BlurredArt(uri: Any?, modifier: Modifier = Modifier, blur: Dp = 36.dp, zoom:
     }
 }
 
+/**
+ * A heavily blurred mosaic of up to six covers (two rows of three) for hero cards, blurred the same cheap way as
+ * [BlurredArt]: laid out at 1/4 size, blurred there and scaled up, so a full-width hero isn't re-blurred at full
+ * resolution every time a cover loads. Fills its parent ([modifier] usually matchParentSize).
+ */
+@Composable
+fun BlurredMosaic(arts: List<Uri>, modifier: Modifier = Modifier, blur: Dp = 40.dp) {
+    if (arts.isEmpty() || android.os.Build.VERSION.SDK_INT < 31) return
+    val tile = MaterialTheme.colorScheme.secondaryContainer
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+        val k = 4f
+        // A hair over 4x, so rounding at the small size never leaves a gap along the edges.
+        val grow = k * 1.02f
+        Column(
+            Modifier.requiredSize(maxWidth / k, maxHeight / k)
+                .graphicsLayer { scaleX = grow; scaleY = grow }
+                .blur(blur / k),
+        ) {
+            arts.chunked(3).let { rows -> if (rows.size == 1) rows + listOf(rows[0].reversed()) else rows }.forEach { row ->
+                Row(Modifier.weight(1f).fillMaxWidth()) {
+                    row.forEach { a ->
+                        AsyncImage(
+                            model = a, contentDescription = null, contentScale = ContentScale.Crop,
+                            modifier = Modifier.weight(1f).fillMaxSize().background(tile),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 /** Whether the player is currently playing; lets list rows animate their "now playing" bars. */
 val LocalIsPlaying = androidx.compose.runtime.compositionLocalOf { false }
 
@@ -126,6 +158,9 @@ val LocalOnScreen = androidx.compose.runtime.compositionLocalOf<androidx.compose
 
 /** True while the full-screen player covers the app; screens pause their ambient animations (sky, sun) then. */
 val LocalPlayerCovering = androidx.compose.runtime.compositionLocalOf<androidx.compose.runtime.State<Boolean>> { androidx.compose.runtime.mutableStateOf(false) }
+
+/** True while the player is open or sliding in or out: decorative animations underneath can rest. */
+val LocalPlayerShowing = androidx.compose.runtime.compositionLocalOf<androidx.compose.runtime.State<Boolean>> { androidx.compose.runtime.mutableStateOf(false) }
 
 /** Artwork with animated equalizer bars on top, for the row that's currently playing. */
 @Composable
@@ -140,8 +175,8 @@ fun NowPlayingArtwork(uri: Uri?, modifier: Modifier, shape: Shape = RoundedCorne
 @Composable
 fun PlayingBars(modifier: Modifier = Modifier, color: Color = Color.White) {
     val playing = LocalIsPlaying.current
-    if (!playing || !LocalOnScreen.current.value) {
-        // Paused (or on a page you can't see): still bars, no animation ticking away.
+    if (!playing || !LocalOnScreen.current.value || LocalPlayerCovering.current.value) {
+        // Paused (or on a page you can't see, or under the full player): still bars, no animation ticking away.
         androidx.compose.foundation.Canvas(modifier) {
             val w = size.width / 5
             repeat(3) { i ->
@@ -203,6 +238,9 @@ fun SongRow(
 ) {
     var menu by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    // Reading the favourite set ties this row to it, so the heart updates on a toggle even though the
+    // actions themselves never change; isFavorite checks the same, latest set.
+    val fav = LocalFavorites.current.let { actions.isFavorite(song) }
     Row(
         modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -221,7 +259,7 @@ fun SongRow(
                 color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (actions.isFavorite(song)) {
+                if (fav) {
                     SmallHeart()
                     Spacer(Modifier.width(4.dp))
                 }
@@ -243,7 +281,6 @@ fun SongRow(
                 MenuItem("Play next", L.drawable.lucide_ic_list_start) { menu = false; actions.onPlayNext(song) }
                 MenuItem("Add to queue", L.drawable.lucide_ic_list_end) { menu = false; actions.onAddToQueue(song) }
                 MenuItem("Add to playlist…", L.drawable.lucide_ic_list_plus) { menu = false; actions.onAddToPlaylist(song) }
-                val fav = actions.isFavorite(song)
                 MenuItem(if (fav) "Remove from favorites" else "Add to favorites", L.drawable.lucide_ic_heart) {
                     menu = false; actions.onToggleFavorite(song)
                 }

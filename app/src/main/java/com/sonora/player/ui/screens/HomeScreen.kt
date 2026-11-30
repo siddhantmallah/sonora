@@ -76,6 +76,8 @@ import com.composables.icons.lucide.R as L
 fun HomeScreen(vm: MainViewModel, actions: UiActions) {
     val feed by vm.feed.collectAsStateWithLifecycle()
     val albums by vm.albums.collectAsStateWithLifecycle()
+    // Sorted once per library change, not every time the page recomposes.
+    val recentAlbums = remember(albums) { albums.sortedByDescending { it.dateAddedSec }.take(16) }
     val songs by vm.songs.collectAsStateWithLifecycle()
     val playlists by vm.playlists.collectAsStateWithLifecycle()
     val account by vm.ytAccount.collectAsStateWithLifecycle()
@@ -211,13 +213,14 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
                 feed.discover?.let { add("New to you" to it) }
             }
             if (picks.isNotEmpty()) {
-                item { SectionHeader("Top picks") }
-                item {
+                item(key = "picks-header", contentType = "header") { SectionHeader("Top picks") }
+                item(key = "picks") {
                     val pager = androidx.compose.foundation.pager.rememberPagerState { picks.size }
                     val dragging by pager.interactionSource.collectIsDraggedAsState()
-                    // Gently rotates through your picks; pauses while you're touching it.
-                    LaunchedEffect(pager, dragging, picks.size) {
-                        if (dragging || picks.size < 2) return@LaunchedEffect
+                    val covered = com.sonora.player.ui.components.LocalPlayerCovering.current.value
+                    // Gently rotates through your picks; pauses while you're touching it or the player covers it.
+                    LaunchedEffect(pager, dragging, picks.size, covered) {
+                        if (dragging || covered || picks.size < 2) return@LaunchedEffect
                         while (true) {
                             kotlinx.coroutines.delay(7_000)
                             pager.animateScrollToPage((pager.currentPage + 1) % picks.size, animationSpec = androidx.compose.animation.core.tween(700))
@@ -234,13 +237,13 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
                     }
                 }
             } else if (feed.loadingMixes && !profile.isEmpty) {
-                item { LoadingRow() }
+                item(key = "picks-loading") { LoadingRow() }
             }
 
             // ---- Recently played (Sonora + your YouTube Music history)
             if (feed.recent.isNotEmpty()) {
-                item { SectionHeader("Recently played") }
-                item {
+                item(key = "recent-header", contentType = "header") { SectionHeader("Recently played") }
+                item(key = "recent") {
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         itemsIndexed(feed.recent, key = { _, t -> "recent-${t.key}" }) { i, t -> TrackCard(t) { vm.playTracks(feed.recent, i) } }
                     }
@@ -249,8 +252,8 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
 
             // ---- On this day: what you played a year ago
             if (onThisDay.isNotEmpty()) {
-                item { SectionHeader("On this day, a year ago") }
-                item {
+                item(key = "otd-header", contentType = "header") { SectionHeader("On this day, a year ago") }
+                item(key = "otd") {
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         itemsIndexed(onThisDay, key = { _, t -> "otd-${t.key}" }) { i, t -> TrackCard(t) { vm.playTracks(onThisDay, i) } }
                     }
@@ -268,8 +271,8 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
             // ---- Made for you
             val made = feed.dailyMixes.drop(3)
             if (made.isNotEmpty()) {
-                item { SectionHeader("More mixes for you") }
-                item {
+                item(key = "made-header", contentType = "header") { SectionHeader("More mixes for you") }
+                item(key = "made") {
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(made, key = { it.id }) { m -> MixCard(m) { vm.playTracks(m.tracks) } }
                     }
@@ -278,8 +281,8 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
 
             // ---- Because you listened to…
             feed.because?.let { mix ->
-                item { SectionHeader(mix.subtitle) }
-                item {
+                item(key = "because-header", contentType = "header") { SectionHeader(mix.subtitle) }
+                item(key = "because") {
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         itemsIndexed(mix.tracks.take(20), key = { _, t -> t.key }) { i, t -> TrackCard(t) { vm.playTracks(mix.tracks, i) } }
                     }
@@ -288,10 +291,10 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
 
             // ---- Your playlists (YouTube + phone)
             if (feed.ytPlaylists.isNotEmpty() || playlists.isNotEmpty()) {
-                item {
+                item(key = "playlists-header", contentType = "header") {
                     SectionHeader("Your playlists") { com.sonora.player.ui.components.AppButton(small = true, solid = false, onClick = actions::libraryTab) { Text("Library") } }
                 }
-                item {
+                item(key = "playlists") {
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(feed.ytPlaylists, key = { "yt-${it.browseId}" }) { p -> YtCard(p, vm, actions) }
                         items(playlists, key = { "pl-${it.id}" }) { p ->
@@ -322,9 +325,9 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
 
             // ---- YouTube Music feed (Listen again, Quick picks, charts…)
             feed.ytHome?.let { page -> shelves(page.shelves, vm, actions, homeStyle = true) }
-            if (feed.ytHome == null && feed.loadingMixes) item { LoadingRow() }
+            if (feed.ytHome == null && feed.loadingMixes) item(key = "feed-loading") { LoadingRow() }
             if (feed.offline && feed.ytHome == null) {
-                item {
+                item(key = "offline") {
                     Text(
                         "You're offline. Your phone's music is below, and online mixes will appear when you reconnect.",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -335,16 +338,16 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
 
             // ---- On this phone
             if (albums.isNotEmpty()) {
-                item {
+                item(key = "added-header", contentType = "header") {
                     SectionHeader("Recently added") {
                         com.sonora.player.ui.components.AppButton(small = true, solid = false, onClick = { actions.playlist(SmartPlaylists.RECENTLY_ADDED) }) { Text("See all") }
                     }
                 }
-                item { AlbumRow(albums.sortedByDescending { it.dateAddedSec }.take(16), actions) }
+                item(key = "added") { AlbumRow(recentAlbums, actions) }
             }
 
             if (!signedIn) {
-                item {
+                item(key = "signin") {
                     Surface(
                         onClick = actions::ytLogin,
                         shape = RoundedCornerShape(12.dp),
@@ -363,17 +366,19 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
                 }
             }
 
-            item { MadeWithLove() }
+            item(key = "love") { MadeWithLove() }
         }
         // Once the sky scrolls away, a frosted strip keeps the status bar readable over the content.
         val overSky by androidx.compose.runtime.remember {
             androidx.compose.runtime.derivedStateOf { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset < 600 }
         }
         val scrim by androidx.compose.animation.core.animateFloatAsState(if (overSky) 0f else 0.96f, label = "statusScrim")
+        // The fade is read only while drawing, so it doesn't rebuild the whole page every frame.
+        val scrimColor = MaterialTheme.colorScheme.background
         Box(
             Modifier.fillMaxWidth()
                 .windowInsetsTopHeight(androidx.compose.foundation.layout.WindowInsets.statusBars)
-                .background(MaterialTheme.colorScheme.background.copy(alpha = scrim)),
+                .drawBehind { drawRect(scrimColor.copy(alpha = scrim)) },
         )
     }
 }

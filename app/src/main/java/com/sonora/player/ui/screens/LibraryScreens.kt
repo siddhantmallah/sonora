@@ -114,7 +114,8 @@ fun LibraryScreen(vm: MainViewModel, actions: UiActions) {
 private fun SongsTab(vm: MainViewModel, actions: UiActions) {
     val songs by vm.sortedSongs.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
-    val player by vm.player.collectAsStateWithLifecycle()
+    // Only the current song matters here, so the list doesn't recompose on every player event.
+    val nowId = com.sonora.player.ui.components.LocalNowPlayingId.current?.toLongOrNull()
     var sortMenu by remember { mutableStateOf(false) }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     // Letter index for the A–Z rail (only meaningful for alphabetical sorts).
@@ -124,6 +125,15 @@ private fun SongsTab(vm: MainViewModel, actions: UiActions) {
         else -> { s -> s.title }
     }
     val recent = remember(songs) { songs.sortedByDescending { it.dateAddedSec }.take(12) }
+    // The hero's totals, worked out once per library change.
+    val heroLine = remember(songs) {
+        val totalMs = songs.sumOf { it.durationMs }
+        val hours = totalMs / 3_600_000.0
+        listOf(
+            if (hours >= 1) "%.0f hours".format(hours) else "${totalMs / 60_000} min",
+            "${songs.mapTo(HashSet()) { it.artist }.size} artists", "${songs.mapTo(HashSet()) { it.albumId }.size} albums",
+        ).joinToString(" · ")
+    }
     // Items above the song list: hero, (recently added header + row), "All songs" header.
     val before = 1 + (if (recent.size >= 4) 2 else 0) + 1
     val firstIndexByLetter = remember(songs, settings.songSort, before) {
@@ -136,13 +146,9 @@ private fun SongsTab(vm: MainViewModel, actions: UiActions) {
     Box(Modifier.fillMaxSize()) {
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = com.sonora.player.ui.components.bottomBarSpace())) {
         item(key = "hero") {
-            val hours = songs.sumOf { it.durationMs } / 3_600_000.0
             TabHero(
                 arts = recent.map { it.artUri }, label = "ON THIS PHONE", big = "${songs.size}", unit = if (songs.size == 1) "song" else "songs",
-                line = listOf(
-                    if (hours >= 1) "%.0f hours".format(hours) else "${songs.sumOf { it.durationMs } / 60_000} min",
-                    "${songs.map { it.artist }.distinct().size} artists", "${songs.map { it.albumId }.distinct().size} albums",
-                ).joinToString(" · "),
+                line = heroLine,
                 primary = "Shuffle all" to { vm.shuffle(songs) }, primaryIcon = L.drawable.lucide_ic_shuffle,
                 secondary = "Play" to { vm.play(songs) }, secondaryIcon = L.drawable.lucide_ic_play,
             )
@@ -177,7 +183,7 @@ private fun SongsTab(vm: MainViewModel, actions: UiActions) {
         }
         itemsIndexed(songs, key = { _, s -> s.id }) { i, song ->
             SongRow(
-                song, { vm.play(songs, i) }, actions.song, isCurrent = player.songId == song.id,
+                song, { vm.play(songs, i) }, actions.song, isCurrent = nowId == song.id,
                 modifier = if (alphabetical) Modifier.padding(end = 18.dp) else Modifier,
             )
         }
@@ -604,7 +610,7 @@ private fun meta(songs: List<Song>) = "${songs.size} songs • ${formatLongDurat
 fun AlbumScreen(vm: MainViewModel, albumId: Long, actions: UiActions) {
     val albums by vm.albums.collectAsStateWithLifecycle()
     val artists by vm.artists.collectAsStateWithLifecycle()
-    val player by vm.player.collectAsStateWithLifecycle()
+    val nowId = com.sonora.player.ui.components.LocalNowPlayingId.current?.toLongOrNull()
     val album = albums.firstOrNull { it.id == albumId }
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
     HeroStatusBar(list)
@@ -626,7 +632,7 @@ fun AlbumScreen(vm: MainViewModel, albumId: Long, actions: UiActions) {
             item { com.sonora.player.ui.components.SectionHeader("Songs") }
             itemsIndexed(album.songs, key = { _, s -> s.id }) { i, song ->
                 SongRow(
-                    song, { vm.play(album.songs, i) }, actions.song, isCurrent = player.songId == song.id,
+                    song, { vm.play(album.songs, i) }, actions.song, isCurrent = nowId == song.id,
                     subtitle = song.artist,
                     leading = {
                         Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
@@ -655,7 +661,7 @@ fun AlbumScreen(vm: MainViewModel, albumId: Long, actions: UiActions) {
 @Composable
 fun ArtistScreen(vm: MainViewModel, name: String, actions: UiActions) {
     val artists by vm.artists.collectAsStateWithLifecycle()
-    val player by vm.player.collectAsStateWithLifecycle()
+    val nowId = com.sonora.player.ui.components.LocalNowPlayingId.current?.toLongOrNull()
     val artist = artists.firstOrNull { it.name == name }
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
     HeroStatusBar(list)
@@ -679,7 +685,7 @@ fun ArtistScreen(vm: MainViewModel, name: String, actions: UiActions) {
             }
             item { com.sonora.player.ui.components.SectionHeader("Songs") }
             itemsIndexed(artist.songs, key = { _, s -> s.id }) { i, song ->
-                SongRow(song, { vm.play(artist.songs, i) }, actions.song, isCurrent = player.songId == song.id, subtitle = song.album)
+                SongRow(song, { vm.play(artist.songs, i) }, actions.song, isCurrent = nowId == song.id, subtitle = song.album)
             }
         }
         val scrolled by remember { androidx.compose.runtime.derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 500 } }
@@ -690,7 +696,7 @@ fun ArtistScreen(vm: MainViewModel, name: String, actions: UiActions) {
 @Composable
 fun CollectionScreen(title: String, subtitle: String, songs: List<Song>, actions: UiActions, loading: Boolean = false) {
     val vm = actions.vm
-    val player by vm.player.collectAsStateWithLifecycle()
+    val nowId = com.sonora.player.ui.components.LocalNowPlayingId.current?.toLongOrNull()
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
     HeroStatusBar(list)
     val tracks = remember(songs) { songs.map { com.sonora.player.data.Track.Local(it) } }
@@ -716,7 +722,7 @@ fun CollectionScreen(title: String, subtitle: String, songs: List<Song>, actions
                 item { com.sonora.player.ui.components.SectionHeader("Songs · ${songs.size}") }
             }
             itemsIndexed(songs, key = { _, s -> s.id }) { i, song ->
-                SongRow(song, { vm.play(songs, i) }, actions.song, isCurrent = player.songId == song.id)
+                SongRow(song, { vm.play(songs, i) }, actions.song, isCurrent = nowId == song.id)
             }
         }
         val scrolled by remember { androidx.compose.runtime.derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 500 } }
@@ -735,7 +741,7 @@ fun PlaylistScreen(vm: MainViewModel, id: Long, actions: UiActions) {
     val name by remember(id) { vm.playlistName(id) }.collectAsState(initial = "")
     val loadedEntries by remember(id) { vm.playlistEntries(id) }.collectAsState(initial = null)
     val entries = loadedEntries.orEmpty()
-    val player by vm.player.collectAsStateWithLifecycle()
+    val nowId = com.sonora.player.ui.components.LocalNowPlayingId.current?.toLongOrNull()
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
@@ -791,7 +797,7 @@ fun PlaylistScreen(vm: MainViewModel, id: Long, actions: UiActions) {
                 SongRow(
                     song, { vm.play(order.map { it.second }, i) }, rowActions,
                     modifier = reorder.rowModifier(i).height(64.dp),
-                    isCurrent = player.songId == song.id,
+                    isCurrent = nowId == song.id,
                     leading = if (editing) {
                         {
                             Box(Modifier.size(50.dp).dragHandle(reorder, i, order.size), contentAlignment = Alignment.Center) {
@@ -843,15 +849,8 @@ fun TabHero(
         Modifier.fillMaxWidth().padding(horizontal = inset, vertical = 8.dp).clip(RoundedCornerShape(24.dp))
             .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xFF3B2F8F), Color(0xFF0E7C86)))),
     ) {
-        if (mosaic.isNotEmpty() && android.os.Build.VERSION.SDK_INT >= 31) {
-            Column(Modifier.matchParentSize().blur(40.dp)) {
-                mosaic.chunked(3).let { r -> if (r.size == 1) r + listOf(r[0].reversed()) else r }.forEach { row ->
-                    Row(Modifier.weight(1f).fillMaxWidth()) {
-                        row.forEach { a -> Artwork(a, Modifier.weight(1f).fillMaxHeight(), RoundedCornerShape(0.dp)) }
-                    }
-                }
-            }
-        }
+        // Blurred at quarter size (same look, a fraction of the GPU work as covers load).
+        com.sonora.player.ui.components.BlurredMosaic(mosaic, Modifier.matchParentSize(), blur = 40.dp)
         Box(
             Modifier.matchParentSize().background(
                 androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.30f), Color.Black.copy(alpha = 0.55f))),

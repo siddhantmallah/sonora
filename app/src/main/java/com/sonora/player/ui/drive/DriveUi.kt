@@ -53,6 +53,8 @@ import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.R as L
 import com.sonora.player.ui.components.LIcon
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
@@ -90,6 +92,32 @@ fun SpeedBadge(info: DriveInfo, modifier: Modifier = Modifier, large: Boolean = 
     }
 }
 
+// The same readouts, each reading Driving mode's live info by itself, so only the readout redraws when it changes
+// and not the whole screen around it.
+@Composable
+fun LiveSpeedBadge(modifier: Modifier = Modifier, large: Boolean = false) {
+    val info by DriveSession.info.collectAsState()
+    SpeedBadge(info, modifier, large)
+}
+
+@Composable
+fun LiveWeatherChip(modifier: Modifier = Modifier) {
+    val info by DriveSession.info.collectAsState()
+    WeatherChip(info, modifier)
+}
+
+@Composable
+fun LiveRiderChip(modifier: Modifier = Modifier) {
+    val info by DriveSession.info.collectAsState()
+    RiderChip(info, modifier)
+}
+
+@Composable
+fun LiveAlertBanner(modifier: Modifier = Modifier) {
+    val alerts by remember { DriveSession.info.map { it.alerts }.distinctUntilChanged() }.collectAsState(emptyList())
+    AlertBanner(alerts, modifier)
+}
+
 /** Weather where you are now. */
 @Composable
 fun WeatherChip(info: DriveInfo, modifier: Modifier = Modifier) {
@@ -103,15 +131,19 @@ fun WeatherChip(info: DriveInfo, modifier: Modifier = Modifier) {
 /** Riders: lean angle and g-force from the phone's sensors (tap with the bike upright to set zero). */
 @Composable
 fun RiderChip(info: DriveInfo, modifier: Modifier = Modifier) {
-    val lean = info.leanDeg ?: return
+    val lean = info.leanDeg
+    if (lean == null && info.altitudeM == null) return
     Row(
         modifier.clip(RoundedCornerShape(50)).background(Panel).clickable { DriveSession.zeroLean() }
             .padding(horizontal = 12.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            "Lean ${kotlin.math.abs(lean).toInt()}°${if (lean > 2) " R" else if (lean < -2) " L" else ""}  ·  ${"%.1f".format(info.gForce)} g" +
-                (info.altitudeM?.let { "  ·  ${it.toInt()} m" } ?: ""),
+            listOfNotNull(
+                lean?.let { "Lean ${kotlin.math.abs(it).toInt()}°${if (it > 2) " R" else if (it < -2) " L" else ""}" },
+                "${"%.1f".format(info.gForce)} g",
+                info.altitudeM?.let { "${it.toInt()} m" },
+            ).joinToString("  ·  "),
             color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
         )
     }
@@ -198,23 +230,38 @@ private fun SmallAction(icon: Int, label: String, onClick: () -> Unit) {
 
 /** "Where to?": search a place and choose car or bike; Sonora draws the route on its map. */
 @Composable
-fun WhereToSheet(onDismiss: () -> Unit) {
+fun WhereToSheet(tomtomKey: String?, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var recents by remember { mutableStateOf(Trip.recents(context)) }
     var saved by remember { mutableStateOf(Trip.saved(context)) }
-    val info by DriveSession.info.collectAsState()
+    // Where you are, refreshed only when you've moved a little: the sensors update many times a second and the list
+    // shouldn't redraw for that.
+    val here by produceState(DriveSession.info.value.takeIf { it.located }?.let { it.lat to it.lon }) {
+        DriveSession.info.collect { i ->
+            if (!i.located) return@collect
+            val v = value
+            if (v == null || Trip.dist(v.first, v.second, i.lat, i.lon) > 150) value = i.lat to i.lon
+        }
+    }
     var query by remember { mutableStateOf("") }
     var bike by remember { mutableStateOf(Trip.state.value?.bike ?: false) }
     var results by remember { mutableStateOf<List<Place>>(emptyList()) }
+    /** What the search is doing: "", "searching", "none", "failed". */
+    var status by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var attempt by remember { mutableStateOf(0) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    LaunchedEffect(query) {
-        if (query.trim().length < 3) { results = emptyList(); return@LaunchedEffect }
-        delay(350)
-        results = Trip.search(query.trim(), if (info.located) info.lat to info.lon else null)
+    LaunchedEffect(query, attempt) {
+        val q = query.trim()
+        if (q.length < 2) { results = emptyList(); status = ""; return@LaunchedEffect }
+        delay(300)
+        status = "searching"
+        val found = Trip.search(q, here, tomtomKey)
+        results = found.places
+        status = when { found.failed -> "failed"; found.places.isEmpty() -> "none"; else -> "" }
     }
     Column(
         Modifier.fillMaxSize().background(Color(0xFF0E0F12)).statusBarsPadding().navigationBarsPadding().imePadding()
@@ -239,9 +286,9 @@ fun WhereToSheet(onDismiss: () -> Unit) {
         Spacer(Modifier.height(10.dp))
         OutlinedTextField(
             query, { query = it; error = null }, Modifier.fillMaxWidth().focusRequester(focus),
-            placeholder = { Text("Search a place or address") }, singleLine = true,
+            placeholder = { Text("Place, address or a Google Maps link") }, singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { scope.launch { results = Trip.search(query.trim(), if (info.located) info.lat to info.lon else null) } }),
+            keyboardActions = KeyboardActions(onSearch = { attempt++ }),
             colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
                 focusedTextColor = Color.White, unfocusedTextColor = Color.White, cursorColor = Color(0xFFEFFF1A),
                 focusedBorderColor = Color(0xFFEFFF1A), unfocusedBorderColor = Color.White.copy(alpha = 0.3f),
@@ -250,8 +297,19 @@ fun WhereToSheet(onDismiss: () -> Unit) {
         )
         error?.let { Text(it, color = Color(0xFFFF6B6B), modifier = Modifier.padding(top = 8.dp)) }
         if (busy) Text("Planning your route…", color = Color.White.copy(alpha = 0.8f), modifier = Modifier.padding(top = 12.dp))
+        else when (status) {
+            "searching" -> if (results.isEmpty()) Text("Searching…", color = Color.White.copy(alpha = 0.7f), modifier = Modifier.padding(top = 12.dp, start = 6.dp))
+            "none" -> Text(
+                "No places found for “${query.trim()}”. Try the building or shop name alone, or paste its Google Maps link.",
+                color = Color.White.copy(alpha = 0.7f), modifier = Modifier.padding(top = 12.dp, start = 6.dp),
+            )
+            "failed" -> Text(
+                "Couldn't reach the place search. Check your connection and tap to try again.",
+                color = Color(0xFFFF6B6B), modifier = Modifier.padding(top = 12.dp, start = 6.dp).clickable { attempt++ },
+            )
+        }
         // Before you type: your saved places, then where you've been going lately.
-        val showRecents = query.trim().length < 3
+        val showRecents = query.trim().length < 2
         val starred = saved
         val sections = if (showRecents) listOf("SAVED" to starred, "RECENT" to recents.filterNot { r -> starred.any { Trip.same(it, r) } })
         else listOf("" to results)
@@ -266,10 +324,11 @@ fun WhereToSheet(onDismiss: () -> Unit) {
             items(places) { p ->
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(enabled = !busy) {
-                        if (!info.located) { error = "Waiting for your location…"; return@clickable }
+                        val now = DriveSession.info.value
+                        if (!now.located) { error = "Waiting for your location…"; return@clickable }
                         busy = true
                         scope.launch {
-                            val err = Trip.go(p, bike, info.lat, info.lon)
+                            val err = Trip.go(p, bike, now.lat, now.lon)
                             busy = false
                             if (err == null) { Trip.remember(context, p); onDismiss() } else error = err
                         }
@@ -283,11 +342,15 @@ fun WhereToSheet(onDismiss: () -> Unit) {
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text(p.name, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (p.detail.isNotBlank()) Text(p.detail, color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        // The full address, so you can tell two places with the same name apart.
+                        if (p.detail.isNotBlank()) Text(
+                            p.detail, color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, lineHeight = 17.sp,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        )
                     }
-                    if (info.located) {
-                        val d = remember(p, info.lat) { Trip.dist(info.lat, info.lon, p.lat, p.lon) }
-                        Text(DriveSession.km(d.toFloat()), color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp)
+                    here?.let { (la, lo) ->
+                        val d = remember(p, la, lo) { Trip.dist(la, lo, p.lat, p.lon) }
+                        Text(DriveSession.km(d.toFloat()), color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, modifier = Modifier.padding(start = 6.dp))
                     }
                     // Star it to keep it for later.
                     val isSaved = starred.any { Trip.same(it, p) }
@@ -309,7 +372,7 @@ fun WhereToSheet(onDismiss: () -> Unit) {
           }
         }
         Text(
-            "Places: Photon / OpenStreetMap · Routes: Valhalla (openstreetmap.de)",
+            "Places: OpenStreetMap, TomTom · Routes: Valhalla (openstreetmap.de)",
             color = Color.White.copy(alpha = 0.35f), fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp),
         )
     }

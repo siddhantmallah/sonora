@@ -47,6 +47,10 @@ class MixEngine(
     private val localToVideo = ConcurrentHashMap<String, String>()
     private val radioCache = ConcurrentHashMap<String, List<YtSong>>()
 
+    /** The last taste profile worked out, for autoplay and song radio (recomputed with every Home refresh). */
+    @Volatile var lastProfile: TasteProfile? = null
+        private set
+
     /** [extra]: listens from outside Sonora (e.g. the user's YouTube Music account history). */
     suspend fun profile(extra: List<PlayEventEntity> = emptyList()): TasteProfile {
         val now = System.currentTimeMillis()
@@ -71,7 +75,27 @@ class MixEngine(
         val skipMemory = events.groupBy { it.mediaId }
             .filter { (_, es) -> es.count { it.skipped } >= 3 && es.none { !it.skipped && it.listenedMs >= it.durationMs * 0.7 } }
             .keys
-        return TasteAnalyzer.analyze(events + legacy + favLocal + favOnline, now).copy(skippedIds = skipMemory)
+        return TasteAnalyzer.analyze(events + legacy + favLocal + favOnline, now).copy(skippedIds = skipMemory).also { lastProfile = it }
+    }
+
+    /**
+     * What to play next after [seedIds] (YouTube video ids, most important first): radio from each seed, pooled and
+     * re-ranked for your taste. [avoidArtists]: artists you skipped in this session.
+     */
+    suspend fun nextFor(
+        seedIds: List<String>,
+        exclude: Set<String>,
+        limit: Int = 25,
+        avoidArtists: Set<String> = emptySet(),
+        mode: Recommender.Mode = Recommender.Mode.FAMILIAR,
+    ): List<YtSong> = coroutineScope {
+        val seeds = seedIds.distinct().take(3)
+        if (seeds.isEmpty()) return@coroutineScope emptyList()
+        val p = lastProfile ?: runCatching { profile() }.getOrDefault(TasteProfile())
+        val pools = seeds.map { async { radio(it) } }.awaitAll().filter { it.isNotEmpty() }
+        val ranked = Recommender.rank(pools, p, mode, limit, exclude + seeds.map { YtIds.mediaId(it) }, avoidArtists)
+        // Never come back empty-handed: fall back to the first radio as is.
+        ranked.ifEmpty { pools.firstOrNull().orEmpty().filter { it.mediaId !in exclude }.take(limit) }
     }
 
     private fun Song.asEvent(at: Long) = PlayEventEntity(
@@ -104,7 +128,11 @@ class MixEngine(
         val seeds = p.artistSeeds.entries.take(count)
         seeds.mapIndexed { i, (artist, seed) ->
             async {
-                val online = videoIdFor(seed)?.let { radio(it) }.orEmpty().clean(p).take(28).map { Track.Online(it) as Track }
+                // Your favourite song of theirs plus another one you play, so the mix isn't one song's radio.
+                val second = p.topTracks.firstOrNull { it.mediaId != seed.mediaId && artist in splitArtists(it.artist) }
+                val pools = listOfNotNull(seed, second).map { s -> async { videoIdFor(s)?.let { radio(it) }.orEmpty() } }.awaitAll()
+                val online = Recommender.rank(pools, p, Recommender.Mode.FAMILIAR, 28, setOfNotNull(seed.mediaId, second?.mediaId))
+                    .map { Track.Online(it) as Track }
                 val local = localByArtist(artist).shuffled(kotlin.random.Random(dayOfYear() + i)).take(8).map { Track.Local(it) as Track }
                 val blended = interleave(online, local, every = 3).distinctBy { it.key }
                 if (blended.size < 6) null else {
@@ -118,7 +146,9 @@ class MixEngine(
     suspend fun becauseYouListened(p: TasteProfile): SmartMix? {
         val seed = p.recent.firstOrNull() ?: return null
         val vid = videoIdFor(seed) ?: return null
-        val songs = radio(vid).clean(p).filter { it.videoId != vid }.take(30)
+        val helper = p.recent.getOrNull(1)?.let { videoIdFor(it) }
+        val pools = listOfNotNull(vid, helper).map { radio(it) }
+        val songs = Recommender.rank(pools, p, Recommender.Mode.SIMILAR, 30, setOf(YtIds.mediaId(vid)))
         if (songs.size < 5) return null
         val short = LyricsCleaner.title(seed.title)
             .replace(Regex("""\s+(feat\.?|ft\.?|featuring|with|x)\s.*$""", RegexOption.IGNORE_CASE), "")
@@ -128,15 +158,12 @@ class MixEngine(
     }
 
     suspend fun discover(p: TasteProfile): SmartMix? = coroutineScope {
-        val seeds = p.topTracks.shuffled(kotlin.random.Random(dayOfYear())).take(3)
+        val seeds = (p.topTracks.shuffled(kotlin.random.Random(dayOfYear())).take(3) + p.recent.take(2)).distinctBy { it.mediaId }
         if (seeds.isEmpty()) return@coroutineScope null
-        val top = p.topArtists.take(5).map { it.name }.toSet()
-        val pool = seeds.map { async { videoIdFor(it)?.let { v -> radio(v) }.orEmpty() } }.awaitAll().flatten()
-            .clean(p)
-            .filter { it.mediaId !in p.heardMediaIds && it.artists.none { a -> a.name in top } }
-            .distinctBy { it.videoId }
-            .shuffled(kotlin.random.Random(dayOfYear()))
-            .take(30)
+        val pools = seeds.map { async { videoIdFor(it)?.let { v -> radio(v) }.orEmpty() } }.awaitAll()
+        // Best first, then a daily shuffle within the top so it isn't the same order every day.
+        val pool = Recommender.rank(pools, p, Recommender.Mode.FRESH, 40)
+            .let { it.take(30).shuffled(kotlin.random.Random(dayOfYear())) }
         if (pool.size < 6) null
         else SmartMix("discover", "Discover Mix", "New artists picked from your taste", pool.map { Track.Online(it) }, "Fresh finds")
     }
@@ -158,10 +185,8 @@ class MixEngine(
         }
         val shared = artistSources.filter { it.value.size >= 2 }.keys.sortedByDescending { artistPlays[it] ?: 0 }.take(4)
         if (shared.isEmpty()) return@coroutineScope null
-        val pool = shared.map { k -> async { videoIdFor(seedFor.getValue(k))?.let { radio(it) }.orEmpty().take(12) } }.awaitAll()
-        val mixed = ArrayList<YtSong>()
-        for (i in 0 until 12) for (list in pool) list.getOrNull(i)?.let { mixed += it }
-        val songs = mixed.clean(p).distinctBy { it.videoId }.take(40)
+        val pool = shared.map { k -> async { videoIdFor(seedFor.getValue(k))?.let { radio(it) }.orEmpty() } }.awaitAll()
+        val songs = Recommender.rank(pool, p, Recommender.Mode.FAMILIAR, 40)
         if (songs.size < 6) return@coroutineScope null
         val names = shared.mapNotNull { k -> seedFor[k]?.artist?.let { splitArtists(it).firstOrNull { a -> a.equals(k, true) } } }.take(3)
         SmartMix(

@@ -184,15 +184,8 @@ fun CollectionHero(
 
     Box(Modifier.fillMaxWidth().height(topInset + if (cover != null) 420.dp else 360.dp)) {
         Box(Modifier.matchParentSize().background(Brush.linearGradient(colors)))
-        if (arts.isNotEmpty() && android.os.Build.VERSION.SDK_INT >= 31) {
-            Column(Modifier.matchParentSize().blur(48.dp)) {
-                arts.chunked(3).let { rows -> if (rows.size == 1) rows + listOf(rows[0].reversed()) else rows }.forEach { row ->
-                    Row(Modifier.weight(1f).fillMaxWidth()) {
-                        row.forEach { Artwork(it, Modifier.weight(1f).fillMaxSize(), RoundedCornerShape(0.dp)) }
-                    }
-                }
-            }
-        }
+        // Blurred at quarter size (same look, a fraction of the GPU work as covers load during the slide-in).
+        com.sonora.player.ui.components.BlurredMosaic(arts, Modifier.matchParentSize(), blur = 48.dp)
         // Readability at the top, then melt into the page like Home's sky.
         Box(
             Modifier.matchParentSize().background(

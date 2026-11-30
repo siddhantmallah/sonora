@@ -64,6 +64,8 @@ import dev.chrisbanes.haze.hazeSource
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -151,6 +153,9 @@ class MainActivity : ComponentActivity() {
         runCatching { enterPictureInPictureMode(pipParams()) }
     }
 
+    /** This screen's Map-mode hook for Driving mode, kept so onDestroy clears only its own. */
+    private val mapModeHook: () -> Unit = { enterMapMode() }
+
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         // Leaving the app from Driving mode (e.g. to open Maps) switches to Map mode automatically.
@@ -173,7 +178,7 @@ class MainActivity : ComponentActivity() {
             android.content.IntentFilter().apply { addAction(PIP_PREV); addAction(PIP_TOGGLE); addAction(PIP_NEXT) },
             androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
         )
-        com.sonora.player.ui.drive.enterMapMode = { enterMapMode() }
+        com.sonora.player.ui.drive.enterMapMode = mapModeHook
         // Keep the floating window's play/pause button in sync.
         lifecycleScope.launch {
             container.playerConnection.state.collect { st ->
@@ -211,7 +216,8 @@ class MainActivity : ComponentActivity() {
         // Release only this screen's claim; the service stops itself when paused and no screen needs it.
         container.playerConnection.detach(this)
         runCatching { unregisterReceiver(pipReceiver) }
-        if (com.sonora.player.ui.drive.enterMapMode != null) com.sonora.player.ui.drive.enterMapMode = null
+        // Only clear the hook if it's still ours: a newer screen may already have set its own.
+        if (com.sonora.player.ui.drive.enterMapMode === mapModeHook) com.sonora.player.ui.drive.enterMapMode = null
         super.onDestroy()
     }
 
@@ -352,6 +358,7 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
     val sheetVisible by remember { androidx.compose.runtime.derivedStateOf { sheet.value > 0.001f } }
     // Fully open, the player hides everything underneath: skip drawing it and pause its animations.
     val covering = remember { androidx.compose.runtime.derivedStateOf { sheet.value >= 0.999f } }
+    val showing = remember { androidx.compose.runtime.derivedStateOf { sheet.value > 0.001f } }
 
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         vm.onPermissionsResult()
@@ -368,13 +375,15 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
         if (!hasPermission) requestPermissions() else vm.refreshLibrary()
     }
 
-    val songActions = remember(favorites) {
+    // Built once, so toggling a favourite doesn't hand every screen new actions (and recompose them all).
+    // isFavorite reads the latest set; rows also read LocalFavorites, so their hearts still update.
+    val songActions = remember(nav) {
         SongActions(
             onPlayNext = vm::playNext,
             onAddToQueue = vm::addToQueue,
             onAddToPlaylist = { playlistTarget = listOf(it) },
             onToggleFavorite = { vm.toggleFavorite(it.id) },
-            isFavorite = { it.id in favorites },
+            isFavorite = { it.id in vm.favorites.value },
             onGoToAlbum = { nav.navigate("album/${it.albumId}") },
             onGoToArtist = { nav.navigate("artist/${Uri.encode(it.primaryArtist)}") },
         )
@@ -388,6 +397,8 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
     }
     val deepLink by DeepLink.target.collectAsStateWithLifecycle()
     val appContext = androidx.compose.ui.platform.LocalContext.current
+    // Recent searches are read in the background now, so the Search tab doesn't read them on the main thread.
+    LaunchedEffect(Unit) { com.sonora.player.ui.screens.preloadSearchHistory(appContext) }
     LaunchedEffect(deepLink, player.hasMedia) {
         val target = deepLink ?: return@LaunchedEffect
         when (target) {
@@ -413,6 +424,7 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
         com.sonora.player.ui.components.LocalNowPlayingId provides player.mediaId,
         com.sonora.player.ui.components.LocalFavorites provides favorites,
         com.sonora.player.ui.components.LocalPlayerCovering provides covering,
+        com.sonora.player.ui.components.LocalPlayerShowing provides showing,
     ) {
     // Sideways, the app goes full-screen (status bar hidden, swipe down to peek), like video and music apps;
     // otherwise the clock and icons would sit on mismatched side margins.
@@ -455,7 +467,17 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
     LaunchedEffect(routeNow?.destination?.route) { dockCollapsed.value = false }
     Box(Modifier.fillMaxSize().background(bg)) {
         Scaffold(
-            modifier = Modifier.graphicsLayer { alpha = if (covering.value) 0f else 1f },
+            // While the player slides over the app, only the strip still showing above it is painted (plus the
+            // player's rounded corners): the GPU skips everything the player already covers.
+            modifier = Modifier
+                .drawWithContent {
+                    val v = sheet.value
+                    if (v <= 0.001f) drawContent()
+                    else if (v < 0.999f) clipRect(bottom = (1f - v) * size.height + 44.dp.toPx()) {
+                        this@drawWithContent.drawContent()
+                    }
+                }
+                .graphicsLayer { alpha = if (covering.value) 0f else 1f },
             containerColor = bg,
             bottomBar = {
                 // One floating glass dock (now playing + tabs); content scrolls underneath and shows through blurred.
@@ -763,10 +785,12 @@ private fun GlassBubble(
 private fun DockTabs(nav: NavHostController, actions: UiActions) {
     val entry by nav.currentBackStackEntryAsState()
     val current = entry?.destination?.route
-    var lastTab by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    // Off a tab (e.g. an album page), the last tab you were on stays selected. Remembered after composing,
+    // never written during it.
+    val lastTab = remember { intArrayOf(0) }
     val idx = tabs.indexOfFirst { it.route == current }
-    if (idx >= 0 && idx != lastTab) lastTab = idx
-    val sel = lastTab
+    val sel = if (idx >= 0) idx else lastTab[0]
+    androidx.compose.runtime.SideEffect { lastTab[0] = sel }
     // Waterline: the selected tab sits in a drop of water that flows to the tab you pick.
     val waterTabs = remember {
         tabs.mapIndexed { i, t ->
@@ -785,14 +809,16 @@ private fun DockTabs(nav: NavHostController, actions: UiActions) {
 
 @Composable
 private fun NowPlayingRow(state: PlayerState, connection: PlayerConnection, onOpen: () -> Unit) {
-    val progress by produceState(0f, state.mediaId, state.isPlaying, state.durationMs) {
+    // Polled often enough to look continuous, with no animation left running. Under the full player the
+    // line can't be seen, so it stops polling until the player is pulled down again.
+    val covered = com.sonora.player.ui.components.LocalPlayerCovering.current.value
+    val smooth by produceState(0f, state.mediaId, state.isPlaying, state.durationMs, covered) {
         while (true) {
             value = if (state.durationMs > 0) (connection.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f) else 0f
-            if (!state.isPlaying) break
-            delay(500)
+            if (!state.isPlaying || covered) break
+            delay(250)
         }
     }
-    val smooth by androidx.compose.animation.core.animateFloatAsState(progress, androidx.compose.animation.core.tween(500, easing = androidx.compose.animation.core.LinearEasing), label = "miniProgress")
     val accent = MaterialTheme.colorScheme.primary
     val palette by com.sonora.player.ui.player.rememberArtPalette(state.artUri, listOf(accent))
     val barTarget = remember(palette, accent) {

@@ -563,8 +563,9 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
                     runCatching { yt.search("${t.title} ${t.artist}", com.sonora.player.youtube.YtSearchFilter.SONGS).allSongs.firstOrNull()?.videoId }.getOrNull()
                 }
             }
-        val recs = seeds.flatMap { id -> runCatching { yt.radio(id) }.getOrDefault(emptyList()).drop(1).take(8) }
-            .distinctBy { it.videoId }.filter { it.mediaId !in keys }.shuffled().take(base.size / 3 + 1)
+        // Fitting picks for this list, ranked for your taste, in a light shuffle so they don't cluster.
+        val recs = runCatching { c.mixes.nextFor(seeds, keys, base.size / 3 + 1, mode = com.sonora.player.data.Recommender.Mode.SIMILAR) }
+            .getOrDefault(emptyList()).shuffled()
         // Insert from the back so earlier positions stay valid: one recommendation after every 3 songs.
         recs.mapIndexed { k, s -> (k + 1) * 3 to s }.filter { it.first <= base.size }.asReversed().forEach { (pos, s) ->
             c.playerConnection.insertItems(pos, listOf(s.toMediaItem()))
@@ -635,7 +636,9 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
     /** Plays the song now and fills the queue with YouTube Music's radio for it. */
     fun startRadio(song: YtSong) = viewModelScope.launch {
         playYt(listOf(song))
-        val radio = runCatching { yt.radio(song.videoId) }.getOrDefault(emptyList()).filter { it.videoId != song.videoId }
+        // Song radio, re-ranked for your taste (no slowed/8D re-uploads, jukeboxes or artists you keep skipping).
+        val radio = runCatching { c.mixes.nextFor(listOf(song.videoId), setOf(song.mediaId), 30, mode = com.sonora.player.data.Recommender.Mode.SIMILAR) }
+            .getOrDefault(emptyList())
         c.playerConnection.addItems(radio.map { it.toMediaItem() })
     }
 

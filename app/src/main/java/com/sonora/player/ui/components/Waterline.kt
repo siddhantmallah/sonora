@@ -172,7 +172,8 @@ fun WaterlineTabs(
                 val isSel = i == (hover ?: selected)
                 // Unselected tabs sit on clear glass over busy pages, so they get a stronger tone than usual.
                 val tint = if (isSel) onAccent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
-                val p = fx[i].value
+                // The tap effect's progress is read only in the layer below, so the bar doesn't recompose every frame.
+                val p = fx[i]
                 Column(
                     Modifier.weight(1f).fillMaxHeight().clickable(
                         interactionSource = remember { MutableInteractionSource() }, indication = null,
@@ -188,7 +189,7 @@ fun WaterlineTabs(
                 ) {
                     Box(
                         Modifier.graphicsLayer {
-                            val t = p
+                            val t = p.value
                             when (tab.fx) {
                                 // A hop with a squash on landing.
                                 TabFx.HOP -> {

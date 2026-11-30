@@ -63,13 +63,11 @@ fun skyWash(now: Long, weather: Weather?): Color {
     var c = lerp(Color(0xFF26315E), Color(0xFF8CC4F2), day)
     // Peach at sunset, deepening to plum as it gets dark (never brown), same as the sky.
     c = lerp(c, lerp(Color(0xFF5A3460), Color(0xFFF4A36E), day), low * 0.75f)
-    val grey = when (weather?.kind) {
-        Sky.CLOUDY, Sky.FOG -> 0.45f
-        Sky.RAIN, Sky.DRIZZLE, Sky.SNOW -> 0.55f
-        Sky.STORM -> 0.65f
-        else -> 0f
-    }
-    return lerp(c, Color(0xFF8A96A6), grey)
+    val cloud = weather?.cloudFraction ?: 0f
+    val grey = ((cloud - 0.45f) / 0.55f).coerceIn(0f, 1f) * 0.6f
+    c = lerp(c, lerp(Color(0xFF14161C), Color(0xFF9AA3AF), day), grey)
+    val haze = weather?.hazeFraction ?: 0f
+    return lerp(c, lerp(Color(0xFF241C19), Color(0xFFC9C1B2), day), haze * 0.35f)
 }
 
 /**

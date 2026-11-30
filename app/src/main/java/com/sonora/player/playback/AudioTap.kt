@@ -9,7 +9,6 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.cos
-import kotlin.math.hypot
 import kotlin.math.ln
 import kotlin.math.log10
 import kotlin.math.max
@@ -153,8 +152,32 @@ class SpectrumAnalyzer(private val tap: AudioTap, val bandCount: Int = 64) {
         private set
     private var bassAvg = 0f
 
-    /** Analyses what you're hearing at [positionMs] (the player's current position). */
-    fun update(positionMs: Long) {
+    // Which FFT bins each band covers. They only change with the sample rate, so they're worked out once per rate.
+    private val binFrom = IntArray(bandCount)
+    private val binTo = IntArray(bandCount)
+    private var binsForRate = -1
+
+    private fun bins(rate: Int) {
+        if (rate == binsForRate) return
+        binsForRate = rate
+        val sr = rate.toFloat()
+        val minHz = 35f
+        val maxHz = min(16_000f, sr / 2)
+        val ratio = ln(maxHz / minHz)
+        for (b in 0 until bandCount) {
+            val f0 = minHz * kotlin.math.exp(ratio * b / bandCount)
+            val f1 = minHz * kotlin.math.exp(ratio * (b + 1) / bandCount)
+            val i0 = (f0 / sr * n).toInt().coerceIn(1, n / 2 - 1)
+            binFrom[b] = i0
+            binTo[b] = max(i0 + 1, (f1 / sr * n).toInt().coerceIn(1, n / 2))
+        }
+    }
+
+    /**
+     * Analyses what you're hearing at [positionMs] (the player's current position). With [full] off only the low
+     * bands are measured (enough for [bass] and [beat]); the rest ease down to rest until they're wanted again.
+     */
+    fun update(positionMs: Long, full: Boolean = true) {
         val active = tap.snapshot(samples, positionMs)
         if (!active) {
             for (i in bands.indices) bands[i] *= 0.88f
@@ -168,25 +191,22 @@ class SpectrumAnalyzer(private val tap: AudioTap, val bandCount: Int = 64) {
         for (i in 0 until n) { re[i] = samples[i] * window[i]; im[i] = 0f }
         fft(re, im)
 
-        val sr = tap.rate.toFloat()
-        val minHz = 35f
-        val maxHz = min(16_000f, sr / 2)
-        val ratio = ln(maxHz / minHz)
-        for (b in 0 until bandCount) {
-            val f0 = minHz * kotlin.math.exp(ratio * b / bandCount)
-            val f1 = minHz * kotlin.math.exp(ratio * (b + 1) / bandCount)
-            val i0 = (f0 / sr * n).toInt().coerceIn(1, n / 2 - 1)
-            val i1 = max(i0 + 1, (f1 / sr * n).toInt().coerceIn(1, n / 2))
-            var peak = 0f
-            for (k in i0 until i1) peak = max(peak, hypot(re[k], im[k]))
+        bins(tap.rate)
+        val lowCount = bandCount / 8
+        val measured = if (full) bandCount else lowCount
+        for (b in 0 until measured) {
+            // Loudest bin in the band, compared squared so there's one square root per band, not one per bin.
+            var peakSq = 0f
+            for (k in binFrom[b] until binTo[b]) peakSq = max(peakSq, re[k] * re[k] + im[k] * im[k])
+            val peak = sqrt(peakSq)
             // Tilt so highs aren't dwarfed by bass, then map ~70 dB of range to 0..1.
             val tilt = 1f + b.toFloat() / bandCount * 2.5f
             val db = 20f * log10(peak * tilt / (n / 4f) + 1e-9f)
             val v = ((db + 62f) / 62f).coerceIn(0f, 1f).pow(1.4f)
             bands[b] = if (v > bands[b]) bands[b] + (v - bands[b]) * 0.75f else bands[b] * 0.82f + v * 0.18f
         }
+        for (b in measured until bandCount) bands[b] *= 0.82f
         var lowSum = 0f
-        val lowCount = bandCount / 8
         for (i in 0 until lowCount) lowSum += bands[i]
         val low = lowSum / lowCount
         bass = bass * 0.6f + low * 0.4f

@@ -196,15 +196,19 @@ class VizEngine(private val n: Int = 64) {
     }
 }
 
+/**
+ * [focus], when given, says where the shape sits as fractions of the canvas (0..1 each way) and replaces
+ * [focusX] / [span] / [focusY] / [spanY]. It's asked while drawing, so a moving layout only redraws the canvas; while
+ * it returns null (not laid out yet) nothing is drawn.
+ */
 @Composable
 fun Visualizer(
     live: LiveAudio, colors: List<Color>, style: VizStyle, art: Uri?, modifier: Modifier = Modifier,
     focusX: Float = 0.5f, span: Float = 1f, edges: Boolean = true,
     focusY: Float = 0.5f, spanY: Float = 1f,
+    focus: (() -> androidx.compose.ui.geometry.Rect?)? = null,
 ) {
     val engine = remember { VizEngine() }
-    engine.focusX = focusX; engine.span = span; engine.edges = edges
-    engine.focusY = focusY; engine.spanY = spanY
     val paths = remember { Array(12) { Path() } }
     // A fixed starfield.
     val stars = remember { FloatArray(240).also { a -> var s = 11; for (i in a.indices) { s = s * 1103515245 + 12345; a[i] = ((s ushr 8) and 0xFFFF) / 65535f } } }
@@ -212,6 +216,16 @@ fun Visualizer(
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize().preferredFrameRate(60f)) {
             val frame = live.frame.longValue
+            var area: androidx.compose.ui.geometry.Rect? = null
+            if (focus != null) area = focus() ?: return@Canvas
+            if (area != null) {
+                engine.focusX = area.center.x; engine.span = area.width
+                engine.focusY = area.center.y; engine.spanY = area.height
+            } else {
+                engine.focusX = focusX; engine.span = span
+                engine.focusY = focusY; engine.spanY = spanY
+            }
+            engine.edges = edges
             engine.step(live.analyzer, frame)
             drawStars(engine, stars)
             when (style) {

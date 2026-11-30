@@ -81,12 +81,15 @@ class YouTubeRepository(private val context: Context, http: OkHttpClient, privat
 
     // ------------------------------------------------------------ browsing
 
+    /** Turns a response into a page off the main thread (big pages take a while to walk). */
+    private suspend fun parse(root: JSONObject): YtPage = withContext(Dispatchers.Default) { YtParser.page(root) }
+
     suspend fun home(): YtPage {
-        var page = YtParser.page(api.browse(YtBrowse.HOME))
+        var page = parse(api.browse(YtBrowse.HOME))
         // The home feed arrives in pages; pull a couple more for a richer screen.
         repeat(2) {
             val token = page.continuation ?: return@repeat
-            val more = runCatching { YtParser.page(api.browseContinuation(token)) }.getOrNull() ?: return@repeat
+            val more = runCatching { parse(api.browseContinuation(token)) }.getOrNull() ?: return@repeat
             page = page.copy(shelves = page.shelves + more.shelves, continuation = more.continuation)
         }
         remember(page.allSongs)
@@ -101,7 +104,7 @@ class YouTubeRepository(private val context: Context, http: OkHttpClient, privat
      */
     suspend fun topSongs(country: String, count: Int = 10): List<YtSong> {
         charts[country]?.let { (at, list) -> if (System.currentTimeMillis() - at < 3 * 3_600_000L && list.isNotEmpty()) return list }
-        val page = YtParser.page(api.browse(YtBrowse.CHARTS, country = country))
+        val page = parse(api.browse(YtBrowse.CHARTS, country = country))
         val lists = page.shelves.flatMap { it.items }.filterIsInstance<YtCollection>()
         val chart = lists.firstOrNull { it.title.startsWith("Trending", true) }
             ?: lists.firstOrNull { it.title.contains("Daily Top", true) }
@@ -112,15 +115,15 @@ class YouTubeRepository(private val context: Context, http: OkHttpClient, privat
         return songs
     }
 
-    suspend fun browse(browseId: String): YtPage = YtParser.page(api.browse(browseId)).also { remember(it.allSongs) }
+    suspend fun browse(browseId: String): YtPage = parse(api.browse(browseId)).also { remember(it.allSongs) }
 
-    suspend fun more(token: String): YtPage = YtParser.page(api.browseContinuation(token)).also { remember(it.allSongs) }
+    suspend fun more(token: String): YtPage = parse(api.browseContinuation(token)).also { remember(it.allSongs) }
 
     suspend fun search(query: String, filter: YtSearchFilter): YtPage =
-        YtParser.page(api.search(query, filter.params)).also { remember(it.allSongs) }
+        parse(api.search(query, filter.params)).also { remember(it.allSongs) }
 
     suspend fun searchMore(token: String, filter: YtSearchFilter): YtPage =
-        YtParser.page(api.searchContinuation(token, filter.params)).also { remember(it.allSongs) }
+        parse(api.searchContinuation(token, filter.params)).also { remember(it.allSongs) }
 
     suspend fun suggestions(query: String): List<String> =
         runCatching { YtParser.suggestions(api.suggestions(query)) }.getOrDefault(emptyList())
@@ -128,7 +131,7 @@ class YouTubeRepository(private val context: Context, http: OkHttpClient, privat
     /** "Song radio": YouTube Music's endless queue of similar tracks. */
     suspend fun radio(videoId: String, playlistId: String? = null): List<YtSong> {
         val root = api.next(videoId, playlistId)
-        val songs = YtParser.shelves(root).flatMap { it.songs }.distinctBy { it.videoId }
+        val songs = withContext(Dispatchers.Default) { YtParser.shelves(root).flatMap { it.songs }.distinctBy { it.videoId } }
         remember(songs)
         return songs
     }
@@ -164,13 +167,13 @@ class YouTubeRepository(private val context: Context, http: OkHttpClient, privat
      */
     suspend fun syncLiked(): List<YtSong>? {
         if (!auth.signedIn.value) return null
-        var page = runCatching { YtParser.page(api.browse(YtBrowse.LIKED_SONGS)) }
+        var page = runCatching { parse(api.browse(YtBrowse.LIKED_SONGS)) }
             .onFailure { Log.w("SonoraYT", "liked songs failed", it) }.getOrNull() ?: return null
         val all = page.allSongs.toMutableList()
         var guard = 0
         while (guard++ < 60) {
             val token = page.continuation ?: break
-            page = runCatching { YtParser.page(api.browseContinuation(token)) }.getOrNull() ?: break
+            page = runCatching { parse(api.browseContinuation(token)) }.getOrNull() ?: break
             if (page.allSongs.isEmpty()) break
             all += page.allSongs
         }
@@ -206,8 +209,10 @@ class YouTubeRepository(private val context: Context, http: OkHttpClient, privat
     }
 
     private suspend fun saveMeta() = withContext(Dispatchers.IO) {
+        // Copy the list under the lock and build the JSON outside it, so screens asking for a song don't wait.
+        val songs = synchronized(meta) { meta.values.toList() }
         val arr = JSONArray()
-        synchronized(meta) { meta.values.forEach { arr.put(toJson(it)) } }
+        songs.forEach { arr.put(toJson(it)) }
         runCatching { metaFile.writeText(arr.toString()) }
     }
 

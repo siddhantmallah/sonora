@@ -15,6 +15,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -110,12 +112,6 @@ fun DriveScreen(vm: MainViewModel, actions: UiActions) {
     }
 
     val clock by produceState(System.currentTimeMillis()) { while (true) { delay(15_000); value = System.currentTimeMillis() } }
-    val progress by produceState(0f, state.mediaId, state.isPlaying, state.durationMs) {
-        while (true) {
-            value = if (state.durationMs > 0) (conn.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f) else 0f
-            delay(1000)
-        }
-    }
     val palette by com.sonora.player.ui.player.rememberArtPalette(state.artUri, listOf(Color(0xFF3A4E8C), Color(0xFF1C2540), Color(0xFF6D5BD0)))
     // Same tone as the player: the album's darkest colour, deepened so white text always reads.
     val baseTarget = remember(palette) { lerp(palette.minBy { it.luminance() }, Color.Black, 0.55f) }
@@ -143,21 +139,40 @@ fun DriveScreen(vm: MainViewModel, actions: UiActions) {
     // Live map + the journey your navigation app is guiding.
     val journey by NavJourney.state.collectAsStateWithLifecycle()
     var located by remember { mutableStateOf(hasLocation(context)) }
+    var precise by remember { mutableStateOf(hasPreciseLocation(context)) }
     var navAccess by remember { mutableStateOf(NavJourney.hasAccess(context)) }
     androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
         located = hasLocation(context)
+        precise = hasPreciseLocation(context)
         navAccess = NavJourney.hasAccess(context)
         NavJourney.reconnect(context)
         onPauseOrDispose { }
     }
-    val askLocation = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { located = hasLocation(context) }
+    var askedPrecise by remember { mutableStateOf(false) }
+    val askLocation = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        located = hasLocation(context)
+        precise = hasPreciseLocation(context)
+    }
+    // Precise location: Android asks once more; after that only the app's settings page can turn it on.
+    val askPrecise: () -> Unit = {
+        if (!askedPrecise) {
+            askedPrecise = true
+            askLocation.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION))
+        } else runCatching {
+            context.startActivity(
+                Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }
+    }
     val showMap = located
     // GPS speed, speed limits, sensors, weather and tolls ahead: only while Driving mode is on screen.
     DisposableEffect(located) {
         if (located) DriveSession.start(context, vm.c.http)
         onDispose { if (located) DriveSession.stop() }
     }
-    val info by DriveSession.info.collectAsStateWithLifecycle()
+    // Precise location just allowed: listen to the GPS now, not only the approximate position.
+    LaunchedEffect(precise) { if (precise && located) DriveSession.restart(context, vm.c.http) }
     val trip by Trip.state.collectAsStateWithLifecycle()
     val appSettings by vm.settings.collectAsStateWithLifecycle()
     var whereTo by remember { mutableStateOf(false) }
@@ -173,26 +188,13 @@ fun DriveScreen(vm: MainViewModel, actions: UiActions) {
             ),
         )
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp)) {
-            // Top bar: glass exit + Map mode, with a small "Driving" pill between.
-            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                GlassButton(L.drawable.lucide_ic_chevron_down, "Exit driving mode", 52) { actions.back() }
-                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    Row(
-                        Modifier.glassPill(RoundedCornerShape(50))
-                            .then(if (showMap) Modifier.clickable { whereTo = true } else Modifier)
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        LIcon(if (showMap) L.drawable.lucide_ic_search else L.drawable.lucide_ic_car, null, tint = Color.White.copy(alpha = 0.85f), size = 18.dp)
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            if (showMap) trip?.dest?.name ?: "Where to?" else "Driving", color = Color.White,
-                            style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                GlassButton(L.drawable.lucide_ic_map, "Map mode", 52, onClick = openMaps)
-            }
+            // Top bar: one piece of dark glass (exit · where to · Map mode).
+            DriveTopBar(
+                title = if (showMap) trip?.dest?.name ?: "Where to?" else "Driving",
+                subtitle = trip?.let { t -> "${DriveSession.km(t.remainingM.toFloat())} · ${duration(t.remainingS)}" },
+                searchable = showMap,
+                onExit = { actions.back() }, onSearch = { whereTo = true }, onMap = openMaps,
+            )
 
             if (showMap) {
                 // The live map, with your next turn on top of it and the time in the corner.
@@ -200,8 +202,8 @@ fun DriveScreen(vm: MainViewModel, actions: UiActions) {
                     LiveMap(Modifier.fillMaxSize(), trafficKey = trafficKey(appSettings))
                     // Top: weather here and the rider readout (Google Maps' own pop-up can sit over this briefly).
                     Column(Modifier.align(Alignment.TopStart).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        WeatherChip(info)
-                        RiderChip(info)
+                        LiveWeatherChip()
+                        LiveRiderChip()
                     }
                     // Live traffic works out of the box (Sonora's built-in key); the chip just turns it on and off.
                     val trafficLive = trafficKey(appSettings) != null
@@ -218,12 +220,13 @@ fun DriveScreen(vm: MainViewModel, actions: UiActions) {
                         Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        AlertBanner(info.alerts)
+                        if (!precise) PreciseLocationChip(onClick = askPrecise)
+                        LiveAlertBanner()
                         val j = journey
                         if (j != null) JourneyCard(j, Modifier.fillMaxWidth())
                         trip?.let { TripBar(it, Modifier.fillMaxWidth()) }
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            SpeedBadge(info)
+                            LiveSpeedBadge()
                             Spacer(Modifier.weight(1f))
                             if (j == null && !navAccess) JourneyAccessChip()
                             else Text(
@@ -317,48 +320,35 @@ fun DriveScreen(vm: MainViewModel, actions: UiActions) {
             }
             Spacer(Modifier.height(if (showMap) 12.dp else 20.dp))
             // Progress in the album's colours, like the player's seek bar.
-            Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = 0.15f))) {
-                Box(Modifier.fillMaxWidth(progress).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(Brush.horizontalGradient(bright)))
-            }
+            ProgressLine(vm, bright)
 
-            // Giant transport controls: glass circles around a solid play button.
-            Row(
-                Modifier.fillMaxWidth().then(if (showMap) Modifier.height(140.dp) else Modifier.weight(1f)),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                GlassButton(L.drawable.lucide_ic_skip_back, "Previous", if (showMap) 76 else 96) { conn.previous() }
-                Box(
-                    Modifier.size(if (showMap) 112.dp else 140.dp)
-                        .graphicsLayer { shadowElevation = 24.dp.toPx(); shape = CircleShape; clip = true }
-                        .background(Color.White).clickable { conn.togglePlay() },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    LIcon(if (state.isPlaying) L.drawable.lucide_ic_pause else L.drawable.lucide_ic_play, "Play or pause", tint = Color.Black, size = 58.dp)
-                }
-                GlassButton(L.drawable.lucide_ic_skip_forward, "Next", if (showMap) 76 else 96) { conn.next() }
-            }
+            // Transport: solid shapes, the play button a white disc.
+            Transport(
+                playing = state.isPlaying, compact = showMap,
+                onPrevious = { conn.previous() }, onToggle = { conn.togglePlay() }, onNext = { conn.next() },
+                modifier = Modifier.fillMaxWidth().then(if (showMap) Modifier.height(140.dp) else Modifier.weight(1f)),
+            )
 
             // Big action tiles.
             val liked = state.mediaId?.let { com.sonora.player.youtube.YtIds.statsId(it) ?: it.toLongOrNull() }?.let { it in favorites } == true
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Tile(if (liked) "Liked" else "Like", L.drawable.lucide_ic_heart, Modifier.weight(1f), active = liked) {
-                    vm.toggleFavoriteMedia(state.mediaId)
-                }
-                Tile("Voice", L.drawable.lucide_ic_mic, Modifier.weight(1f)) {
-                    runCatching {
-                        voice.launch(
-                            Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                .putExtra(RecognizerIntent.EXTRA_PROMPT, "Say a song, artist or mood"),
-                        )
-                    }
-                }
-                Tile("Always-On", L.drawable.lucide_ic_clock, Modifier.weight(1f)) {
-                    com.sonora.player.ui.aod.AlwaysOnActivity.open(context, drive = true)
-                }
-                Tile("Maps", L.drawable.lucide_ic_navigation, Modifier.weight(1f), onClick = openMaps)
-            }
+            ActionStrip(
+                listOf(
+                    DriveAction(if (liked) "Liked" else "Like", L.drawable.lucide_ic_heart, if (liked) Color(0xFFFF375F) else Color.White) {
+                        vm.toggleFavoriteMedia(state.mediaId)
+                    },
+                    DriveAction("Voice", L.drawable.lucide_ic_mic) {
+                        runCatching {
+                            voice.launch(
+                                Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                    .putExtra(RecognizerIntent.EXTRA_PROMPT, "Say a song, artist or mood"),
+                            )
+                        }
+                    },
+                    DriveAction("Always-On", L.drawable.lucide_ic_clock) { com.sonora.player.ui.aod.AlwaysOnActivity.open(context, drive = true) },
+                    DriveAction("Maps", L.drawable.lucide_ic_navigation, onClick = openMaps),
+                ),
+            )
 
             // One-tap music for the road.
             val mixes = buildList {
@@ -386,34 +376,188 @@ fun DriveScreen(vm: MainViewModel, actions: UiActions) {
                 }
             } else Spacer(Modifier.height(14.dp))
         }
-        if (whereTo) WhereToSheet { whereTo = false }
+        if (whereTo) WhereToSheet(appSettings.tomtomKey.ifBlank { com.sonora.player.BuildConfig.TOMTOM_KEY }.ifBlank { null }) { whereTo = false }
     }
 }
 
-/** A round glass button, the same glass as the player's controls. */
+/** The song's progress, updated once a second here only (not by redrawing all of Driving mode). */
 @Composable
-private fun GlassButton(icon: Int, label: String, size: Int, onClick: () -> Unit) {
-    Box(
-        Modifier.size(size.dp).glassPill(CircleShape).clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        LIcon(icon, label, tint = Color.White, size = (size * 0.42f).dp)
+private fun ProgressLine(vm: MainViewModel, colors: List<Color>) {
+    val state by vm.player.collectAsStateWithLifecycle()
+    val conn = vm.c.playerConnection
+    val progress by produceState(0f, state.mediaId, state.isPlaying, state.durationMs) {
+        while (true) {
+            value = if (state.durationMs > 0) (conn.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f) else 0f
+            delay(1000)
+        }
+    }
+    Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = 0.15f))) {
+        Box(Modifier.fillMaxWidth(progress).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(Brush.horizontalGradient(colors)))
     }
 }
 
+/** Shown on the map when Sonora only has your approximate location: no speed, and the map can't follow you. */
 @Composable
-private fun Tile(label: String, icon: Int, modifier: Modifier, active: Boolean = false, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(22.dp)
-    Column(
-        modifier.height(92.dp)
-            .then(if (active) Modifier.clip(shape).background(Color(0xFFFF2D55).copy(alpha = 0.88f)) else Modifier.glassPill(shape))
-            .clickable(onClick = onClick),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+private fun PreciseLocationChip(onClick: () -> Unit) {
+    Row(
+        Modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xFFFFC233)).clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        LIcon(icon, null, tint = Color.White, size = 30.dp)
-        Spacer(Modifier.height(6.dp))
-        Text(label, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        LIcon(L.drawable.lucide_ic_navigation, null, tint = Color.Black, size = 18.dp)
+        Spacer(Modifier.width(8.dp))
+        Text(
+            "Turn on precise location for your speed and the live map", color = Color.Black,
+            fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 2,
+        )
+    }
+}
+
+/** The four transport shapes, drawn solid (filled, softly rounded) rather than as outline icons. */
+private enum class Glyph { PLAY, PAUSE, NEXT, PREVIOUS }
+
+@Composable
+private fun GlyphShape(kind: Glyph, color: Color, modifier: Modifier) {
+    androidx.compose.foundation.Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val round = w * 0.07f
+        val corners = androidx.compose.ui.graphics.drawscope.Stroke(round * 2, join = androidx.compose.ui.graphics.StrokeJoin.Round)
+        fun triangle(left: Float, right: Float, top: Float, bottom: Float, pointRight: Boolean) {
+            val p = androidx.compose.ui.graphics.Path().apply {
+                if (pointRight) { moveTo(left, top); lineTo(right, (top + bottom) / 2); lineTo(left, bottom) }
+                else { moveTo(right, top); lineTo(left, (top + bottom) / 2); lineTo(right, bottom) }
+                close()
+            }
+            // Filled, then stroked with round joins: a triangle with soft corners.
+            drawPath(p, color)
+            drawPath(p, color, style = corners)
+        }
+        when (kind) {
+            Glyph.PLAY -> triangle(w * 0.24f, w * 0.86f, h * 0.14f, h * 0.86f, true)
+            Glyph.PAUSE -> {
+                val bw = w * 0.22f
+                val r = androidx.compose.ui.geometry.CornerRadius(bw * 0.32f)
+                drawRoundRect(color, androidx.compose.ui.geometry.Offset(w * 0.20f, h * 0.14f), androidx.compose.ui.geometry.Size(bw, h * 0.72f), r)
+                drawRoundRect(color, androidx.compose.ui.geometry.Offset(w * 0.58f, h * 0.14f), androidx.compose.ui.geometry.Size(bw, h * 0.72f), r)
+            }
+            Glyph.NEXT, Glyph.PREVIOUS -> {
+                val right = kind == Glyph.NEXT
+                val bar = w * 0.11f
+                if (right) {
+                    triangle(w * 0.12f, w * 0.70f, h * 0.18f, h * 0.82f, true)
+                    drawRoundRect(color, androidx.compose.ui.geometry.Offset(w * 0.76f, h * 0.16f), androidx.compose.ui.geometry.Size(bar, h * 0.68f), androidx.compose.ui.geometry.CornerRadius(bar / 2))
+                } else {
+                    triangle(w * 0.30f, w * 0.88f, h * 0.18f, h * 0.82f, false)
+                    drawRoundRect(color, androidx.compose.ui.geometry.Offset(w * 0.13f, h * 0.16f), androidx.compose.ui.geometry.Size(bar, h * 0.68f), androidx.compose.ui.geometry.CornerRadius(bar / 2))
+                }
+            }
+        }
+    }
+}
+
+/** Tap feedback for the big controls: a quick springy shrink and a light tick, no ripple. */
+@Composable
+private fun Modifier.pressable(label: String, onClick: () -> Unit): Modifier {
+    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val k by androidx.compose.animation.core.animateFloatAsState(
+        if (pressed) 0.88f else 1f, androidx.compose.animation.core.spring(dampingRatio = 0.55f, stiffness = 700f), label = "press",
+    )
+    val view = LocalView.current
+    return this
+        .graphicsLayer { scaleX = k; scaleY = k }
+        .clickable(source, indication = null, onClickLabel = label) {
+            view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+            onClick()
+        }
+}
+
+/** Previous / play-pause / next: solid shapes, the play button a white disc with a soft shadow. */
+@Composable
+private fun Transport(playing: Boolean, compact: Boolean, onPrevious: () -> Unit, onToggle: () -> Unit, onNext: () -> Unit, modifier: Modifier) {
+    val disc = if (compact) 104.dp else 128.dp
+    val side = if (compact) 40.dp else 48.dp
+    Row(modifier, horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(side * 2).pressable("Previous", onPrevious), contentAlignment = Alignment.Center) {
+            GlyphShape(Glyph.PREVIOUS, Color.White, Modifier.size(side))
+        }
+        Box(
+            Modifier.size(disc).pressable("Play or pause", onToggle)
+                .graphicsLayer { shadowElevation = 20.dp.toPx(); shape = CircleShape; clip = true }
+                .background(Color.White),
+            contentAlignment = Alignment.Center,
+        ) {
+            GlyphShape(if (playing) Glyph.PAUSE else Glyph.PLAY, Color(0xFF0B0B0F), Modifier.size(disc * 0.40f))
+        }
+        Box(Modifier.size(side * 2).pressable("Next", onNext), contentAlignment = Alignment.Center) {
+            GlyphShape(Glyph.NEXT, Color.White, Modifier.size(side))
+        }
+    }
+}
+
+/**
+ * The top bar as one piece of dark glass, like a car's search bar: leave on the left, where you're going in the
+ * middle (tap to search), Map mode on the right, split by hairlines.
+ */
+@Composable
+private fun DriveTopBar(title: String, subtitle: String?, searchable: Boolean, onExit: () -> Unit, onSearch: () -> Unit, onMap: () -> Unit) {
+    val shape = RoundedCornerShape(50)
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 8.dp).height(58.dp).clip(shape)
+            .background(Color.Black.copy(alpha = 0.40f))
+            .border(1.dp, Color.White.copy(alpha = 0.12f), shape),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.fillMaxHeight().width(60.dp).pressable("Exit driving mode", onExit), contentAlignment = Alignment.Center) {
+            LIcon(L.drawable.lucide_ic_chevron_down, null, tint = Color.White, size = 24.dp)
+        }
+        Box(Modifier.width(1.dp).height(26.dp).background(Color.White.copy(alpha = 0.14f)))
+        Row(
+            Modifier.weight(1f).fillMaxHeight().then(if (searchable) Modifier.clickable(onClick = onSearch) else Modifier).padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LIcon(if (searchable) L.drawable.lucide_ic_search else L.drawable.lucide_ic_car, null, tint = Color.White.copy(alpha = 0.7f), size = 18.dp)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                subtitle?.let { Text(it, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp, lineHeight = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            }
+        }
+        Box(Modifier.width(1.dp).height(26.dp).background(Color.White.copy(alpha = 0.14f)))
+        Box(Modifier.fillMaxHeight().width(60.dp).pressable("Map mode", onMap), contentAlignment = Alignment.Center) {
+            LIcon(L.drawable.lucide_ic_map, null, tint = Color.White, size = 22.dp)
+        }
+    }
+}
+
+/** One action in the bottom bar. */
+private class DriveAction(val label: String, val icon: Int, val tint: Color = Color.White, val onClick: () -> Unit)
+
+/** The actions as one segmented strip of glass (not four separate cards): icon over a small label, hairlines between. */
+@Composable
+private fun ActionStrip(items: List<DriveAction>) {
+    val shape = RoundedCornerShape(24.dp)
+    Row(
+        Modifier.fillMaxWidth().height(76.dp).clip(shape)
+            .background(Color.Black.copy(alpha = 0.32f))
+            .border(1.dp, Color.White.copy(alpha = 0.10f), shape),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        items.forEachIndexed { i, a ->
+            if (i > 0) Box(Modifier.width(1.dp).height(30.dp).background(Color.White.copy(alpha = 0.10f)))
+            Column(
+                Modifier.weight(1f).fillMaxHeight().pressable(a.label, a.onClick),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+            ) {
+                LIcon(a.icon, null, tint = a.tint, size = 24.dp)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    a.label, color = if (a.tint == Color.White) Color.White.copy(alpha = 0.85f) else a.tint,
+                    fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false,
+                )
+            }
+        }
     }
 }
 

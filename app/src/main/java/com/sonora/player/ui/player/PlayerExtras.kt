@@ -83,19 +83,26 @@ fun VolumeSlider(
         onDispose { context.unregisterReceiver(receiver) }
     }
 
-    fun set(f: Float) {
+    // The step last sent to the system. A drag reports every finger move, but the volume only has a few steps, so
+    // the system is only told when the step actually changes. Taps and the start of a drag always send.
+    val sentStep = remember { intArrayOf(-1) }
+    fun set(f: Float, always: Boolean = false) {
         level = f.coerceIn(0f, 1f)
-        am.setStreamVolume(AudioManager.STREAM_MUSIC, (level * max).toInt(), 0)
+        val step = (level * max).toInt()
+        if (always || step != sentStep[0]) {
+            sentStep[0] = step
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, step, 0)
+        }
     }
 
     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         LIcon(L.drawable.lucide_ic_volume, "Quieter", tint = iconTint, size = 16.dp)
         Box(
             Modifier.weight(1f).height(28.dp).padding(horizontal = 10.dp)
-                .pointerInput(Unit) { detectTapGestures { set(it.x / size.width) } }
+                .pointerInput(Unit) { detectTapGestures { set(it.x / size.width, always = true) } }
                 .pointerInput(Unit) {
                     detectHorizontalDragGestures(
-                        onDragStart = { dragging = true; set(it.x / size.width) },
+                        onDragStart = { dragging = true; set(it.x / size.width, always = true) },
                         onDragEnd = { dragging = false },
                         onDragCancel = { dragging = false },
                     ) { ch, _ -> ch.consume(); set(ch.position.x / size.width) }

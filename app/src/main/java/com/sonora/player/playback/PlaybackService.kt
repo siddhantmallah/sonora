@@ -383,8 +383,12 @@ class PlaybackService : MediaLibraryService() {
         val currentYt = YtIds.videoId(player.currentMediaItem?.mediaId) ?: return
         radioJob = scope.launch {
             val existing = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }.toSet()
-            val more = runCatching { c.youtube.radio(lastYt.ifBlank { currentYt }) }.getOrDefault(emptyList())
-                .filter { it.mediaId !in existing }.take(25)
+            // Seeds: the last song in the queue, the one playing, and the one before it.
+            val seeds = listOfNotNull(
+                lastYt, currentYt,
+                (player.currentMediaItemIndex - 1).takeIf { it >= 0 }?.let { YtIds.videoId(player.getMediaItemAt(it).mediaId) },
+            )
+            val more = runCatching { c.mixes.nextFor(seeds, existing, 25, sessionSkippedArtists.toSet()) }.getOrDefault(emptyList())
             if (more.isNotEmpty()) player.addMediaItems(more.map { it.toMediaItem() })
         }
     }
@@ -493,8 +497,17 @@ class PlaybackService : MediaLibraryService() {
         } else if (heard >= 2000) {
             val event = eventFor(item, heard, skipped = heard < thresholdFor(item))
             c.scope.launch { runCatching { c.history.insert(event) } }
+            // Skipped the same artist twice this session: autoplay leaves them out for now.
+            if (event.skipped) com.sonora.player.data.splitArtists(event.artist).firstOrNull()?.let { a ->
+                val n = (sessionSkips[a] ?: 0) + 1
+                sessionSkips[a] = n
+                if (n >= 2) sessionSkippedArtists += a
+            }
         }
     }
+
+    private val sessionSkips = HashMap<String, Int>()
+    private val sessionSkippedArtists = LinkedHashSet<String>()
 
     private fun onTrackChanged(item: MediaItem?) {
         finishHistory()
@@ -639,7 +652,20 @@ class PlaybackService : MediaLibraryService() {
                 ?.takeIf { it != C.INDEX_UNSET && it != player.currentMediaItemIndex }?.let { describe(it) },
             album = md.albumTitle?.toString()?.takeIf { it.isNotBlank() },
             liked = currentFavorite,
+            queue = upcoming(6),
         )
+    }
+
+    /** The next [n] songs in play order (shuffle included), as "Title · Artist". */
+    private fun upcoming(n: Int): List<String> {
+        val out = ArrayList<String>(n)
+        var i = player.currentMediaItemIndex
+        while (out.size < n) {
+            i = player.currentTimeline.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, player.shuffleModeEnabled)
+            if (i == C.INDEX_UNSET || i == player.currentMediaItemIndex) break
+            out += describe(i)
+        }
+        return out
     }
 
     private fun applyOffload(enabled: Boolean) {

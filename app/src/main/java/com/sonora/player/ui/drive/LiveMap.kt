@@ -37,6 +37,8 @@ import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.android.style.sources.RasterSource
 import org.maplibre.android.style.sources.TileSet
 import kotlin.math.max
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,6 +67,10 @@ import org.maplibre.android.maps.Style
 /** Free OpenStreetMap vector maps (OpenFreeMap): no account, no key. */
 private const val DARK_STYLE = "https://tiles.openfreemap.org/styles/dark"
 
+/** Precise (GPS) location: needed for your speed and for the map to follow you; approximate location is ~2 km off. */
+fun hasPreciseLocation(context: Context): Boolean =
+    ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
 fun hasLocation(context: Context): Boolean =
     ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
         ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
@@ -89,8 +95,10 @@ fun LiveMap(modifier: Modifier = Modifier, trafficKey: String? = null) {
                 map.uiSettings.isCompassEnabled = false
                 map.uiSettings.isLogoEnabled = false
                 map.uiSettings.isRotateGesturesEnabled = true
-                // Start zoomed in like a sat-nav, not on the whole world.
-                map.cameraPosition = org.maplibre.android.camera.CameraPosition.Builder().zoom(16.5).tilt(45.0).build()
+                // Start zoomed in like a sat-nav where you are (not on the ocean at 0,0 while waiting for the first fix).
+                map.cameraPosition = org.maplibre.android.camera.CameraPosition.Builder().zoom(16.5).tilt(45.0).apply {
+                    DriveSession.location.value?.let { target(org.maplibre.android.geometry.LatLng(it.latitude, it.longitude)) }
+                }.build()
                 map.setStyle(Style.Builder().fromUri(DARK_STYLE)) { style ->
                     // Above every road (so the roads can't paint over it), under the labels that follow them.
                     val lastRoad = style.layers.lastOrNull { it is LineLayer }?.id
@@ -113,27 +121,17 @@ fun LiveMap(modifier: Modifier = Modifier, trafficKey: String? = null) {
                     else { style.addLayer(casing); style.addLayer(line); style.addLayer(dest) }
                     runCatching {
                         val lc = map.locationComponent
+                        // Fed from Driving mode's own GPS (DriveSession), the same fix the speedometer uses, instead
+                        // of a second location engine that can stay silent on some phones.
                         lc.activateLocationComponent(
-                            LocationComponentActivationOptions.builder(context, style)
-                                .useDefaultLocationEngine(true)
-                                .locationEngineRequest(
-                                    org.maplibre.android.location.engine.LocationEngineRequest.Builder(1000)
-                                        .setPriority(org.maplibre.android.location.engine.LocationEngineRequest.PRIORITY_HIGH_ACCURACY)
-                                        .setFastestInterval(500)
-                                        .build(),
-                                )
-                                .build(),
+                            LocationComponentActivationOptions.builder(context, style).useDefaultLocationEngine(false).build(),
                         )
                         lc.isLocationComponentEnabled = true
                         lc.renderMode = RenderMode.GPS
                         lc.cameraMode = CameraMode.TRACKING_GPS
                         lc.zoomWhileTracking(16.5)
                         lc.tiltWhileTracking(45.0)
-                        lc.lastKnownLocation?.let { loc ->
-                            map.cameraPosition = org.maplibre.android.camera.CameraPosition.Builder()
-                                .target(org.maplibre.android.geometry.LatLng(loc.latitude, loc.longitude)).zoom(16.5).tilt(45.0)
-                                .bearing(loc.bearing.toDouble()).build()
-                        }
+                        DriveSession.location.value?.let { lc.forceLocationUpdate(it) }
                     }.onFailure { android.util.Log.w("SonoraMap", "location layer failed", it) }
                     styleReady.value = true
                 }
@@ -202,9 +200,15 @@ fun LiveMap(modifier: Modifier = Modifier, trafficKey: String? = null) {
         }.onFailure { android.util.Log.w("SonoraMap", "traffic layer failed", it) }
     }
 
+    // Your position puck: every GPS fix Driving mode gets.
+    LaunchedEffect(ready) {
+        if (!ready) return@LaunchedEffect
+        DriveSession.location.collect { loc -> if (loc != null) runCatching { holder[0]?.locationComponent?.forceLocationUpdate(loc) } }
+    }
+
     // Slow or stopped (a rider at lights, a car in a jam): turn the map with the compass instead of GPS.
-    val info by DriveSession.info.collectAsState()
-    val slow = (info.speedKmh ?: 0f) < 8f
+    // Only this yes/no is read here, so the map isn't recomposed for every speed or sensor change.
+    val slow by remember { DriveSession.info.map { (it.speedKmh ?: 0f) < 8f }.distinctUntilChanged() }.collectAsState(true)
     LaunchedEffect(slow, ready) {
         if (!ready) return@LaunchedEffect
         runCatching {
@@ -219,7 +223,8 @@ fun LiveMap(modifier: Modifier = Modifier, trafficKey: String? = null) {
     Box(modifier) {
         AndroidView({ mapView }, Modifier.fillMaxSize())
         // Back to following you after you pan around (and, with a route, a look at the whole way).
-        Column(Modifier.align(Alignment.CenterEnd).padding(end = 10.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)) {
+        // Top right, under the traffic chip: clear of the trip bar and speed along the bottom.
+        Column(Modifier.align(Alignment.TopEnd).padding(top = 62.dp, end = 10.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)) {
             MapButton(L.drawable.lucide_ic_navigation, "Follow me") {
                 runCatching {
                     holder[0]?.locationComponent?.apply {

@@ -228,7 +228,8 @@ class LyricsRepository(private val dao: LyricsDao, private val settings: Setting
     suspend fun search(title: String, artist: String): List<LyricsCandidate> = withContext(Dispatchers.IO) {
         val url = "$BASE/api/search?track_name=${enc(title)}" + if (artist.isNotBlank()) "&artist_name=${enc(artist)}" else ""
         val body = httpGet(url) ?: return@withContext emptyList()
-        parseArray(JSONArray(body))
+        // A 200 that isn't JSON (a Wi-Fi login page, say) is just no results.
+        runCatching { parseArray(JSONArray(body)) }.getOrDefault(emptyList())
     }
 
     private fun readSidecar(song: Song): String? {

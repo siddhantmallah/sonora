@@ -31,7 +31,8 @@ fun AutoDriveWatcher(active: Boolean, inDrive: Boolean, onDriving: () -> Unit) {
     val open = rememberUpdatedState(onDriving)
     val alreadyThere = rememberUpdatedState(inDrive)
     DisposableEffect(active) {
-        if (!active || !hasLocation(context)) return@DisposableEffect onDispose { }
+        // Approximate location has no speed, so this needs precise location.
+        if (!active || !hasPreciseLocation(context)) return@DisposableEffect onDispose { }
         val lm = context.getSystemService(LocationManager::class.java) ?: return@DisposableEffect onDispose { }
         var fast = 0
         val listener = LocationListener { loc ->

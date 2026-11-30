@@ -19,6 +19,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Immutable
 data class QueueEntry(val index: Int, val mediaId: String, val title: String, val artist: String, val artUri: Uri?)
@@ -108,6 +110,7 @@ class PlayerConnection(private val context: Context) {
         // The service can be stopped/recreated by the system; reconnect so the UI never shows stale state.
         override fun onDisconnected(controller: MediaController) {
             if (this@PlayerConnection.controller !== controller) return
+            runCatching { controller.removeListener(listener) }
             this@PlayerConnection.controller = null
             future = null
             _state.update { it.copy(connected = false) }
@@ -118,7 +121,15 @@ class PlayerConnection(private val context: Context) {
     fun connect() {
         wanted = true
         val existing = controller
-        if (existing != null && !existing.isConnected) { controller = null; future = null }
+        if (existing != null && !existing.isConnected) {
+            // Let go of the dead controller properly (our listener and its binding) before building a new one.
+            runCatching {
+                existing.removeListener(listener)
+                future?.let { MediaController.releaseFuture(it) } ?: existing.release()
+            }
+            controller = null
+            future = null
+        }
         if (future != null) return
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
         val f = MediaController.Builder(context, token).setListener(controllerListener).buildAsync()
@@ -242,10 +253,30 @@ class PlayerConnection(private val context: Context) {
     val positionMs: Long get() = controller?.currentPosition ?: 0
     val bufferedMs: Long get() = controller?.bufferedPosition ?: 0
 
-    fun play(songs: List<Song>, startIndex: Int = 0, shuffle: Boolean = false) =
-        playItems(songs.map { it.toMediaItem() }, startIndex, shuffle)
+    // Counts play requests, so a big list still being built off the main thread never overrides a newer pick.
+    private var playSeq = 0
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
+
+    /**
+     * Plays [songs] from [startIndex]. A long list (the whole library) is turned into queue items off the main
+     * thread so the tap doesn't stall a frame; short lists go straight through, exactly as before.
+     */
+    fun play(songs: List<Song>, startIndex: Int = 0, shuffle: Boolean = false) {
+        if (songs.size <= 300) return playItems(songs.map { it.toMediaItem() }, startIndex, shuffle)
+        val seq = ++playSeq
+        scope.launch {
+            val items = withContext(kotlinx.coroutines.Dispatchers.Default) { songs.map { it.toMediaItem() } }
+            // Something newer was asked for in the meantime: that one wins, as it would have anyway.
+            if (seq == playSeq) startItems(items, startIndex, shuffle)
+        }
+    }
 
     fun playItems(items: List<MediaItem>, startIndex: Int = 0, shuffle: Boolean = false) {
+        playSeq++
+        startItems(items, startIndex, shuffle)
+    }
+
+    private fun startItems(items: List<MediaItem>, startIndex: Int, shuffle: Boolean) {
         if (items.isEmpty()) return
         withController { c ->
             c.shuffleModeEnabled = shuffle

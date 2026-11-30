@@ -83,6 +83,9 @@ object TasteAnalyzer {
         "Rap" to listOf("rap", "cypher", "freestyle", "drill"),
     )
 
+    /** Whether [hay] (lower-cased title and album, padded with spaces) has one of [vibe]'s words. */
+    fun vibeMatches(vibe: String, hay: String): Boolean = vibeWords[vibe]?.any { it in hay } == true
+
     fun languageOf(text: String): String? {
         var dev = 0; var guru = 0; var arabic = 0; var tamil = 0; var telugu = 0; var hangul = 0; var kana = 0
         for (ch in text) when (ch.code) {

@@ -36,8 +36,32 @@ data class Weather(
     /** Wind at 10 m: speed in km/h and the direction it blows *from*, in degrees (meteorological). */
     val windKmh: Double = 0.0,
     val windFromDeg: Double = 0.0,
+    /** Total cloud cover, percent (null when unknown). */
+    val cloudPct: Int? = null,
+    /** How far you can see, metres (null when unknown). */
+    val visibilityM: Double? = null,
 ) {
     val kind: Sky get() = Sky.of(code)
+
+    /** How much of the sky is cloud (0..1): the real cover, never less than the weather itself implies. */
+    val cloudFraction: Float get() {
+        val floor = when (kind) {
+            Sky.CLEAR -> 0f; Sky.PARTLY -> 0.25f; Sky.CLOUDY -> 0.75f; Sky.FOG -> 0.6f
+            Sky.DRIZZLE, Sky.RAIN, Sky.SNOW -> 0.82f; Sky.STORM -> 0.92f
+        }
+        val real = cloudPct?.let { it / 100f } ?: when (kind) {
+            Sky.CLEAR -> 0.04f; Sky.PARTLY -> 0.38f; else -> floor
+        }
+        return maxOf(real, floor).coerceIn(0f, 1f)
+    }
+
+    /** Haze (0..1) from fog, low visibility and air pollution (a city at AQI 160 looks milky-brown at the horizon). */
+    val hazeFraction: Float get() {
+        val fromAqi = aqi?.let { ((it - 40) / 220f).coerceIn(0f, 0.75f) } ?: 0f
+        val fromVis = visibilityM?.let { (1f - (it / 12_000f).toFloat()).coerceIn(0f, 0.9f) } ?: 0f
+        val fromFog = if (kind == Sky.FOG) 0.85f else 0f
+        return maxOf(fromAqi, fromVis, fromFog)
+    }
 }
 
 /** WMO weather codes grouped into what the banner can draw. */
@@ -89,7 +113,7 @@ class AmbientRepository(private val context: Context, private val http: OkHttpCl
         val w = runCatching {
             val f = JSONObject(get(
                 "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
-                    "&current=temperature_2m,weather_code,is_day,wind_speed_10m,wind_direction_10m&daily=sunrise,sunset&timezone=auto&timeformat=unixtime&forecast_days=1",
+                    "&current=temperature_2m,weather_code,is_day,wind_speed_10m,wind_direction_10m,cloud_cover,visibility&daily=sunrise,sunset&timezone=auto&timeformat=unixtime&forecast_days=1",
             ))
             val cur = f.getJSONObject("current")
             val daily = f.getJSONObject("daily")
@@ -109,6 +133,8 @@ class AmbientRepository(private val context: Context, private val http: OkHttpCl
                 lon = lon.toDoubleOrNull(),
                 windKmh = cur.optDouble("wind_speed_10m", 0.0).takeIf { !it.isNaN() } ?: 0.0,
                 windFromDeg = cur.optDouble("wind_direction_10m", 0.0).takeIf { !it.isNaN() } ?: 0.0,
+                cloudPct = cur.optDouble("cloud_cover").takeIf { !it.isNaN() }?.toInt(),
+                visibilityM = cur.optDouble("visibility").takeIf { !it.isNaN() },
             )
         }.getOrNull()
         if (w != null) { cached = w; cachedAt = System.currentTimeMillis() }

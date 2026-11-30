@@ -6,8 +6,8 @@ import kotlin.math.max
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.preferredFrameRate
 import androidx.compose.foundation.gestures.animateScrollBy
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.foundation.layout.displayCutoutPadding
@@ -134,6 +134,33 @@ private enum class Sheet { NONE, QUEUE, SLEEP, AUDIO, LYRICS_SEARCH, OUTPUT, STO
 private val pages = listOf("Cover", "Visualizer", "Lyrics")
 private val White = Color.White
 
+/**
+ * Where the visualizer's shape should sit: the [area] it's centred on, inside the [page] it's drawn across. Plain
+ * fields, not state, and only measured while drawing, so the player sliding or the pages swiping never recomposes
+ * anything. Measured within the page, which the sheet's slide doesn't change.
+ */
+private class VizAnchor {
+    var page: LayoutCoordinates? = null
+    var area: LayoutCoordinates? = null
+    private var last: androidx.compose.ui.geometry.Rect? = null
+
+    /** The area as fractions of the page (0..1 each way), the last one known if it isn't laid out, or null before that. */
+    fun fractions(): androidx.compose.ui.geometry.Rect? {
+        val p = page
+        val a = area
+        if (p != null && a != null && p.isAttached && a.isAttached && p.size.width > 0 && p.size.height > 0) {
+            // Clipped like the screen bounds were, so the shape slides in with its page.
+            val b = p.localBoundingBoxOf(a)
+            if (b.width > 0f && b.height > 0f) {
+                val w = p.size.width.toFloat()
+                val h = p.size.height.toFloat()
+                last = androidx.compose.ui.geometry.Rect(b.left / w, b.top / h, b.right / w, b.bottom / h)
+            }
+        }
+        return last
+    }
+}
+
 @Composable
 fun NowPlayingScreen(
     vm: MainViewModel,
@@ -153,21 +180,28 @@ fun NowPlayingScreen(
 
     var sheet by remember { mutableStateOf(Sheet.NONE) }
     var menu by remember { mutableStateOf(false) }
-    // The visualizer style you picked is remembered across launches.
+    // The visualizer style you picked is remembered across launches. Getting the preferences only starts loading
+    // them; the first read waits for the disk, so it happens off the main thread (null until it's back).
     val playerPrefs = run {
         val ctx = androidx.compose.ui.platform.LocalContext.current
         remember { ctx.getSharedPreferences("player", android.content.Context.MODE_PRIVATE) }
     }
-    var vizStyle by remember { mutableStateOf(VizStyle.entries.getOrElse(playerPrefs.getInt("viz_style2", 0)) { VizStyle.ORB }) }
+    var vizStyle by remember { mutableStateOf<VizStyle?>(null) }
+    LaunchedEffect(playerPrefs) {
+        if (vizStyle == null) vizStyle = withContext(Dispatchers.IO) {
+            VizStyle.entries.getOrElse(playerPrefs.getInt("viz_style2", 0)) { VizStyle.ORB }
+        }
+    }
     val nextViz = {
-        vizStyle = VizStyle.entries[(vizStyle.ordinal + 1) % VizStyle.entries.size]
-        playerPrefs.edit().putInt("viz_style2", vizStyle.ordinal).apply()
+        val nextStyle = VizStyle.entries[((vizStyle ?: VizStyle.ORB).ordinal + 1) % VizStyle.entries.size]
+        vizStyle = nextStyle
+        playerPrefs.edit().putInt("viz_style2", nextStyle.ordinal).apply()
     }
     val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
     val pager = rememberPagerState { pages.size }
-    // Where the portrait visualizer page sits, and the player's own bounds, for the full-screen visualizer.
-    var vizArea by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
-    var screenBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    // Where the portrait visualizer page sits within the player, for the full-screen visualizer. Read while drawing,
+    // so the sheet sliding and the pages swiping don't recompose the player every frame.
+    val vizAnchor = remember { VizAnchor() }
     // Landscape shows the visualizer or the lyrics on its stage. Keep that in step with the portrait pages, so
     // turning the phone keeps you on what you were looking at.
     var stageLyrics by rememberSaveable { mutableStateOf(false) }
@@ -185,7 +219,12 @@ fun NowPlayingScreen(
             "queue" -> { sheet = Sheet.QUEUE; com.sonora.player.ui.DeepLink.target.value = null }
         }
     }
-    val live = rememberLiveAudio(state.isPlaying)
+    // A glass sheet blurs the player and would have to re-blur every frame it moves, so the live visuals rest
+    // while one is open. On the cover only the seek wave listens, and it needs just the bass and beat.
+    val sheetOpen = sheet != Sheet.NONE
+    val live = rememberLiveAudio(state.isPlaying && !sheetOpen) {
+        landscape || pager.currentPage + pager.currentPageOffsetFraction > 0.01f
+    }
     val fallback = listOf(Color(0xFF6D5BD0), Color(0xFF2B2250), Color(0xFFB2537A), Color(0xFF3A6EA5))
     val colors by rememberArtPalette(state.artUri, fallback)
 
@@ -203,7 +242,9 @@ fun NowPlayingScreen(
         val darkest = colors.minBy { it.luminance() }
         androidx.compose.ui.graphics.lerp(darkest, Color.Black, 0.55f)
     }
-    val base by androidx.compose.animation.animateColorAsState(baseTarget, androidx.compose.animation.core.tween(700), label = "base")
+    // Kept as State and only read while drawing: the 700 ms fade on a track change then just redraws, instead of
+    // recomposing the whole player every frame.
+    val base = androidx.compose.animation.animateColorAsState(baseTarget, androidx.compose.animation.core.tween(700), label = "base")
 
     // Swipe down anywhere (outside scrolling lyrics) to close; the shell animates the sheet itself.
     val velocity = remember { androidx.compose.ui.input.pointer.util.VelocityTracker() }
@@ -212,7 +253,7 @@ fun NowPlayingScreen(
 
     Box(
         modifier.fillMaxSize()
-            .background(base)
+            .drawBehind { drawRect(base.value) }
             .pointerInput(Unit) {
                 var travelled = 0f
                 detectVerticalDragGestures(
@@ -228,14 +269,16 @@ fun NowPlayingScreen(
                 )
             },
     ) {
-      Box(Modifier.fillMaxSize().hazeSource(glass)) {
-        LiveBackdrop(state.artUri, state.isPlaying, live, tiltActive = pager.currentPage == 0, base = base, showCover = !landscape)
+      // Recording the player for the glass to blur costs an extra full-screen pass every frame, so it only happens
+      // while a glass sheet is actually open.
+      Box(Modifier.fillMaxSize().then(if (sheetOpen) Modifier.hazeSource(glass) else Modifier)) {
+        LiveBackdrop(state.artUri, state.isPlaying, live, tiltActive = pager.currentPage == 0, base = { base.value }, showCover = !landscape)
         // Visualizer / lyrics pages dim the artwork progressively as you swipe to them.
         Box(
             Modifier.fillMaxSize()
                 .graphicsLayer { alpha = if (landscape) 0f else (pager.currentPage + pager.currentPageOffsetFraction).coerceIn(0f, 1f) }
                 // Near-black stage so the neon visualizer pops (the lyrics page paints its own sky on top).
-                .background(androidx.compose.ui.graphics.lerp(base, Color.Black, 0.8f).copy(alpha = 0.93f)),
+                .drawBehind { drawRect(androidx.compose.ui.graphics.lerp(base.value, Color.Black, 0.8f).copy(alpha = 0.93f)) },
         )
         // The lyrics page gets its own Home-style "sky": the album's colours as a slowly drifting gradient that replaces
         // the artwork, so the words always read first (like the hero on Home, but painted from this song).
@@ -246,8 +289,8 @@ fun NowPlayingScreen(
         }
         val landLyrics by animateFloatAsState(if (landscape && stageLyrics) 1f else 0f, tween(400), label = "landLyrics")
         val driftClock = remember { androidx.compose.runtime.mutableFloatStateOf(0f) } // 0..2, ping-pong
-        LaunchedEffect(onLyrics, state.isPlaying) {
-            if (!onLyrics || !state.isPlaying) return@LaunchedEffect
+        LaunchedEffect(onLyrics, state.isPlaying, sheetOpen) {
+            if (!onLyrics || !state.isPlaying || sheetOpen) return@LaunchedEffect
             var last = System.nanoTime()
             while (true) {
                 delay(33)
@@ -258,7 +301,7 @@ fun NowPlayingScreen(
         }
         val skyColors = remember(colors) {
             val sorted = colors.sortedByDescending { c -> maxOf(c.red, c.green, c.blue) - minOf(c.red, c.green, c.blue) }
-            sorted.take(3).map { androidx.compose.ui.graphics.lerp(it, Color.Black, 0.40f) }.let { if (it.size > 1) it else it + base }
+            sorted.take(3).map { androidx.compose.ui.graphics.lerp(it, Color.Black, 0.40f) }.let { if (it.size > 1) it else it + baseTarget }
         }
         Box(
             Modifier.fillMaxSize()
@@ -291,25 +334,24 @@ fun NowPlayingScreen(
         // swipe away. Its shape is centred where the page is.
         if (!landscape) {
             val nearViz by remember { androidx.compose.runtime.derivedStateOf { abs(pager.currentPage + pager.currentPageOffsetFraction - 1f) < 1f } }
-            Box(Modifier.fillMaxSize().onGloballyPositioned { screenBounds = it.boundsInRoot() })
-            val area = vizArea
-            val scr = screenBounds
-            if (nearViz && area.width > 0f && scr.width > 0f) {
+            Box(Modifier.fillMaxSize().onPlaced { vizAnchor.page = it })
+            val style = vizStyle
+            if (nearViz && style != null) {
+                // Reading the swipe here redraws the shape as the page slides, even while paused.
+                val focus = remember(pager) { { pager.currentPageOffsetFraction; vizAnchor.fractions() } }
                 Visualizer(
-                    live, colors, vizStyle, state.artUri,
+                    live, colors, style, state.artUri,
                     Modifier.fillMaxSize().graphicsLayer {
                         alpha = (1f - abs(pager.currentPage + pager.currentPageOffsetFraction - 1f)).coerceIn(0f, 1f)
                     },
-                    focusX = (area.center.x - scr.left) / scr.width,
-                    span = area.width / scr.width,
-                    focusY = (area.center.y - scr.top) / scr.height,
-                    spanY = area.height / scr.height,
                     edges = false,
+                    focus = focus,
                 )
             }
         }
         if (landscape) LandscapeStage(
-            vm, state, live, colors, position, vizStyle, nextViz, song, onCollapse, base,
+            vm, state, live, colors, position, vizStyle, nextViz, song, onCollapse, { base.value },
+            sheetOpen = sheetOpen,
             showLyrics = stageLyrics,
             onShowLyrics = { stageLyrics = it; pendingPage = if (it) 2 else 1 },
             openSheet = { sheet = it },
@@ -354,7 +396,7 @@ fun NowPlayingScreen(
                         1 -> Box(Modifier.fillMaxSize()) {
                             // Marks where the shape sits (above the style chip); the visualizer itself is drawn across
                             // the whole screen behind the player, so it isn't boxed into this page.
-                            Spacer(Modifier.fillMaxSize().padding(top = 16.dp, bottom = 48.dp).onGloballyPositioned { vizArea = it.boundsInRoot() })
+                            Spacer(Modifier.fillMaxSize().padding(top = 16.dp, bottom = 48.dp).onPlaced { vizAnchor.area = it })
                             Surface(
                                 onClick = nextViz,
                                 shape = RoundedCornerShape(50),
@@ -362,7 +404,7 @@ fun NowPlayingScreen(
                                 modifier = Modifier.align(Alignment.BottomCenter),
                             ) {
                                 Text(
-                                    vizStyle.label,
+                                    (vizStyle ?: VizStyle.ORB).label,
                                     color = White, style = MaterialTheme.typography.labelMedium,
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
                                 )
@@ -383,7 +425,12 @@ fun NowPlayingScreen(
                                         }.padding(horizontal = 18.dp, vertical = 11.dp),
                                     ) { Text("Turn off battery saver", color = Color.Black, style = MaterialTheme.typography.labelLarge) }
                                 }
-                                !state.isPlaying -> Text("Play something to see it move", color = White.copy(alpha = 0.6f), modifier = Modifier.align(Alignment.Center))
+                                // Above the shape, never across it.
+                                !state.isPlaying -> Text(
+                                    if (state.hasMedia) "Paused · press play to see it move" else "Play something to see it move",
+                                    color = White.copy(alpha = 0.6f), style = MaterialTheme.typography.labelLarge,
+                                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
+                                )
                             }
                         }
                         else -> if (song != null) {
@@ -422,7 +469,7 @@ fun NowPlayingScreen(
 
                 // ---- Seek bar + quality badge (Apple puts "Lossless" right under the scrubber)
                 Spacer(Modifier.height(10.dp))
-                SeekBar(position, state.durationMs, state.isPlaying, live, colors) { conn.seekTo(it) }
+                SeekBar(position, state.durationMs, state.isPlaying, live, colors, frozen = sheetOpen) { conn.seekTo(it) }
                 if (state.audio.summary != null) {
                     Box(Modifier.fillMaxWidth().padding(top = 2.dp), contentAlignment = Alignment.Center) {
                         QualityChip(state) { sheet = Sheet.AUDIO }
@@ -557,6 +604,8 @@ fun SeekBar(
     playing: Boolean,
     live: LiveAudio,
     colors: List<Color>,
+    /** True while something covers the bar (a glass sheet): the wave and thumb rest until it's gone. */
+    frozen: Boolean = false,
     onSeek: (Long) -> Unit,
 ) {
     var drag by remember { mutableStateOf<Float?>(null) }
@@ -571,8 +620,10 @@ fun SeekBar(
     LaunchedEffect(seek) {
         androidx.compose.runtime.snapshotFlow { positionState.value }.collect { seek.report(it) }
     }
-    // Frame loop: runs while playing, or until the wave has settled after a pause.
-    LaunchedEffect(seek, playing, duration) {
+    // Frame loop: runs while playing, or until the wave has settled after a pause. Rests while [frozen]; on resuming,
+    // the clock picks up from the real position.
+    LaunchedEffect(seek, playing, duration, frozen) {
+        if (frozen) return@LaunchedEffect
         var last = 0L
         while (true) {
             val settled = androidx.compose.runtime.withFrameNanos { now ->
@@ -584,6 +635,8 @@ fun SeekBar(
         }
     }
     val thumbH by animateDpAsState(if (drag != null) 26.dp else 18.dp, label = "thumbH")
+    // Reused every frame instead of building a new path each time.
+    val wavePath = remember { androidx.compose.ui.graphics.Path() }
     val gradient = remember(colors) {
         // Black-and-white or washed-out artwork would give a grey wave; use Sonora's own colours instead.
         val hsv = FloatArray(3)
@@ -635,7 +688,8 @@ fun SeekBar(
                     val rampIn = 10.dp.toPx()
                     val rampOut = 16.dp.toPx()
                     val phase = seek.phase
-                    val path = androidx.compose.ui.graphics.Path()
+                    val path = wavePath
+                    path.reset()
                     var px = 0f
                     path.moveTo(0f, y)
                     while (px < end) {
@@ -765,11 +819,14 @@ private fun LyricsPanel(vm: MainViewModel, song: Song, positionState: androidx.c
     val version by vm.c.lyrics.version.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     // Re-run once the length is known (streams report it a moment after they start), which matching relies on.
-    val result by produceState<Pair<Boolean, Lyrics?>>(false to null, song.id, version, song.durationMs > 0) {
-        if (value.second == null) value = false to null
-        value = true to vm.c.lyrics.load(song)
+    // The result remembers which song it's for, so a new song never shows the last one's lyrics while its own loads.
+    val result by produceState(Triple<Long, Boolean, Lyrics?>(-1L, false, null), song.id, version, song.durationMs > 0) {
+        if (value.first != song.id || value.third == null) value = Triple(song.id, false, null)
+        value = Triple(song.id, true, vm.c.lyrics.load(song))
     }
-    val (done, loaded) = result
+    val (resultFor, loadedDone, loadedLyrics) = result
+    val done = loadedDone && resultFor == song.id
+    val loaded = if (resultFor == song.id) loadedLyrics else null
     // Unsynced lyrics get estimated timings so the current line can still be highlighted and followed.
     val lyrics = remember(loaded, song.durationMs) {
         if (loaded != null && !loaded.synced && song.durationMs > 0) com.sonora.player.lyrics.LrcParser.estimate(loaded, song.durationMs) else loaded
@@ -1137,6 +1194,8 @@ private fun KaraokeLine(line: com.sonora.player.lyrics.LyricLine, offsetMs: Long
     val layout = remember { arrayOfNulls<androidx.compose.ui.text.TextLayoutResult>(1) }
     val wordPaths = remember(line) { arrayOfNulls<androidx.compose.ui.graphics.Path>(line.words.size) }
     val fx = remember(line) { VoiceFx(line.words.size) }
+    // Paint for a loud word's layer, reused every frame (only its alpha changes).
+    val layerPaint = remember { androidx.compose.ui.graphics.Paint() }
     Text(
         plain, style = LyricStyle.copy(fontFamily = com.sonora.player.ui.theme.LocalAppFontFamily.current), color = Color.Transparent,
         onTextLayout = { layout[0] = it; wordPaths.fill(null); fx.bounds.fill(null) },
@@ -1205,7 +1264,8 @@ private fun KaraokeLine(line: com.sonora.player.lyrics.LyricLine, offsetMs: Long
                             // Loud word: fill and thickening composited together, then faded once, so where they
                             // overlap it doesn't read as an outline.
                             val c = drawContext.canvas
-                            c.saveLayer(box.inflate(4.dp.toPx()), androidx.compose.ui.graphics.Paint().apply { this.alpha = alpha })
+                            layerPaint.alpha = alpha
+                            c.saveLayer(box.inflate(4.dp.toPx()), layerPaint)
                             drawText(lay, color = White, shadow = androidx.compose.ui.graphics.Shadow.None, drawStyle = androidx.compose.ui.graphics.drawscope.Fill)
                             drawText(
                                 lay, color = White, alpha = bw, shadow = androidx.compose.ui.graphics.Shadow.None,
@@ -1238,8 +1298,12 @@ private fun androidx.compose.foundation.layout.BoxScope.LyricsSearchSheet(
     val search = {
         loading = true
         scope.launch {
-            results = vm.c.lyrics.search(title, artist)
-            loading = false
+            // A bad answer (no connection, a Wi-Fi login page) just means no results, never a crash or a stuck spinner.
+            try {
+                results = runCatching { vm.c.lyrics.search(title, artist) }.getOrDefault(emptyList())
+            } finally {
+                loading = false
+            }
         }
     }
     LaunchedEffect(Unit) { search() }
@@ -1740,11 +1804,12 @@ private fun LandscapeStage(
     live: LiveAudio,
     colors: List<Color>,
     position: androidx.compose.runtime.State<Long>,
-    vizStyle: VizStyle,
+    vizStyle: VizStyle?,
     nextViz: () -> Unit,
     song: Song?,
     onCollapse: () -> Unit,
-    base: Color,
+    base: () -> Color,
+    sheetOpen: Boolean,
     showLyrics: Boolean,
     onShowLyrics: (Boolean) -> Unit,
     openSheet: (Sheet) -> Unit,
@@ -1764,24 +1829,26 @@ private fun LandscapeStage(
     val wash by animateFloatAsState(if (showLyrics) 0.18f else 0.82f, tween(400), label = "wash")
     Box(
         Modifier.fillMaxSize().drawBehind {
-            drawRect(androidx.compose.ui.graphics.lerp(base, Color.Black, 0.7f).copy(alpha = wash))
+            drawRect(androidx.compose.ui.graphics.lerp(base(), Color.Black, 0.7f).copy(alpha = wash))
         },
     )
-    // Where the stage sits on screen, so the full-page visualizer centres its shape there.
-    var stageBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
-    var pageWidth by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    // Where the stage sits on the page, so the full-page visualizer centres its shape there (across only; it uses
+    // the page's full height). Read while drawing, so the player sliding doesn't recompose it.
+    val stageAnchor = remember { VizAnchor() }
+    val stageFocus = remember(stageAnchor) {
+        { stageAnchor.fractions()?.let { androidx.compose.ui.geometry.Rect(it.left, 0f, it.right, 1f) } }
+    }
     val vizAlpha by animateFloatAsState(if (showLyrics) 0f else 1f, tween(350), label = "viz")
-    if (vizAlpha > 0f && pageWidth > 0f && stageBounds.width > 0f) {
+    if (vizAlpha > 0f && vizStyle != null) {
         // The visualizer spans the whole screen behind the player: stars and glow everywhere, the shape on the right.
         Visualizer(
             live, colors, vizStyle, state.artUri,
             Modifier.fillMaxSize().graphicsLayer { alpha = vizAlpha },
-            focusX = stageBounds.center.x / pageWidth,
-            span = stageBounds.width / pageWidth,
             edges = false,
+            focus = stageFocus,
         )
     }
-    Box(Modifier.fillMaxSize().onGloballyPositioned { pageWidth = it.size.width.toFloat() })
+    Box(Modifier.fillMaxSize().onPlaced { stageAnchor.page = it })
     Row(
         Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
             .displayCutoutPadding()
@@ -1814,7 +1881,7 @@ private fun LandscapeStage(
                 val liked = com.sonora.player.youtube.YtIds.statsId(state.mediaId) in favorites
                 IconButton(onClick = { vm.toggleFavoriteMedia(state.mediaId) }) { com.sonora.player.ui.components.FavoriteHeart(liked, size = 24.dp) }
             }
-            SeekBar(position, state.durationMs, state.isPlaying, live, colors) { conn.seekTo(it) }
+            SeekBar(position, state.durationMs, state.isPlaying, live, colors, frozen = sheetOpen) { conn.seekTo(it) }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { conn.toggleShuffle() }) {
                     LIcon(L.drawable.lucide_ic_shuffle, "Shuffle", tint = if (state.shuffle) White else White.copy(alpha = 0.45f), size = 20.dp)
@@ -1834,7 +1901,7 @@ private fun LandscapeStage(
         // ---- Right: the stage.
         Box(
             Modifier.weight(1f).fillMaxHeight()
-                .onGloballyPositioned { stageBounds = it.boundsInRoot() }
+                .onPlaced { stageAnchor.area = it }
                 // Watches every touch (without taking it) to bring the buttons back.
                 .pointerInput(Unit) {
                     awaitPointerEventScope {
@@ -1858,14 +1925,15 @@ private fun LandscapeStage(
                     enter = androidx.compose.animation.fadeIn(tween(160)), exit = androidx.compose.animation.fadeOut(tween(320)),
                 ) {
                     Text(
-                        vizStyle.label, color = White, style = MaterialTheme.typography.labelLarge,
+                        (vizStyle ?: VizStyle.ORB).label, color = White, style = MaterialTheme.typography.labelLarge,
                         modifier = Modifier.glassPill(RoundedCornerShape(50)).clickable(onClick = nextViz).padding(horizontal = 14.dp, vertical = 8.dp),
                     )
                 }
                 if (!state.isPlaying) {
                     Text(
-                        "Play something to see it move", color = White.copy(alpha = 0.6f),
-                        modifier = Modifier.align(Alignment.Center),
+                        if (state.hasMedia) "Paused · press play to see it move" else "Play something to see it move",
+                        color = White.copy(alpha = 0.6f), style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
                     )
                 }
             }
