@@ -252,6 +252,8 @@ fun WhereToSheet(tomtomKey: String?, onDismiss: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableStateOf(0) }
+    /** The [attempt] count when you last typed: a higher count means you pressed Search since. */
+    var typedAt by remember { mutableStateOf(0) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     LaunchedEffect(query, attempt) {
@@ -259,7 +261,7 @@ fun WhereToSheet(tomtomKey: String?, onDismiss: () -> Unit) {
         if (q.length < 2) { results = emptyList(); status = ""; return@LaunchedEffect }
         delay(300)
         status = "searching"
-        val found = Trip.search(q, here, tomtomKey)
+        val found = Trip.search(q, here, tomtomKey, submitted = attempt > typedAt)
         results = found.places
         status = when { found.failed -> "failed"; found.places.isEmpty() -> "none"; else -> "" }
     }
@@ -285,7 +287,7 @@ fun WhereToSheet(tomtomKey: String?, onDismiss: () -> Unit) {
         }
         Spacer(Modifier.height(10.dp))
         OutlinedTextField(
-            query, { query = it; error = null }, Modifier.fillMaxWidth().focusRequester(focus),
+            query, { query = it; error = null; typedAt = attempt }, Modifier.fillMaxWidth().focusRequester(focus),
             placeholder = { Text("Place, address or a Google Maps link") }, singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { attempt++ }),

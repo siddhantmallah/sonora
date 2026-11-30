@@ -68,29 +68,41 @@ object Trip {
      * Photon (OpenStreetMap: buildings, societies, roads) and TomTom (shops, offices, house addresses); Nominatim is
      * the fallback when both find nothing.
      */
-    suspend fun search(query: String, near: Pair<Double, Double>?, tomtomKey: String?): Found = coroutineScope {
-        val q = query.trim()
+    /**
+     * [submitted]: you pressed Search (not just typing), so the slower fallback (Nominatim, which doesn't allow
+     * search-as-you-type) may be asked too.
+     */
+    suspend fun search(query: String, near: Pair<Double, Double>?, tomtomKey: String?, submitted: Boolean = false): Found = coroutineScope {
+        var q = query.trim()
         if (q.isEmpty()) return@coroutineScope Found(emptyList(), false)
-        // A Google Maps link or plain coordinates pasted in: go straight there.
+        // A Google Maps link or plain coordinates pasted in: go straight there. A link without coordinates in it
+        // (some shared links only carry the place's name) is searched by that name instead.
         if (looksLikeLink(q) || coords(q) != null) {
-            val p = withContext(Dispatchers.IO) { runCatching { fromLink(q) }.onFailure { android.util.Log.w("SonoraTrip", "link failed", it) }.getOrNull() }
-            return@coroutineScope Found(listOfNotNull(p), p == null)
+            val r = withContext(Dispatchers.IO) { runCatching { fromLink(q) }.onFailure { android.util.Log.w("SonoraTrip", "link failed", it) } }
+            val hit = r.getOrNull()
+            if (hit?.first != null) return@coroutineScope Found(listOf(hit.first!!), false)
+            q = hit?.second ?: return@coroutineScope Found(emptyList(), r.isFailure)
         }
-        // Also ask with "status2" split into "status 2", and with just the place name before the first comma
-        // ("Status 2, Kalina, Santacruz East" -> "Status 2"): the services miss places when the area is written out
-        // differently from how they store it.
-        val split = q.replace(letterDigit, "$1 $2").replace(digitLetter, "$1 $2")
+        suspend fun ask(a: String): Pair<List<Place>, Boolean> {
+            val p = async(Dispatchers.IO) { runCatching { photon(a, near) } }
+            val t = async(Dispatchers.IO) { if (tomtomKey.isNullOrBlank()) null else runCatching { tomtom(a, near, tomtomKey) } }
+            val pr = p.await(); val tr = t.await()
+            pr.exceptionOrNull()?.let { android.util.Log.w("SonoraTrip", "photon failed", it) }
+            tr?.exceptionOrNull()?.let { android.util.Log.w("SonoraTrip", "tomtom failed", it) }
+            return (pr.getOrNull().orEmpty() + tr?.getOrNull().orEmpty()) to (pr.isFailure && (tr == null || tr.isFailure))
+        }
+        var (all, failed) = ask(q)
+        // Nothing named like that: also try "status2" split into "status 2", and just the name before the first
+        // comma ("Status 2, Kalina, Santacruz East" -> "Status 2"), since the services store areas differently.
         val head = q.substringBefore(',').trim()
-        val asks = listOf(q, split, head).filter { it.length >= 2 }.distinct()
-        val photon = asks.map { a -> async(Dispatchers.IO) { runCatching { photon(a, near) } } }
-        val tomtom = asks.map { a -> async(Dispatchers.IO) { if (tomtomKey.isNullOrBlank()) null else runCatching { tomtom(a, near, tomtomKey) } } }
-        val a = photon.awaitAll()
-        val b = tomtom.awaitAll()
-        a.firstNotNullOfOrNull { it.exceptionOrNull() }?.let { android.util.Log.w("SonoraTrip", "photon failed", it) }
-        b.firstNotNullOfOrNull { it?.exceptionOrNull() }?.let { android.util.Log.w("SonoraTrip", "tomtom failed", it) }
-        var all = a.flatMap { it.getOrNull().orEmpty() } + b.flatMap { it?.getOrNull().orEmpty() }
-        var failed = a.all { it.isFailure } && b.all { it == null || it.isFailure }
-        if (all.isEmpty()) {
+        val goodEnough = all.any { norm(it.name) == norm(head) || norm(it.name).startsWith(norm(head)) }
+        if (!goodEnough) {
+            val split = q.replace(letterDigit, "$1 $2").replace(digitLetter, "$1 $2")
+            listOf(split, head).filter { it.length >= 2 && it != q }.distinct().map { async { ask(it) } }.awaitAll().forEach { (more, f) ->
+                all = all + more; failed = failed && f
+            }
+        }
+        if (all.isEmpty() && submitted) {
             val c = withContext(Dispatchers.IO) { runCatching { nominatim(q, near) } }
             all = c.getOrNull().orEmpty()
             failed = failed && c.isFailure
@@ -101,7 +113,9 @@ object Trip {
     private val letterDigit = Regex("(\\p{L})(\\d)")
     private val digitLetter = Regex("(\\d)(\\p{L})")
 
-    private fun looksLikeLink(q: String) = q.contains("http", ignoreCase = true) || q.contains("goo.gl") || q.contains("google.") && q.contains("/maps")
+    private val bareLink = Regex("""(?:maps\.app\.goo\.gl|goo\.gl|(?:www\.)?google\.[a-z.]+/maps)\S*""", RegexOption.IGNORE_CASE)
+
+    private fun looksLikeLink(q: String) = q.contains("http", ignoreCase = true) || bareLink.containsMatchIn(q)
 
     /** "19.0773, 72.8536" typed or pasted. */
     private fun coords(q: String): Pair<Double, Double>? {
@@ -114,9 +128,9 @@ object Trip {
      * A shared Google Maps link (maps.app.goo.gl/…, google.com/maps/place/…) or coordinates: where it points, named
      * as in the link, with the street address looked up from OpenStreetMap.
      */
-    private fun fromLink(q: String): Place? {
-        coords(q)?.let { (la, lo) -> return Place("%.5f, %.5f".format(Locale.US, la, lo), reverse(la, lo), la, lo) }
-        val url = Regex("""https?://\S+""").find(q)?.value ?: return null
+    private fun fromLink(q: String): Pair<Place?, String?>? {
+        coords(q)?.let { (la, lo) -> return Place("%.5f, %.5f".format(Locale.US, la, lo), reverse(la, lo), la, lo) to null }
+        val url = Regex("""https?://\S+""").find(q)?.value ?: bareLink.find(q)?.value?.let { "https://$it" } ?: return null
         // Short links redirect to the full one; OkHttp follows the redirects.
         val finalUrl = DriveSession.resolve(url)
         val decoded = java.net.URLDecoder.decode(finalUrl, "UTF-8")
@@ -124,14 +138,16 @@ object Trip {
         val pin = Regex("""!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)""").find(decoded)
         val q2 = Regex("""[?&](?:q|query|destination|ll)=(-?\d+\.\d+),\s*(-?\d+\.\d+)""").find(decoded)
         val at = Regex("""@(-?\d+\.\d+),(-?\d+\.\d+)""").find(decoded)
-        val m = pin ?: q2 ?: at ?: return null
-        lat = m.groupValues[1].toDouble(); lon = m.groupValues[2].toDouble()
         val name = Regex("""/place/([^/@]+)""").find(decoded)?.groupValues?.get(1)?.replace('+', ' ')?.trim()
             ?.substringBefore(",")?.ifBlank { null }
+            ?: Regex("""[?&]q=([^&]+)""").find(decoded)?.groupValues?.get(1)?.replace('+', ' ')?.trim()?.ifBlank { null }
+        // No coordinates in the link: search for the place by its name.
+        val m = pin ?: q2 ?: at ?: return null to name
+        lat = m.groupValues[1].toDouble(); lon = m.groupValues[2].toDouble()
         val address = reverse(lat, lon)
         val title = name ?: address.substringBefore(",").ifBlank { "Pinned place" }
         // The address under the name, without repeating the name.
-        return Place(title, address.removePrefix(title).trimStart(',', ' '), lat, lon)
+        return Place(title, address.removePrefix(title).trimStart(',', ' '), lat, lon) to null
     }
 
     /** The street address at a point (Photon reverse geocoding). */

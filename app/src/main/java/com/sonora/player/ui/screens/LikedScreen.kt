@@ -239,7 +239,7 @@ fun CollectionHero(
                 if (tracks.isNotEmpty()) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
-                            Modifier.height(46.dp).bounceClick(playLabel, Color.Black, bounded = true, scaleDown = 0.94f, onClick = onPlay).clip(RoundedCornerShape(50)).background(Color.White)
+                            Modifier.height(46.dp).bounceClick(playLabel, Color.Black, bounded = true, scaleDown = 0.94f, shape = RoundedCornerShape(50), onClick = onPlay).background(Color.White)
                                 .padding(horizontal = 22.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -248,7 +248,7 @@ fun CollectionHero(
                             Text(playLabel, color = Color.Black, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                         }
                         Row(
-                            Modifier.height(46.dp).bounceClick(shuffleLabel, Color.White, bounded = true, scaleDown = 0.94f, onClick = onShuffle).clip(RoundedCornerShape(50)).background(glass)
+                            Modifier.height(46.dp).bounceClick(shuffleLabel, Color.White, bounded = true, scaleDown = 0.94f, shape = RoundedCornerShape(50), onClick = onShuffle).background(glass)
                                 .padding(horizontal = 20.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -268,7 +268,7 @@ fun CollectionHero(
 @Composable
 fun HeroCircle(icon: Int, label: String, onClick: () -> Unit) {
     Box(
-        Modifier.size(38.dp).bounceClick(label, Color.White, bounded = true, onClick = onClick).clip(CircleShape).background(Color.Black.copy(alpha = 0.28f)),
+        Modifier.size(38.dp).bounceClick(label, Color.White, bounded = true, shape = CircleShape, onClick = onClick).background(Color.Black.copy(alpha = 0.28f)),
         contentAlignment = Alignment.Center,
     ) { LIcon(icon, label, tint = Color.White, size = 19.dp) }
 }

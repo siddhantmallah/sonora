@@ -23,6 +23,7 @@ import com.sonora.player.youtube.toMediaItem
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -218,14 +219,6 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
     init {
         // Personal feed changes when you sign in or out.
         viewModelScope.launch { ytSignedIn.drop(1).collect { loadFeed(force = true) } }
-        // Back online: fetch everything that needed the internet again.
-        viewModelScope.launch {
-            var was = online.value
-            online.collect { now ->
-                if (now && !was) { loadFeed(force = true); loadTrending(); refreshWeather(force = true) }
-                was = now
-            }
-        }
     }
 
 
@@ -569,6 +562,10 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
         if (!online.value) {
             // Offline: only what's on the phone or downloaded can play; start from the tapped song if it can.
             val chosen = tracks.getOrNull(index)
+            // You tapped a particular song that needs the internet: say so rather than play a different one.
+            if (index > 0 && chosen != null && !playableOffline(chosen)) {
+                offlineToast("You're offline, and \u201c${chosen.title}\u201d isn't downloaded"); return
+            }
             val ok = tracks.filter { playableOffline(it) }
             if (ok.isEmpty()) { offlineToast("You're offline. Download songs to play them without internet."); return }
             if (ok.size < tracks.size) offlineToast("You're offline: playing ${ok.size} downloaded song${if (ok.size == 1) "" else "s"}")
@@ -582,7 +579,10 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
     fun shuffleOffline() {
         val all = downloadedTracks.value + songs.value.map { com.sonora.player.data.Track.Local(it) }
         if (all.isEmpty()) { offlineToast("Nothing saved on this phone yet"); return }
-        c.playerConnection.playItems(all.shuffled().map { it.mediaItem() }, 0, false)
+        viewModelScope.launch {
+            val items = kotlinx.coroutines.withContext(Dispatchers.Default) { all.shuffled().map { it.mediaItem() } }
+            c.playerConnection.playItems(items, 0, false)
+        }
     }
 
     // ------------------------------------------------------------ Smart Shuffle, downloads, Replay
@@ -623,6 +623,18 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
     private val savedArt = HashSet<String>()
 
     init {
+        // Back online (and staying online for a few seconds, so a flaky signal doesn't refetch every blip): reload
+        // only what couldn't load while offline. Declared down here, below everything it touches.
+        viewModelScope.launch {
+            online.drop(1).collectLatest { now ->
+                if (!now) return@collectLatest
+                kotlinx.coroutines.delay(3_000)
+                val f = _feed.value
+                if (f.offline || f.ytHome == null || f.dailyMixes.isEmpty()) loadFeed(force = true)
+                if (trending.value.isEmpty()) loadTrending()
+                if (weather.value == null) refreshWeather(force = true)
+            }
+        }
         viewModelScope.launch {
             combine(online, downloadedTracks) { on, tracks -> on to tracks }.collect { (on, tracks) ->
                 if (!on) return@collect

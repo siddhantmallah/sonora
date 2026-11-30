@@ -580,8 +580,8 @@ private fun PlayPauseButton(playing: Boolean, buffering: Boolean, onClick: () ->
     val scale by animateFloatAsState(if (playing) 1f else 0.94f, spring(dampingRatio = 0.5f), label = "pp")
     Box(
         Modifier.size(68.dp).graphicsLayer { scaleX = scale; scaleY = scale }
-            .bounceClick("Play or pause", Color.Black, bounded = true, scaleDown = 0.88f, onClick = onClick)
-            .clip(CircleShape).background(White),
+            .bounceClick("Play or pause", Color.Black, bounded = true, scaleDown = 0.88f, shape = CircleShape, onClick = onClick)
+            .background(White),
         contentAlignment = Alignment.Center,
     ) {
         if (buffering) CircularProgressIndicator(Modifier.size(30.dp), color = Color.Black, strokeWidth = 3.dp)

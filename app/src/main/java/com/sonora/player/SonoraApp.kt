@@ -62,7 +62,9 @@ class AppContainer(val app: Application) {
         .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
         .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
         .build()
-    val youtube = com.sonora.player.youtube.YouTubeRepository(app, http, scope)
+    val youtube = com.sonora.player.youtube.YouTubeRepository(app, http, scope).also { yt ->
+        yt.keep = { id -> downloads.states.value.containsKey(id) }
+    }
     val mixes = com.sonora.player.data.MixEngine(youtube, library, history, stats)
     val ambient by lazy { com.sonora.player.data.AmbientRepository(app, http) }
     /** Self-update from GitHub Releases. */

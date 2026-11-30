@@ -124,6 +124,10 @@ object DriveSession {
         scope?.let { s -> s.coroutineContext[Job]?.cancel() }
         scope = null
         lm = null
+        // Next time starts fresh: no old position for the map, routes or search.
+        last = null
+        _location.value = null
+        _info.value = DriveInfo()
     }
 
     /** Starts over with the current permissions (after you allow precise location). */

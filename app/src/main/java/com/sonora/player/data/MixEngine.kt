@@ -88,15 +88,25 @@ class MixEngine(
         limit: Int = 25,
         avoidArtists: Set<String> = emptySet(),
         mode: Recommender.Mode = Recommender.Mode.FAMILIAR,
+        /** Song keys ([Recommender.songKey]) of what's already queued. */
+        excludeKeys: Set<String> = emptySet(),
     ): List<YtSong> = coroutineScope {
         val seeds = seedIds.distinct().take(3)
         if (seeds.isEmpty()) return@coroutineScope emptyList()
-        val p = lastProfile ?: runCatching { profile() }.getOrDefault(TasteProfile())
+        val p = lastProfile ?: kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { profile() }.getOrDefault(TasteProfile()) }
         val pools = seeds.map { async { radio(it) } }.awaitAll().filter { it.isNotEmpty() }
-        val ranked = Recommender.rank(pools, p, mode, limit, exclude + seeds.map { YtIds.mediaId(it) }, avoidArtists)
-        // Never come back empty-handed: fall back to the first radio as is.
-        ranked.ifEmpty { pools.firstOrNull().orEmpty().filter { it.mediaId !in exclude }.take(limit) }
+        val keys = excludeKeys + seeds.mapNotNull { id -> yt.song(id)?.let { Recommender.songKey(it.title, it.artistNames) } }
+        val ex = exclude + seeds.map { YtIds.mediaId(it) }
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            Recommender.rank(pools, p, mode, limit, ex, avoidArtists, excludeKeys = keys)
+                // Nothing fits the taste profile: still no junk, repeats or artists you skipped, just unranked by taste.
+                .ifEmpty { Recommender.rank(pools, TasteProfile(), mode, limit, ex, avoidArtists, excludeKeys = keys) }
+        }
     }
+
+    /** [Recommender.rank] off the main thread (it scores hundreds of candidates). */
+    private suspend fun rankOff(pools: List<List<YtSong>>, p: TasteProfile, mode: Recommender.Mode, limit: Int, exclude: Set<String> = emptySet()) =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Recommender.rank(pools, p, mode, limit, exclude) }
 
     private fun Song.asEvent(at: Long) = PlayEventEntity(
         mediaId = id.toString(), title = title, artist = artist, album = album, artUri = artUri.toString(),
@@ -131,7 +141,7 @@ class MixEngine(
                 // Your favourite song of theirs plus another one you play, so the mix isn't one song's radio.
                 val second = p.topTracks.firstOrNull { it.mediaId != seed.mediaId && artist in splitArtists(it.artist) }
                 val pools = listOfNotNull(seed, second).map { s -> async { videoIdFor(s)?.let { radio(it) }.orEmpty() } }.awaitAll()
-                val online = Recommender.rank(pools, p, Recommender.Mode.FAMILIAR, 28, setOfNotNull(seed.mediaId, second?.mediaId))
+                val online = rankOff(pools, p, Recommender.Mode.FAMILIAR, 28, setOfNotNull(seed.mediaId, second?.mediaId))
                     .map { Track.Online(it) as Track }
                 val local = localByArtist(artist).shuffled(kotlin.random.Random(dayOfYear() + i)).take(8).map { Track.Local(it) as Track }
                 val blended = interleave(online, local, every = 3).distinctBy { it.key }
@@ -148,7 +158,7 @@ class MixEngine(
         val vid = videoIdFor(seed) ?: return null
         val helper = p.recent.getOrNull(1)?.let { videoIdFor(it) }
         val pools = listOfNotNull(vid, helper).map { radio(it) }
-        val songs = Recommender.rank(pools, p, Recommender.Mode.SIMILAR, 30, setOf(YtIds.mediaId(vid)))
+        val songs = rankOff(pools, p, Recommender.Mode.SIMILAR, 30, setOf(YtIds.mediaId(vid)))
         if (songs.size < 5) return null
         val short = LyricsCleaner.title(seed.title)
             .replace(Regex("""\s+(feat\.?|ft\.?|featuring|with|x)\s.*$""", RegexOption.IGNORE_CASE), "")
@@ -162,7 +172,7 @@ class MixEngine(
         if (seeds.isEmpty()) return@coroutineScope null
         val pools = seeds.map { async { videoIdFor(it)?.let { v -> radio(v) }.orEmpty() } }.awaitAll()
         // Best first, then a daily shuffle within the top so it isn't the same order every day.
-        val pool = Recommender.rank(pools, p, Recommender.Mode.FRESH, 40)
+        val pool = rankOff(pools, p, Recommender.Mode.FRESH, 40)
             .let { it.take(30).shuffled(kotlin.random.Random(dayOfYear())) }
         if (pool.size < 6) null
         else SmartMix("discover", "Discover Mix", "New artists picked from your taste", pool.map { Track.Online(it) }, "Fresh finds")
@@ -186,7 +196,7 @@ class MixEngine(
         val shared = artistSources.filter { it.value.size >= 2 }.keys.sortedByDescending { artistPlays[it] ?: 0 }.take(4)
         if (shared.isEmpty()) return@coroutineScope null
         val pool = shared.map { k -> async { videoIdFor(seedFor.getValue(k))?.let { radio(it) }.orEmpty() } }.awaitAll()
-        val songs = Recommender.rank(pool, p, Recommender.Mode.FAMILIAR, 40)
+        val songs = rankOff(pool, p, Recommender.Mode.FAMILIAR, 40)
         if (songs.size < 6) return@coroutineScope null
         val names = shared.mapNotNull { k -> seedFor[k]?.artist?.let { splitArtists(it).firstOrNull { a -> a.equals(k, true) } } }.take(3)
         SmartMix(

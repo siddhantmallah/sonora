@@ -376,7 +376,9 @@ private fun HeatmapCard(d: Insights) {
             Spacer(Modifier.height(8.dp))
             val hour = best.second
             val time = when { hour == 0 -> "midnight"; hour < 12 -> "$hour am"; hour == 12 -> "noon"; else -> "${hour - 12} pm" }
-            Text("You listen most on ${labels[best.first]}s around $time.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val day = listOf("Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays", "Sundays")
+                .firstOrNull { it.startsWith(labels[best.first]) } ?: "${labels[best.first]}s"
+            Text("You listen most on $day around $time.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

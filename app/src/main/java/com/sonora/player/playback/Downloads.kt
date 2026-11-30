@@ -120,14 +120,30 @@ class Downloads(
         when (d.state) {
             Download.STATE_COMPLETED -> if (before != DlState.DONE && id in batch) {
                 batch.remove(id)
-                if (batchSize <= 1) toast("Downloaded “${titleOf(d)}”")
-                else if (batch.isEmpty()) toast("All $batchSize songs downloaded")
+                batchDone++
+                if (batchSize <= 1) toast("Downloaded “${titleOf(d)}”") else if (batch.isEmpty()) batchSummary()
             }
             Download.STATE_FAILED -> if (before != DlState.FAILED && id in batch) {
                 batch.remove(id)
-                toast("Couldn't download “${titleOf(d)}”. Check your connection.")
+                batchFailed++
+                if (batchSize <= 1) toast("Couldn't download “${titleOf(d)}”. Check your connection.")
+                else if (batch.isEmpty()) batchSummary()
             }
         }
+    }
+
+    private var batchDone = 0
+    private var batchFailed = 0
+
+    /** One message when an album or playlist finishes: all of it, or how much made it. */
+    private fun batchSummary() {
+        toast(
+            when {
+                batchFailed == 0 -> "All $batchDone songs downloaded"
+                batchDone == 0 -> "Couldn't download these songs. Check your connection."
+                else -> "Downloaded $batchDone of ${batchDone + batchFailed} songs. $batchFailed couldn't download."
+            },
+        )
     }
 
     /** Starts downloading [songs] and says what's happening (new, already saved, or already on its way). */
@@ -140,10 +156,15 @@ class Downloads(
                 toast(if (songs.size == 1) "Already downloaded" else "All ${songs.size} songs are already downloaded")
             fresh.isEmpty() -> toast(if (songs.size == 1) "Already downloading" else "These songs are already downloading")
             fresh.size == 1 -> toast("Downloading “${fresh[0].title}”")
-            else -> toast("Downloading ${fresh.size} songs" + if (fresh.size < songs.size) " (${songs.size - fresh.size} already saved)" else "")
+            else -> {
+                val saved = songs.count { states[it.videoId] == DlState.DONE }
+                val going = songs.size - fresh.size - saved
+                val notes = listOfNotNull(saved.takeIf { it > 0 }?.let { "$it already downloaded" }, going.takeIf { it > 0 }?.let { "$it already on the way" })
+                toast("Downloading ${fresh.size} songs" + if (notes.isEmpty()) "" else " (${notes.joinToString(", ")})")
+            }
         }
         if (fresh.isNotEmpty()) {
-            if (batch.isEmpty()) batchSize = 0
+            if (batch.isEmpty()) { batchSize = 0; batchDone = 0; batchFailed = 0 }
             batch += fresh.map { it.videoId }
             batchSize += fresh.size
         }
@@ -168,7 +189,8 @@ class Downloads(
 
     /** Stops a song that's waiting or downloading and throws away what was fetched so far. */
     fun cancel(videoId: String) {
-        batch.remove(videoId)
+        // A cancelled song no longer counts toward the batch's "all done" message.
+        if (batch.remove(videoId)) batchSize = (batchSize - 1).coerceAtLeast(0)
         DownloadService.sendRemoveDownload(context, SonoraDownloadService::class.java, videoId, false)
         toast("Download cancelled")
     }

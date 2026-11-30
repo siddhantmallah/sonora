@@ -361,6 +361,12 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
     // Fully open, the player hides everything underneath: skip drawing it and pause its animations.
     val covering = remember { androidx.compose.runtime.derivedStateOf { sheet.value >= 0.999f } }
     val showing = remember { androidx.compose.runtime.derivedStateOf { sheet.value > 0.001f } }
+    // Counts reconnections, so artwork that failed while offline loads again once you're back online.
+    val networkEpoch = remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        var was = vm.online.value
+        vm.online.collect { now -> if (now && !was) networkEpoch.intValue++; was = now }
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         vm.onPermissionsResult()
@@ -427,6 +433,7 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
         com.sonora.player.ui.components.LocalFavorites provides favorites,
         com.sonora.player.ui.components.LocalPlayerCovering provides covering,
         com.sonora.player.ui.components.LocalPlayerShowing provides showing,
+        com.sonora.player.ui.components.LocalNetworkEpoch provides networkEpoch,
     ) {
     // Sideways, the app goes full-screen (status bar hidden, swipe down to peek), like video and music apps;
     // otherwise the clock and icons would sit on mismatched side margins.
@@ -520,6 +527,9 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
         // Player sheet: one continuous animation driven by `sheet` (0 = closed, 1 = open), so dragging and
         // releasing just carries on from wherever your finger left it.
         if (sheetVisible) {
+            // Added when the player appears, so it's the newest Back handler and wins over the page underneath
+            // (Search clearing its query, going back a page); glass sheets inside the player still come first.
+            BackHandler(enabled = showPlayer) { showPlayer = false }
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
                 val h = constraints.maxHeight.toFloat().coerceAtLeast(1f)
                 NowPlayingScreen(
@@ -542,7 +552,6 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
     }
     }
 
-    BackHandler(enabled = showPlayer) { showPlayer = false }
 
     playlistTarget?.let { target ->
         AddToPlaylistDialog(

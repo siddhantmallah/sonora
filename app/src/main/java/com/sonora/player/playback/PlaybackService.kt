@@ -388,7 +388,9 @@ class PlaybackService : MediaLibraryService() {
                 lastYt, currentYt,
                 (player.currentMediaItemIndex - 1).takeIf { it >= 0 }?.let { YtIds.videoId(player.getMediaItemAt(it).mediaId) },
             )
-            val more = runCatching { c.mixes.nextFor(seeds, existing, 25, sessionSkippedArtists.toSet()) }.getOrDefault(emptyList())
+            val queued = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaMetadata }
+                .map { com.sonora.player.data.Recommender.songKey(it.title?.toString().orEmpty(), it.artist?.toString().orEmpty()) }.toSet()
+            val more = runCatching { c.mixes.nextFor(seeds, existing, 25, sessionSkippedArtists.toSet(), excludeKeys = queued) }.getOrDefault(emptyList())
             if (more.isNotEmpty()) player.addMediaItems(more.map { it.toMediaItem() })
         }
     }
@@ -658,11 +660,13 @@ class PlaybackService : MediaLibraryService() {
 
     /** The next [n] songs in play order (shuffle included), as "Title · Artist". */
     private fun upcoming(n: Int): List<String> {
+        val timeline = player.currentTimeline
+        if (timeline.isEmpty) return emptyList()
         val out = ArrayList<String>(n)
         var i = player.currentMediaItemIndex
         while (out.size < n) {
-            i = player.currentTimeline.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, player.shuffleModeEnabled)
-            if (i == C.INDEX_UNSET || i == player.currentMediaItemIndex) break
+            i = timeline.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, player.shuffleModeEnabled)
+            if (i == C.INDEX_UNSET || i == player.currentMediaItemIndex || i !in 0 until player.mediaItemCount) break
             out += describe(i)
         }
         return out

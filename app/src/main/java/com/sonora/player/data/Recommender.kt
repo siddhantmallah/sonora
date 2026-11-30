@@ -38,10 +38,12 @@ object Recommender {
         RegexOption.IGNORE_CASE,
     )
 
+    private val nonWord = Regex("[^\\p{L}\\p{N}]+")
+
     /** One key per song whatever the upload: "Tum Hi Ho (Lyrical) | Aashiqui 2" and "Tum Hi Ho" are the same song. */
     fun songKey(title: String, artist: String): String {
         val t = title.replace(versionWords, " ").substringBefore(" | ").substringBefore(" - ").substringBefore(" ft")
-            .substringBefore(" feat").lowercase(Locale.ROOT).replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+            .substringBefore(" feat").lowercase(Locale.ROOT).replace(nonWord, " ").trim()
         return t + "|" + splitArtists(artist).firstOrNull().orEmpty().lowercase(Locale.ROOT)
     }
 
@@ -57,6 +59,8 @@ object Recommender {
         exclude: Set<String> = emptySet(),
         avoidArtists: Set<String> = emptySet(),
         now: Long = System.currentTimeMillis(),
+        /** [songKey]s already queued or used as seeds, so another upload of the same song isn't added. */
+        excludeKeys: Set<String> = emptySet(),
     ): List<YtSong> {
         if (pools.isEmpty()) return emptyList()
         // How many seeds agree on each song, and its best position in any radio (radio order is itself a signal).
@@ -112,7 +116,7 @@ object Recommender {
         // Flow: cap per artist, one version per song, and no artist twice in a row.
         val cap = if (mode == Mode.FAMILIAR) 4 else 2
         val perArtist = HashMap<String, Int>()
-        val keys = HashSet<String>()
+        val keys = HashSet<String>(excludeKeys)
         val picked = ArrayList<YtSong>()
         for (s in ranked) {
             val a = s.artists.firstOrNull()?.name?.lowercase(Locale.ROOT).orEmpty()

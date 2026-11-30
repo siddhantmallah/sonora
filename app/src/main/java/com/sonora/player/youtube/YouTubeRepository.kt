@@ -44,8 +44,18 @@ class YouTubeRepository(private val context: Context, http: OkHttpClient, privat
     // Metadata of every YouTube song we've shown, so queues survive restarts and notifications have titles.
     private val metaFile = File(context.filesDir, "yt_songs.json")
     private val meta = object : LinkedHashMap<String, YtSong>(256, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, YtSong>?) = size > 2000
+        // Over the cap, drop the oldest song that isn't downloaded: downloads must keep their details so they still
+        // show (and play) offline however much you browse.
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, YtSong>?): Boolean {
+            if (size <= 2000) return false
+            val it = entries.iterator()
+            while (it.hasNext()) { if (!keep(it.next().key)) { it.remove(); break } }
+            return false
+        }
     }
+
+    /** Songs whose details must never be dropped (set by the download manager: downloaded or downloading). */
+    @Volatile var keep: (String) -> Boolean = { false }
     private var saveJob: Job? = null
 
     // Songs liked on YouTube Music (newest first), stored on the phone so the list shows instantly and offline.

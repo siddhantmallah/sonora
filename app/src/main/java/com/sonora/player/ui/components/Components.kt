@@ -86,12 +86,15 @@ fun Artwork(
     ) {
         LIcon(fallback, null, tint = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.6f))
         if (uri != null) {
-            AsyncImage(
-                model = uri,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
+            // Reloads after reconnecting (covers that failed offline); ones already shown come straight from memory.
+            androidx.compose.runtime.key(LocalNetworkEpoch.current.value) {
+                AsyncImage(
+                    model = uri,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
     }
 }
@@ -171,6 +174,8 @@ fun Modifier.bounceClick(
     bounded: Boolean = false,
     scaleDown: Float = 0.86f,
     haptic: Boolean = true,
+    /** Clips the button (and its ripple) to this shape. */
+    shape: androidx.compose.ui.graphics.Shape? = null,
     onClick: () -> Unit,
 ): Modifier {
     val source = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
@@ -182,6 +187,7 @@ fun Modifier.bounceClick(
     val view = androidx.compose.ui.platform.LocalView.current
     return this
         .graphicsLayer { scaleX = k.value; scaleY = k.value }
+        .then(if (shape != null) Modifier.clip(shape) else Modifier)
         .clickable(
             interactionSource = source,
             indication = androidx.compose.material3.ripple(bounded = bounded, color = rippleColor),
@@ -191,6 +197,9 @@ fun Modifier.bounceClick(
             onClick()
         }
 }
+
+/** Goes up by one each time the phone reconnects to the internet (images use it to retry). */
+val LocalNetworkEpoch = androidx.compose.runtime.compositionLocalOf<androidx.compose.runtime.State<Int>> { androidx.compose.runtime.mutableIntStateOf(0) }
 
 /** True while the player is open or sliding in or out: decorative animations underneath can rest. */
 val LocalPlayerShowing = androidx.compose.runtime.compositionLocalOf<androidx.compose.runtime.State<Boolean>> { androidx.compose.runtime.mutableStateOf(false) }
@@ -469,8 +478,10 @@ fun AppButton(
     val fg = if (solid) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurface
     Row(
         modifier.heightIn(min = if (small) 36.dp else 48.dp)
-            .then(if (enabled) Modifier.bounceClick(rippleColor = fg, bounded = true, scaleDown = 0.95f, onClick = onClick) else Modifier)
-            .clip(RoundedCornerShape(50))
+            .then(
+                if (enabled) Modifier.bounceClick(rippleColor = fg, bounded = true, scaleDown = 0.95f, shape = RoundedCornerShape(50), onClick = onClick)
+                else Modifier.clip(RoundedCornerShape(50)),
+            )
             .background(bg.copy(alpha = if (enabled) 1f else 0.35f))
             .padding(horizontal = if (small) 14.dp else 20.dp),
         horizontalArrangement = Arrangement.Center,
