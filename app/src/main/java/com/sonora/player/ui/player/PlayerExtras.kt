@@ -202,7 +202,7 @@ fun androidx.compose.foundation.layout.BoxScope.OutputSheet(
                     output.type == OutputType.BLUETOOTH -> "Bluetooth"
                     output.type == OutputType.USB -> if (output.bitPerfectActive) "USB DAC · bit-perfect" else "USB DAC"
                     else -> output.type.label
-                } + (audio.summary?.let { "  ·  $it" } ?: ""),
+                } + (audio.summary?.let { " · $it" } ?: ""),
                 color = dim, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.clip(RoundedCornerShape(50)).clickable(onClick = onAudioDetails).padding(horizontal = 10.dp, vertical = 4.dp),
             )
