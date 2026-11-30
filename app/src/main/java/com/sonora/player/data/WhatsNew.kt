@@ -15,6 +15,13 @@ object WhatsNew {
 
     val releases: List<Release> = listOf(
         Release(
+            "1.6.0", "30 Nov 2026", "Liquid all the way down",
+            new = listOf(
+                Item("The compact dock flows too", "Scroll down and the slim dock's song pill ends in a round cradle, with play/pause sitting in it, half in and half out. Press it and the cradle closes in around it, then wobbles back."),
+            ),
+            fixed = emptyList(),
+        ),
+        Release(
             "1.5.9", "30 Nov 2026", "A liquid look, and a note after every update",
             new = listOf(
                 Item("What's new, after every update", "When Sonora updates, a bubble flows out on Home. Tap it to see what's new and what's fixed, like this. It's in Settings too."),
