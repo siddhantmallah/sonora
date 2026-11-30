@@ -136,6 +136,8 @@ class Updater(private val context: Context, private val http: OkHttpClient) {
                 setSize(apk.length())
                 if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
             }
+            // Remembered so the new version knows it came from here and can say so once it's in.
+            prefs.edit().putString(UpdatedReceiver.KEY_UPDATING_TO, info.version).apply()
             val id = installer.createSession(params)
             installer.openSession(id).use { session ->
                 session.openWrite("sonora.apk", 0, apk.length()).use { out -> apk.inputStream().use { it.copyTo(out) }; session.fsync(out) }
@@ -148,6 +150,7 @@ class Updater(private val context: Context, private val http: OkHttpClient) {
     }
 
     internal fun onInstallFailed(message: String) {
+        prefs.edit().remove(UpdatedReceiver.KEY_UPDATING_TO).apply()
         val info = (_state.value as? UpdateState.Installing)?.info
         _state.value = UpdateState.Failed(message, info)
     }
@@ -186,5 +189,43 @@ class InstallResultReceiver : BroadcastReceiver() {
                 runCatching { (context.applicationContext as com.sonora.player.SonoraApp).container.updater.onInstallFailed("Install didn't finish ($msg)") }
             }
         }
+    }
+}
+
+/**
+ * Sonora just replaced itself. When the update came from the in-app updater (which installs quietly and closes the
+ * app), a notification says it's done and opens the new version, where What's new is waiting.
+ */
+class UpdatedReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        val prefs = context.getSharedPreferences("updates", Context.MODE_PRIVATE)
+        val to = prefs.getString(KEY_UPDATING_TO, null) ?: return
+        prefs.edit().remove(KEY_UPDATING_TO).apply()
+        if (to != BuildConfig.VERSION_NAME) return
+        if (!androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()) return
+        val nm = context.getSystemService(android.app.NotificationManager::class.java)
+        nm.createNotificationChannel(
+            android.app.NotificationChannel(CHANNEL, "App updates", android.app.NotificationManager.IMPORTANCE_DEFAULT)
+                .apply { description = "When Sonora has updated itself" },
+        )
+        val open = PendingIntent.getActivity(
+            context, 7, Intent(context, com.sonora.player.ui.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val n = androidx.core.app.NotificationCompat.Builder(context, CHANNEL)
+            .setSmallIcon(com.sonora.player.R.drawable.ic_stat_sonora)
+            .setContentTitle("Sonora updated to ${BuildConfig.VERSION_NAME}")
+            .setContentText("Tap to open it and see what's new")
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
+        runCatching { nm.notify(NOTIFICATION_ID, n) }
+    }
+
+    companion object {
+        const val KEY_UPDATING_TO = "updating_to"
+        private const val CHANNEL = "sonora_updates"
+        private const val NOTIFICATION_ID = 7301
     }
 }

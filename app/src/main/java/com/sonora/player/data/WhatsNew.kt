@@ -15,6 +15,13 @@ object WhatsNew {
 
     val releases: List<Release> = listOf(
         Release(
+            "1.6.1", "30 Nov 2026", "Updates that install themselves",
+            new = listOf(
+                Item("Quiet updates", "From the next update on, tapping Download and install is all it takes: the update installs in the background without Android's confirm screen, and a notification tells you when the new version is ready."),
+            ),
+            fixed = emptyList(),
+        ),
+        Release(
             "1.6.0", "30 Nov 2026", "Liquid all the way down",
             new = listOf(
                 Item("The compact dock flows too", "Scroll down and the slim dock's song pill ends in a round cradle, with play/pause sitting in it, half in and half out. Press it and the cradle closes in around it, then wobbles back."),

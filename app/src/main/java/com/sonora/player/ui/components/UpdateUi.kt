@@ -85,7 +85,8 @@ private fun UpdateBody(state: UpdateState, updater: Updater, start: (UpdateInfo)
             Text("${(state.progress * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         is UpdateState.Installing -> Text(
-            "Android is installing the update. Confirm on the screen it shows; Sonora restarts on the new version.",
+            "Installing the update. Sonora closes for a moment; a notification lets you know when the new version is ready. " +
+                "(On some phones Android still shows a confirm screen: tap Update there.)",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         is UpdateState.NeedsPermission -> {

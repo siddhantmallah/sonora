@@ -388,7 +388,7 @@ fun SettingsScreen(vm: MainViewModel, actions: UiActions) {
             row { ListenBrainzRow(vm) }
         }
 
-        IosGroup("Updates", largeTitle = true, footer = "Updates come from Sonora's GitHub releases. Android only installs them when they're signed by Sonora, and asks you to confirm.") {
+        IosGroup("Updates", largeTitle = true, footer = "Updates come from Sonora's GitHub releases and install in the background. Android only accepts them when they're signed by Sonora.") {
             row { com.sonora.player.ui.components.UpdatePanel(vm.c.updater) }
             row {
                 IosRow("What's new", L.drawable.lucide_ic_sparkles, IosColors.Pink, subtitle = "What's new and fixed in Sonora ${com.sonora.player.BuildConfig.VERSION_NAME}") {
