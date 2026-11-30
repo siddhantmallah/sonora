@@ -102,7 +102,12 @@ fun DownloadsScreen(vm: MainViewModel, actions: UiActions) {
             }
 
             if (pending.isNotEmpty()) {
-                item { com.sonora.player.ui.components.SectionHeader("Downloading · ${pending.size}") }
+                item(key = "pending-head") {
+                    Row(Modifier.fillMaxWidth().padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) { com.sonora.player.ui.components.SectionHeader("Downloading · ${pending.size}") }
+                        if (pending.size > 1) androidx.compose.material3.TextButton(onClick = { vm.downloads.cancelAll() }) { Text("Cancel all") }
+                    }
+                }
                 items(pending.size) { i ->
                     val (id, st) = pending[i]
                     val song = vm.yt.song(id)
@@ -127,13 +132,14 @@ fun DownloadsScreen(vm: MainViewModel, actions: UiActions) {
                                 color = if (st == com.sonora.player.playback.DlState.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        if (st == com.sonora.player.playback.DlState.DOWNLOADING) {
-                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        } else {
-                            Box(
-                                Modifier.size(36.dp).clip(androidx.compose.foundation.shape.CircleShape).clickable { vm.downloads.remove(id) },
-                                contentAlignment = Alignment.Center,
-                            ) { LIcon(L.drawable.lucide_ic_x, "Cancel", size = 18.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        // Every song still on its way can be cancelled; the one downloading shows its spinner around the X.
+                        Box(
+                            Modifier.size(40.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                                .clickable(onClickLabel = "Cancel download") { vm.downloads.cancel(id) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (st == com.sonora.player.playback.DlState.DOWNLOADING) CircularProgressIndicator(Modifier.size(30.dp), strokeWidth = 2.dp)
+                            LIcon(L.drawable.lucide_ic_x, "Cancel download", size = 16.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }

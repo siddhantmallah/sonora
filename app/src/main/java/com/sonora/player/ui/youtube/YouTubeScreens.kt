@@ -268,9 +268,17 @@ fun YtSongRow(song: YtSong, vm: MainViewModel, actions: UiActions, modifier: Mod
                 MenuItem("Start radio", L.drawable.lucide_ic_radio) { menu = false; vm.startRadio(song) }
                 MenuItem("Play next", L.drawable.lucide_ic_list_start) { menu = false; vm.playNextYt(song) }
                 MenuItem("Add to queue", L.drawable.lucide_ic_list_end) { menu = false; vm.addToQueueYt(song) }
-                MenuItem(if (downloaded) "Remove download" else "Download", L.drawable.lucide_ic_download) {
+                val pending = vm.downloads.isPending(song.videoId)
+                MenuItem(
+                    when { downloaded -> "Remove download"; pending -> "Cancel download"; else -> "Download" },
+                    if (pending) L.drawable.lucide_ic_x else L.drawable.lucide_ic_download,
+                ) {
                     menu = false
-                    if (downloaded) vm.downloads.remove(song.videoId) else vm.downloads.download(listOf(song))
+                    when {
+                        downloaded -> vm.downloads.remove(song.videoId)
+                        pending -> vm.downloads.cancel(song.videoId)
+                        else -> vm.downloads.download(listOf(song))
+                    }
                 }
                 val liked = com.sonora.player.youtube.YtIds.statsId(song.mediaId) in favorites
                 MenuItem(if (liked) "Unlike" else "Like", L.drawable.lucide_ic_heart) { menu = false; vm.toggleYtFavorite(song) }

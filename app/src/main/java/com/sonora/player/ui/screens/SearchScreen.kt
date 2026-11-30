@@ -479,6 +479,8 @@ private fun highlight(s: String, typed: String): androidx.compose.ui.text.Annota
 
 @Composable
 private fun SearchResults(vm: MainViewModel, actions: UiActions, query: String) {
+    val online by vm.online.collectAsStateWithLifecycle()
+    if (!online) { OfflineSearch(vm, actions, query); return }
     val songs by vm.songs.collectAsStateWithLifecycle()
     var filter by rememberSaveable { mutableStateOf(YtSearchFilter.ALL) }
     var result by remember { mutableStateOf<Load<YtPage>?>(null) }
@@ -706,5 +708,34 @@ private fun LibrarySearch(vm: MainViewModel, actions: UiActions, query: String) 
                 }
             }
         }
+    }
+}
+
+
+/** Search without internet: your downloads and the music on this phone. */
+@Composable
+private fun OfflineSearch(vm: MainViewModel, actions: UiActions, query: String) {
+    val downloaded by vm.downloadedTracks.collectAsStateWithLifecycle()
+    val terms = remember(query) { norm(query).split(' ').filter { it.isNotBlank() } }
+    val hits = remember(terms, downloaded) {
+        downloaded.filter { t -> val hay = norm("${t.title} ${t.artist}"); terms.all { it in hay } }
+    }
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LIcon(L.drawable.lucide_ic_wifi_off, null, size = 18.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(10.dp))
+            Text("You're offline. Showing your downloads and this phone's music.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (hits.isNotEmpty()) {
+            SectionHeader("Downloaded")
+            hits.take(8).forEachIndexed { i, t ->
+                com.sonora.player.ui.screens.ListRow(t.title, t.artist, t.art) { vm.playTracks(hits, i) }
+            }
+        }
+        Box(Modifier.weight(1f)) { LibrarySearch(vm, actions, query) }
     }
 }

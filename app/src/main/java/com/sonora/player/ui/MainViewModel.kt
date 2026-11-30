@@ -212,10 +212,31 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
         }
     }
 
+    /** Whether the phone has a working internet connection right now. */
+    val online: StateFlow<Boolean> = c.network.online
+
     init {
         // Personal feed changes when you sign in or out.
         viewModelScope.launch { ytSignedIn.drop(1).collect { loadFeed(force = true) } }
+        // Back online: fetch everything that needed the internet again.
+        viewModelScope.launch {
+            var was = online.value
+            online.collect { now ->
+                if (now && !was) { loadFeed(force = true); loadTrending(); refreshWeather(force = true) }
+                was = now
+            }
+        }
     }
+
+
+    /** Whether [t] can play without the internet: it's on the phone, or downloaded. */
+    fun playableOffline(t: com.sonora.player.data.Track): Boolean = when (t) {
+        is com.sonora.player.data.Track.Local -> true
+        is com.sonora.player.data.Track.Online -> c.downloads.isDownloaded(t.song.videoId)
+    }
+
+    private fun offlineToast(text: String) =
+        android.widget.Toast.makeText(c.app, text, android.widget.Toast.LENGTH_SHORT).show()
 
     // ------------------------------------------------------------ personalised home feed
 
@@ -372,6 +393,8 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
 
     // ---- Sky Mix: music for the weather, time of day and your taste
     fun playSkyMix(label: String, query: String) = viewModelScope.launch {
+        // Sky Mix searches online; without internet, play what's saved instead.
+        if (!online.value) { shuffleOffline(); return@launch }
         val langs = (_feed.value.profile.languages.map { it.name } +
             listOfNotNull(if (java.util.Locale.getDefault().country == "IN") "Hindi" else null)).distinct().take(2)
         val queries = if (langs.isEmpty()) listOf(query) else langs.map { "$query $it" } + query
@@ -543,7 +566,23 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
 
     fun playTracks(tracks: List<com.sonora.player.data.Track>, index: Int = 0, shuffle: Boolean = false) {
         yt.remember(tracks.filterIsInstance<com.sonora.player.data.Track.Online>().map { it.song })
+        if (!online.value) {
+            // Offline: only what's on the phone or downloaded can play; start from the tapped song if it can.
+            val chosen = tracks.getOrNull(index)
+            val ok = tracks.filter { playableOffline(it) }
+            if (ok.isEmpty()) { offlineToast("You're offline. Download songs to play them without internet."); return }
+            if (ok.size < tracks.size) offlineToast("You're offline: playing ${ok.size} downloaded song${if (ok.size == 1) "" else "s"}")
+            c.playerConnection.playItems(ok.map { it.mediaItem() }, ok.indexOf(chosen).coerceAtLeast(0), shuffle)
+            return
+        }
         c.playerConnection.playItems(tracks.map { it.mediaItem() }, index, shuffle)
+    }
+
+    /** Everything that plays without internet: downloads first, then the phone's own music, shuffled. */
+    fun shuffleOffline() {
+        val all = downloadedTracks.value + songs.value.map { com.sonora.player.data.Track.Local(it) }
+        if (all.isEmpty()) { offlineToast("Nothing saved on this phone yet"); return }
+        c.playerConnection.playItems(all.shuffled().map { it.mediaItem() }, 0, false)
     }
 
     // ------------------------------------------------------------ Smart Shuffle, downloads, Replay
@@ -578,6 +617,23 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
     val downloadedTracks: StateFlow<List<com.sonora.player.data.Track>> = combine(c.downloads.states, yt.metaLoaded) { st, _ -> st }.map { st ->
         yt.knownSongs().filter { st[it.videoId] == com.sonora.player.playback.DlState.DONE }.map { com.sonora.player.data.Track.Online(it) }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // Covers of downloaded songs come from the internet: save each one to the image cache while online, so the
+    // artwork still shows when you're offline (new downloads, and any downloaded before this was added).
+    private val savedArt = HashSet<String>()
+
+    init {
+        viewModelScope.launch {
+            combine(online, downloadedTracks) { on, tracks -> on to tracks }.collect { (on, tracks) ->
+                if (!on) return@collect
+                val loader = coil3.SingletonImageLoader.get(c.app)
+                tracks.forEach { t ->
+                    val art = t.art ?: return@forEach
+                    if (savedArt.add(art.toString())) loader.enqueue(coil3.request.ImageRequest.Builder(c.app).data(art).build())
+                }
+            }
+        }
+    }
 
     suspend fun replay(days: Int?): ReplayStats = kotlinx.coroutines.withContext(Dispatchers.Default) {
         val now = System.currentTimeMillis()
@@ -627,6 +683,7 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
 
     fun playYt(songs: List<YtSong>, index: Int = 0, shuffle: Boolean = false) {
         yt.remember(songs)
+        if (!online.value) return playTracks(songs.map { com.sonora.player.data.Track.Online(it) }, index, shuffle)
         c.playerConnection.playItems(songs.map { it.toMediaItem() }, index, shuffle)
     }
 

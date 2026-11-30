@@ -1,5 +1,7 @@
 package com.sonora.player.ui
 
+import com.sonora.player.ui.components.bounceClick
+
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.shape.CircleShape
@@ -748,10 +750,10 @@ private fun CollapsedDock(
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                IconButton(onClick = { connection.togglePlay() }) {
+                Box(Modifier.size(44.dp).bounceClick("Play or pause") { connection.togglePlay() }, contentAlignment = Alignment.Center) {
                     LIcon(if (state.isPlaying) L.drawable.lucide_ic_pause else L.drawable.lucide_ic_play, "Play/pause", size = 22.dp)
                 }
-                IconButton(onClick = { connection.next() }) { LIcon(L.drawable.lucide_ic_skip_forward, "Next", size = 20.dp) }
+                Box(Modifier.size(44.dp).bounceClick("Next") { connection.next() }, contentAlignment = Alignment.Center) { LIcon(L.drawable.lucide_ic_skip_forward, "Next", size = 20.dp) }
             }
         }
         GlassBubble(Modifier.size(60.dp), CircleShape, haze, glass, { actions.tab(other.route) }) {
@@ -870,10 +872,10 @@ private fun NowPlayingRow(state: PlayerState, connection: PlayerConnection, onOp
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            IconButton(onClick = { connection.togglePlay() }) {
+            Box(Modifier.size(48.dp).bounceClick("Play or pause") { connection.togglePlay() }, contentAlignment = Alignment.Center) {
                 LIcon(if (state.isPlaying) L.drawable.lucide_ic_pause else L.drawable.lucide_ic_play, "Play/pause", size = 24.dp)
             }
-            IconButton(onClick = { connection.next() }) { LIcon(L.drawable.lucide_ic_skip_forward, "Next", size = 22.dp) }
+            Box(Modifier.size(48.dp).bounceClick("Next") { connection.next() }, contentAlignment = Alignment.Center) { LIcon(L.drawable.lucide_ic_skip_forward, "Next", size = 22.dp) }
         }
         // Divider between the song and the tabs; the played part is drawn in the artwork's colour.
         androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(2.dp)) {

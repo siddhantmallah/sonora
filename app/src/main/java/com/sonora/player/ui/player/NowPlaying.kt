@@ -1,5 +1,7 @@
 package com.sonora.player.ui.player
 
+import com.sonora.player.ui.components.bounceClick
+
 import kotlin.math.min
 import androidx.compose.ui.graphics.drawscope.clipRect
 import kotlin.math.max
@@ -482,17 +484,17 @@ fun NowPlayingScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(onClick = { conn.toggleShuffle() }) {
+                    Box(Modifier.size(48.dp).bounceClick("Shuffle", White) { conn.toggleShuffle() }, contentAlignment = Alignment.Center) {
                         LIcon(L.drawable.lucide_ic_shuffle, "Shuffle", tint = if (state.shuffle) White else White.copy(alpha = 0.45f))
                     }
-                    IconButton(onClick = { conn.previous() }, Modifier.size(60.dp)) {
+                    Box(Modifier.size(60.dp).bounceClick("Previous", White) { conn.previous() }, contentAlignment = Alignment.Center) {
                         LIcon(L.drawable.lucide_ic_skip_back, "Previous", tint = White, size = 34.dp)
                     }
                     PlayPauseButton(state.isPlaying, state.isBuffering) { conn.togglePlay() }
-                    IconButton(onClick = { conn.next() }, Modifier.size(60.dp)) {
+                    Box(Modifier.size(60.dp).bounceClick("Next", White) { conn.next() }, contentAlignment = Alignment.Center) {
                         LIcon(L.drawable.lucide_ic_skip_forward, "Next", tint = White, size = 34.dp)
                     }
-                    IconButton(onClick = { conn.cycleRepeat() }) {
+                    Box(Modifier.size(48.dp).bounceClick("Repeat", White) { conn.cycleRepeat() }, contentAlignment = Alignment.Center) {
                         LIcon(
                             if (state.repeatMode == Player.REPEAT_MODE_ONE) L.drawable.lucide_ic_repeat_1 else L.drawable.lucide_ic_repeat,
                             "Repeat", tint = if (state.repeatMode != Player.REPEAT_MODE_OFF) White else White.copy(alpha = 0.45f),
@@ -574,11 +576,12 @@ fun NowPlayingScreen(
 
 @Composable
 private fun PlayPauseButton(playing: Boolean, buffering: Boolean, onClick: () -> Unit) {
-    val press = remember { MutableInteractionSource() }
+    // Slightly smaller while paused, and it gives under your finger on every tap.
     val scale by animateFloatAsState(if (playing) 1f else 0.94f, spring(dampingRatio = 0.5f), label = "pp")
     Box(
-        Modifier.size(68.dp).graphicsLayer { scaleX = scale; scaleY = scale }.clip(CircleShape).background(White)
-            .clickable(interactionSource = press, indication = androidx.compose.material3.ripple(), onClick = onClick),
+        Modifier.size(68.dp).graphicsLayer { scaleX = scale; scaleY = scale }
+            .bounceClick("Play or pause", Color.Black, bounded = true, scaleDown = 0.88f, onClick = onClick)
+            .clip(CircleShape).background(White),
         contentAlignment = Alignment.Center,
     ) {
         if (buffering) CircularProgressIndicator(Modifier.size(30.dp), color = Color.Black, strokeWidth = 3.dp)
@@ -1544,9 +1547,17 @@ private fun androidx.compose.foundation.layout.BoxScope.MoreSheet(
         if (ytSong != null) {
             add(Action("Start radio", L.drawable.lucide_ic_radio) { onDismiss(); vm.startRadio(ytSong) })
             val downloaded = vm.c.downloads.isDownloaded(ytSong.videoId)
-            add(Action(if (downloaded) "Remove download" else "Download", L.drawable.lucide_ic_download) {
+            val pending = vm.c.downloads.isPending(ytSong.videoId)
+            add(Action(
+                when { downloaded -> "Remove download"; pending -> "Cancel download"; else -> "Download" },
+                if (pending) L.drawable.lucide_ic_x else L.drawable.lucide_ic_download,
+            ) {
                 onDismiss()
-                if (downloaded) vm.c.downloads.remove(ytSong.videoId) else vm.c.downloads.download(listOf(ytSong))
+                when {
+                    downloaded -> vm.c.downloads.remove(ytSong.videoId)
+                    pending -> vm.c.downloads.cancel(ytSong.videoId)
+                    else -> vm.c.downloads.download(listOf(ytSong))
+                }
             })
             ytSong.album?.browseId?.let { id -> add(Action("Go to album", L.drawable.lucide_ic_disc_3) { onDismiss(); onCollapse(); actions.yt(id) }) }
             ytSong.artists.firstOrNull { it.browseId != null }?.let { a ->
@@ -1886,9 +1897,9 @@ private fun LandscapeStage(
                 IconButton(onClick = { conn.toggleShuffle() }) {
                     LIcon(L.drawable.lucide_ic_shuffle, "Shuffle", tint = if (state.shuffle) White else White.copy(alpha = 0.45f), size = 20.dp)
                 }
-                IconButton(onClick = { conn.previous() }) { LIcon(L.drawable.lucide_ic_skip_back, "Previous", tint = White, size = 28.dp) }
+                Box(Modifier.size(52.dp).bounceClick("Previous", White) { conn.previous() }, contentAlignment = Alignment.Center) { LIcon(L.drawable.lucide_ic_skip_back, "Previous", tint = White, size = 28.dp) }
                 PlayPauseButton(state.isPlaying, state.isBuffering) { conn.togglePlay() }
-                IconButton(onClick = { conn.next() }) { LIcon(L.drawable.lucide_ic_skip_forward, "Next", tint = White, size = 28.dp) }
+                Box(Modifier.size(52.dp).bounceClick("Next", White) { conn.next() }, contentAlignment = Alignment.Center) { LIcon(L.drawable.lucide_ic_skip_forward, "Next", tint = White, size = 28.dp) }
                 IconButton(onClick = { conn.cycleRepeat() }) {
                     LIcon(
                         if (state.repeatMode == Player.REPEAT_MODE_ONE) L.drawable.lucide_ic_repeat_1 else L.drawable.lucide_ic_repeat,

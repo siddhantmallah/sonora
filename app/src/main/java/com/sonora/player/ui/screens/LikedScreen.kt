@@ -1,5 +1,7 @@
 package com.sonora.player.ui.screens
 
+import com.sonora.player.ui.components.bounceClick
+
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -237,7 +239,7 @@ fun CollectionHero(
                 if (tracks.isNotEmpty()) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
-                            Modifier.height(46.dp).clip(RoundedCornerShape(50)).background(Color.White).clickable(onClick = onPlay)
+                            Modifier.height(46.dp).bounceClick(playLabel, Color.Black, bounded = true, scaleDown = 0.94f, onClick = onPlay).clip(RoundedCornerShape(50)).background(Color.White)
                                 .padding(horizontal = 22.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -246,7 +248,7 @@ fun CollectionHero(
                             Text(playLabel, color = Color.Black, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                         }
                         Row(
-                            Modifier.height(46.dp).clip(RoundedCornerShape(50)).background(glass).clickable(onClick = onShuffle)
+                            Modifier.height(46.dp).bounceClick(shuffleLabel, Color.White, bounded = true, scaleDown = 0.94f, onClick = onShuffle).clip(RoundedCornerShape(50)).background(glass)
                                 .padding(horizontal = 20.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -266,7 +268,7 @@ fun CollectionHero(
 @Composable
 fun HeroCircle(icon: Int, label: String, onClick: () -> Unit) {
     Box(
-        Modifier.size(38.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.28f)).clickable(onClick = onClick),
+        Modifier.size(38.dp).bounceClick(label, Color.White, bounded = true, onClick = onClick).clip(CircleShape).background(Color.Black.copy(alpha = 0.28f)),
         contentAlignment = Alignment.Center,
     ) { LIcon(icon, label, tint = Color.White, size = 19.dp) }
 }

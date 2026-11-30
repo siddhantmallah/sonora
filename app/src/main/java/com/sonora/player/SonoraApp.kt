@@ -83,6 +83,9 @@ class AppContainer(val app: Application) {
         )
     }
 
+    /** Whether there's a working internet connection, live. */
+    val network by lazy { com.sonora.player.data.NetworkMonitor(app) }
+
     /** Offline downloads of YouTube Music tracks. */
     val downloads: com.sonora.player.playback.Downloads by lazy {
         com.sonora.player.playback.Downloads(app, http, mediaDatabase, youtube)

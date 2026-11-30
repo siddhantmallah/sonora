@@ -1,5 +1,6 @@
 package com.sonora.player.ui.components
 
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.ui.draw.blur
 import androidx.compose.foundation.layout.heightIn
@@ -158,6 +159,38 @@ val LocalOnScreen = androidx.compose.runtime.compositionLocalOf<androidx.compose
 
 /** True while the full-screen player covers the app; screens pause their ambient animations (sky, sun) then. */
 val LocalPlayerCovering = androidx.compose.runtime.compositionLocalOf<androidx.compose.runtime.State<Boolean>> { androidx.compose.runtime.mutableStateOf(false) }
+
+/**
+ * Tap feedback for buttons: a quick springy shrink while pressed, a ripple in a colour that shows on the surface
+ * underneath ([rippleColor]; white on dark backdrops), and a light tick. [bounded] keeps the ripple inside the shape.
+ */
+@androidx.compose.runtime.Composable
+fun Modifier.bounceClick(
+    label: String? = null,
+    rippleColor: Color = Color.Unspecified,
+    bounded: Boolean = false,
+    scaleDown: Float = 0.86f,
+    haptic: Boolean = true,
+    onClick: () -> Unit,
+): Modifier {
+    val source = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed = source.collectIsPressedAsState()
+    val k = androidx.compose.animation.core.animateFloatAsState(
+        if (pressed.value) scaleDown else 1f,
+        androidx.compose.animation.core.spring(dampingRatio = 0.5f, stiffness = 900f), label = "bounce",
+    )
+    val view = androidx.compose.ui.platform.LocalView.current
+    return this
+        .graphicsLayer { scaleX = k.value; scaleY = k.value }
+        .clickable(
+            interactionSource = source,
+            indication = androidx.compose.material3.ripple(bounded = bounded, color = rippleColor),
+            onClickLabel = label,
+        ) {
+            if (haptic) view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+            onClick()
+        }
+}
 
 /** True while the player is open or sliding in or out: decorative animations underneath can rest. */
 val LocalPlayerShowing = androidx.compose.runtime.compositionLocalOf<androidx.compose.runtime.State<Boolean>> { androidx.compose.runtime.mutableStateOf(false) }
@@ -435,9 +468,10 @@ fun AppButton(
     val bg = if (solid) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.surfaceContainerHighest
     val fg = if (solid) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurface
     Row(
-        modifier.heightIn(min = if (small) 36.dp else 48.dp).clip(RoundedCornerShape(50))
+        modifier.heightIn(min = if (small) 36.dp else 48.dp)
+            .then(if (enabled) Modifier.bounceClick(rippleColor = fg, bounded = true, scaleDown = 0.95f, onClick = onClick) else Modifier)
+            .clip(RoundedCornerShape(50))
             .background(bg.copy(alpha = if (enabled) 1f else 0.35f))
-            .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = if (small) 14.dp else 20.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,

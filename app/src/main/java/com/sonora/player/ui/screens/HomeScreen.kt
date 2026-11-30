@@ -83,6 +83,8 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
     val account by vm.ytAccount.collectAsStateWithLifecycle()
     val signedIn by vm.ytSignedIn.collectAsStateWithLifecycle()
     val liked by vm.likedTracks.collectAsStateWithLifecycle()
+    val online by vm.online.collectAsStateWithLifecycle()
+    val downloaded by vm.downloadedTracks.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.loadFeed(); vm.refreshWeather(); vm.loadTrending() }
     val weather by vm.weather.collectAsStateWithLifecycle()
     val trending by vm.trending.collectAsStateWithLifecycle()
@@ -178,7 +180,23 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
             }
 
             // ---- Music for where you are: home, office, the beach, the gym…
-            place?.let { p ->
+            if (!online) {
+                item(key = "offline-card") { OfflineCard(downloaded.size, songs.size, onDownloads = actions::downloads, onShuffle = vm::shuffleOffline) }
+                if (downloaded.isNotEmpty()) {
+                    item(key = "offline-dl-header", contentType = "header") {
+                        SectionHeader("Downloaded") {
+                            com.sonora.player.ui.components.AppButton(small = true, solid = false, onClick = actions::downloads) { Text("See all") }
+                        }
+                    }
+                    item(key = "offline-dl") {
+                        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            itemsIndexed(downloaded.take(30), key = { _, t -> "odl-${t.key}" }) { i, t -> TrackCard(t) { vm.playTracks(downloaded, i) } }
+                        }
+                    }
+                }
+            }
+
+            if (online) place?.let { p ->
                 item(key = "place") {
                     PlaceCard(p, firstName) { vm.playSkyMix(p.mix, p.query) }
                 }
@@ -189,7 +207,8 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
                 val tiles = buildList<ShortcutItem> {
                     if (liked.isNotEmpty()) add(ShortcutItem("Liked songs", null, true) { actions.liked() })
                     add(ShortcutItem("Driving mode", null, icon = L.drawable.lucide_ic_car) { actions.drive() })
-                    feed.ytPlaylists.take(4).forEach { p -> add(ShortcutItem(p.title, hiResThumb(p.thumbnail, 226)?.let(Uri::parse)) { actions.yt(p.browseId) }) }
+                    if (online) feed.ytPlaylists.take(4).forEach { p -> add(ShortcutItem(p.title, hiResThumb(p.thumbnail, 226)?.let(Uri::parse)) { actions.yt(p.browseId) }) }
+                    else if (downloaded.isNotEmpty()) add(ShortcutItem("Downloads", downloaded.firstOrNull()?.art) { actions.downloads() })
                     if (!profile.isEmpty) add(ShortcutItem("Your Replay", null, replay = true) { actions.replay() })
                     if (songs.isNotEmpty()) add(ShortcutItem("Shuffle my phone", songs.firstOrNull()?.artUri) { vm.shuffleAll() })
                 }.take(6)
@@ -212,7 +231,7 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
                 feed.dailyMixes.take(3).forEach { add("Made for you" to it) }
                 feed.discover?.let { add("New to you" to it) }
             }
-            if (picks.isNotEmpty()) {
+            if (online && picks.isNotEmpty()) {
                 item(key = "picks-header", contentType = "header") { SectionHeader("Top picks") }
                 item(key = "picks") {
                     val pager = androidx.compose.foundation.pager.rememberPagerState { picks.size }
@@ -236,16 +255,18 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
                         TopPickCard(label, mix) { vm.playTracks(mix.tracks) }
                     }
                 }
-            } else if (feed.loadingMixes && !profile.isEmpty) {
+            } else if (online && feed.loadingMixes && !profile.isEmpty) {
                 item(key = "picks-loading") { LoadingRow() }
             }
 
             // ---- Recently played (Sonora + your YouTube Music history)
-            if (feed.recent.isNotEmpty()) {
+            // Offline, only what can still play.
+            val recent = if (online) feed.recent else feed.recent.filter { vm.playableOffline(it) }
+            if (recent.isNotEmpty()) {
                 item(key = "recent-header", contentType = "header") { SectionHeader("Recently played") }
                 item(key = "recent") {
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        itemsIndexed(feed.recent, key = { _, t -> "recent-${t.key}" }) { i, t -> TrackCard(t) { vm.playTracks(feed.recent, i) } }
+                        itemsIndexed(recent, key = { _, t -> "recent-${t.key}" }) { i, t -> TrackCard(t) { vm.playTracks(recent, i) } }
                     }
                 }
             }
@@ -261,16 +282,16 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
             }
 
             // ---- Fit my trip: a mix that ends when you arrive
-            if (!profile.isEmpty) item(key = "trip") { FitTripCard(vm) }
+            if (online && !profile.isEmpty) item(key = "trip") { FitTripCard(vm) }
 
             // ---- Top songs today (YouTube Music charts)
-            if (trending.isNotEmpty()) {
+            if (online && trending.isNotEmpty()) {
                 item(key = "trending") { TrendingSection(trending, vm) }
             }
 
             // ---- Made for you
             val made = feed.dailyMixes.drop(3)
-            if (made.isNotEmpty()) {
+            if (online && made.isNotEmpty()) {
                 item(key = "made-header", contentType = "header") { SectionHeader("More mixes for you") }
                 item(key = "made") {
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -280,7 +301,7 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
             }
 
             // ---- Because you listened to…
-            feed.because?.let { mix ->
+            if (online) feed.because?.let { mix ->
                 item(key = "because-header", contentType = "header") { SectionHeader(mix.subtitle) }
                 item(key = "because") {
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -290,13 +311,15 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
             }
 
             // ---- Your playlists (YouTube + phone)
-            if (feed.ytPlaylists.isNotEmpty() || playlists.isNotEmpty()) {
+            // Offline, only the phone's own playlists (YouTube ones need the internet).
+            val ytLists = if (online) feed.ytPlaylists else emptyList()
+            if (ytLists.isNotEmpty() || playlists.isNotEmpty()) {
                 item(key = "playlists-header", contentType = "header") {
                     SectionHeader("Your playlists") { com.sonora.player.ui.components.AppButton(small = true, solid = false, onClick = actions::libraryTab) { Text("Library") } }
                 }
                 item(key = "playlists") {
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(feed.ytPlaylists, key = { "yt-${it.browseId}" }) { p -> YtCard(p, vm, actions) }
+                        items(ytLists, key = { "yt-${it.browseId}" }) { p -> YtCard(p, vm, actions) }
                         items(playlists, key = { "pl-${it.id}" }) { p ->
                             Column(Modifier.width(140.dp).clickable { actions.playlist(p.id) }) {
                                 Box(
@@ -314,7 +337,7 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
             }
 
             // ---- Taste-matched playlists
-            feed.tasteShelves.forEach { shelf ->
+            if (online) feed.tasteShelves.forEach { shelf ->
                 item(key = "taste-${shelf.title}") { SectionHeader(shelf.title) }
                 item(key = "taste-row-${shelf.title}") {
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -324,9 +347,9 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
             }
 
             // ---- YouTube Music feed (Listen again, Quick picks, charts…)
-            feed.ytHome?.let { page -> shelves(page.shelves, vm, actions, homeStyle = true) }
-            if (feed.ytHome == null && feed.loadingMixes) item(key = "feed-loading") { LoadingRow() }
-            if (feed.offline && feed.ytHome == null) {
+            if (online) feed.ytHome?.let { page -> shelves(page.shelves, vm, actions, homeStyle = true) }
+            if (online && feed.ytHome == null && feed.loadingMixes) item(key = "feed-loading") { LoadingRow() }
+            if (online && feed.offline && feed.ytHome == null) {
                 item(key = "offline") {
                     Text(
                         "You're offline. Your phone's music is below, and online mixes will appear when you reconnect.",
@@ -346,7 +369,7 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
                 item(key = "added") { AlbumRow(recentAlbums, actions) }
             }
 
-            if (!signedIn) {
+            if (online && !signedIn) {
                 item(key = "signin") {
                     Surface(
                         onClick = actions::ytLogin,
@@ -675,5 +698,34 @@ private fun PlaceCard(p: com.sonora.player.data.PlaceMood, firstName: String?, o
             Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
             contentAlignment = Alignment.Center,
         ) { LIcon(L.drawable.lucide_ic_play, "Play ${p.mix}", tint = MaterialTheme.colorScheme.onPrimaryContainer, size = 20.dp) }
+    }
+}
+
+
+/** Shown at the top of Home without internet: what still plays, one tap to play it. */
+@Composable
+private fun OfflineCard(downloads: Int, onPhone: Int, onDownloads: () -> Unit, onShuffle: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
+            LIcon(L.drawable.lucide_ic_wifi_off, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, size = 22.dp)
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text("You're offline", style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+            Text(
+                listOfNotNull(
+                    downloads.takeIf { it > 0 }?.let { "$it downloaded" },
+                    onPhone.takeIf { it > 0 }?.let { "$it on this phone" },
+                ).joinToString(" · ").ifBlank { "Download songs to play them anywhere" },
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (downloads + onPhone > 0) com.sonora.player.ui.components.AppButton(small = true, onClick = onShuffle) {
+            LIcon(L.drawable.lucide_ic_shuffle, null, size = 16.dp); Spacer(Modifier.width(6.dp)); Text("Shuffle")
+        } else com.sonora.player.ui.components.AppButton(small = true, solid = false, onClick = onDownloads) { Text("Downloads") }
     }
 }
