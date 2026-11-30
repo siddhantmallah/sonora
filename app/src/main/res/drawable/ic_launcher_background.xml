@@ -1,16 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Volt yellow, lit from the top-left: bright core fading to a deeper chartreuse at the edges. -->
+<!-- Sonic sun, sky: dusk from deep indigo to rose, a warm glow where the sun sets, first stars. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
     <path android:pathData="M0,0h108v108h-108z">
         <aapt:attr name="android:fillColor">
-            <gradient android:type="radial" android:centerX="34" android:centerY="26" android:gradientRadius="112">
-                <item android:offset="0" android:color="#FFFBFF8C" />
-                <item android:offset="0.42" android:color="#FFEFFF1A" />
-                <item android:offset="1" android:color="#FFB8C400" />
+            <gradient android:type="linear" android:startX="54" android:startY="18" android:endX="54" android:endY="80">
+                <item android:offset="0" android:color="#FF120A30" />
+                <item android:offset="0.5" android:color="#FF4A1260" />
+                <item android:offset="0.78" android:color="#FFA0236E" />
+                <item android:offset="1" android:color="#FFE4486E" />
             </gradient>
         </aapt:attr>
     </path>
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="radial" android:centerX="54.0" android:centerY="68.0" android:gradientRadius="44">
+                <item android:offset="0" android:color="#8CFF7A59" />
+                <item android:offset="0.55" android:color="#26FF5A6E" />
+                <item android:offset="1" android:color="#00FF5A6E" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:fillColor="#B3FFFFFF" android:pathData="M23.10,26.00a0.9,0.9 0 1,0 1.80,0a0.9,0.9 0 1,0 -1.80,0" />
+    <path android:fillColor="#B3FFFFFF" android:pathData="M81.25,30.00a0.75,0.75 0 1,0 1.50,0a0.75,0.75 0 1,0 -1.50,0" />
+    <path android:fillColor="#B3FFFFFF" android:pathData="M69.40,22.00a0.6,0.6 0 1,0 1.20,0a0.6,0.6 0 1,0 -1.20,0" />
+    <path android:fillColor="#B3FFFFFF" android:pathData="M35.45,33.00a0.55,0.55 0 1,0 1.10,0a0.55,0.55 0 1,0 -1.10,0" />
+    <path android:fillColor="#B3FFFFFF" android:pathData="M87.40,44.00a0.6,0.6 0 1,0 1.20,0a0.6,0.6 0 1,0 -1.20,0" />
+    <path android:fillColor="#B3FFFFFF" android:pathData="M29.50,44.00a0.5,0.5 0 1,0 1.00,0a0.5,0.5 0 1,0 -1.00,0" />
 </vector>
