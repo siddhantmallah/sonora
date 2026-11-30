@@ -174,6 +174,8 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
                     onAvatar = actions::settings,
                     onEnableWeather = { askLocation.launch(android.Manifest.permission.ACCESS_COARSE_LOCATION) },
                     onSkyMix = { label, query -> vm.playSkyMix(label, query) },
+                    onLiked = actions::liked,
+                    onDrive = actions::drive,
                     // Drawn above the rows below it, so its sunlight can spill over them.
                     modifier = Modifier.zIndex(1f),
                 )
@@ -199,29 +201,6 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
             if (online) place?.let { p ->
                 item(key = "place") {
                     PlaceCard(p, firstName) { vm.playSkyMix(p.mix, p.query) }
-                }
-            }
-
-            // ---- Quick access (Spotify-style grid), right under the sky
-            item(key = "tiles") {
-                val tiles = buildList<ShortcutItem> {
-                    if (liked.isNotEmpty()) add(ShortcutItem("Liked songs", null, true) { actions.liked() })
-                    add(ShortcutItem("Driving mode", null, icon = L.drawable.lucide_ic_car) { actions.drive() })
-                    if (online) feed.ytPlaylists.take(4).forEach { p -> add(ShortcutItem(p.title, hiResThumb(p.thumbnail, 226)?.let(Uri::parse)) { actions.yt(p.browseId) }) }
-                    else if (downloaded.isNotEmpty()) add(ShortcutItem("Downloads", downloaded.firstOrNull()?.art) { actions.downloads() })
-                    if (!profile.isEmpty) add(ShortcutItem("Your Replay", null, replay = true) { actions.replay() })
-                    if (songs.isNotEmpty()) add(ShortcutItem("Shuffle my phone", songs.firstOrNull()?.artUri) { vm.shuffleAll() })
-                }.take(6)
-                if (tiles.isNotEmpty()) {
-                    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 2.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val perRow = if (com.sonora.player.ui.components.isLandscapeWide()) 3 else 2
-                        tiles.chunked(perRow).forEach { row ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                row.forEach { ShortcutTile(it, Modifier.weight(1f)) }
-                                repeat(perRow - row.size) { Spacer(Modifier.weight(1f)) }
-                            }
-                        }
-                    }
                 }
             }
 

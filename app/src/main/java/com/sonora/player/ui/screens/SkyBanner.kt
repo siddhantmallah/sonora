@@ -19,7 +19,10 @@ import android.net.Uri
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.statusBars
@@ -144,9 +147,13 @@ uniform float2 texSize;
 uniform shader moonTex;
 
 float hash(float2 p) { p = fract(p * float2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+// Value noise on a lattice that repeats every 289 cells. Hashing the raw cell number breaks down once clouds have
+// drifted far (big coordinates lose precision and the noise turns into blocks and streaks), so the cell is wrapped
+// first: the hash always sees small numbers, however long the sky has been moving.
+float cell(float2 i) { return hash(mod(i, 289.0)); }
 float noise(float2 p) {
     float2 i = floor(p); float2 f = fract(p);
-    float a = hash(i); float b = hash(i + float2(1, 0)); float c = hash(i + float2(0, 1)); float d = hash(i + float2(1, 1));
+    float a = cell(i); float b = cell(i + float2(1, 0)); float c = cell(i + float2(0, 1)); float d = cell(i + float2(1, 1));
     float2 u = f * f * (3.0 - 2.0 * f);
     return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
@@ -470,7 +477,7 @@ fun androidx.compose.ui.graphics.drawscope.DrawScope.drawSkyCarry(top: Float, fl
 fun preloadSky(context: android.content.Context) { if (Build.VERSION.SDK_INT >= 33) SkyAssets.preload(context) }
 
 /** Resolution the sky is rendered at (then scaled up to fill the banner). */
-private const val SKY_SCALE = 0.4f
+private const val SKY_SCALE = 0.5f
 private const val SKY_BLEED = 3
 
 /** Older Android: a calm photographic-style gradient for the time of day. */
@@ -500,6 +507,9 @@ fun SkyBanner(
     onEnableWeather: () -> Unit,
     /** Plays music matched to the sky right now: (label, search query). */
     onSkyMix: (String, String) -> Unit = { _, _ -> },
+    /** Round glass shortcuts beside Sky Mix: your liked songs, and Driving mode (null hides it). */
+    onLiked: (() -> Unit)? = null,
+    onDrive: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val realNow by produceState(System.currentTimeMillis()) {
@@ -687,18 +697,26 @@ fun SkyBanner(
                 weather?.aqi?.let { AqiPill(it, Modifier.padding(bottom = 6.dp)) }
             }
             Spacer(Modifier.height(10.dp))
-            // Sky Mix: one tap for music that fits this exact moment.
-            Row(
-                Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.22f))
-                    .clickable { onSkyMix(skyLabel, skyQuery) }.padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.size(26.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) {
-                    com.sonora.player.ui.components.LIcon(L.drawable.lucide_ic_play, null, tint = Color.Black, size = 13.dp)
+            // Sky Mix (one tap for music that fits this exact moment), then your liked songs and Driving mode as round
+            // glass buttons on the same line.
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.weight(1f, fill = false).clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.22f))
+                        .border(0.6.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(50))
+                        .clickable { onSkyMix(skyLabel, skyQuery) }.padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(26.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) {
+                        com.sonora.player.ui.components.LIcon(L.drawable.lucide_ic_play, null, tint = Color.Black, size = 13.dp)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text("Sky Mix", color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text(" · $skyLabel", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Spacer(Modifier.width(8.dp))
-                Text("Sky Mix", color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                Text(" · $skyLabel", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelLarge)
+                Row(Modifier.padding(start = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    onLiked?.let { SkyRoundButton(L.drawable.lucide_ic_heart, "Liked songs", it) }
+                    onDrive?.let { SkyRoundButton(L.drawable.lucide_ic_car, "Driving mode", it) }
+                }
             }
         }
     }
@@ -771,6 +789,16 @@ private fun PhaseGlyph(phase: Phase, cloudy: Boolean, modifier: Modifier) {
 
 /** A faint shadow under the sky's white text, like iOS weather. */
 private val SkyTextShadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.28f), androidx.compose.ui.geometry.Offset(0f, 1.5f), 6f)
+
+/** A round glass button on the sky, the same glass as the Sky Mix pill. */
+@Composable
+private fun SkyRoundButton(icon: Int, label: String, onClick: () -> Unit) {
+    Box(
+        Modifier.size(40.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.22f))
+            .border(0.6.dp, Color.White.copy(alpha = 0.28f), CircleShape).clickable(onClickLabel = label, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { com.sonora.player.ui.components.LIcon(icon, label, tint = Color.White, size = 19.dp) }
+}
 
 @Composable
 private fun AqiPill(aqi: Int, modifier: Modifier) {

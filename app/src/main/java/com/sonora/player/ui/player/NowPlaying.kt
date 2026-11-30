@@ -1,5 +1,9 @@
 package com.sonora.player.ui.player
 
+import androidx.compose.ui.graphics.Brush
+
+import androidx.compose.foundation.border
+
 import com.sonora.player.ui.components.bounceClick
 
 import kotlin.math.min
@@ -1689,90 +1693,132 @@ private fun androidx.compose.foundation.layout.BoxScope.SleepSheet(
     val running = state.sleepEndsAt > now
     val active = running || state.sleepEndOfTrack
     val dim = White.copy(alpha = 0.6f)
+    // The choices, as one glass slider: minutes, or 0 for "end of this song".
+    val choices = listOf(15, 30, 45, 60, 90, 0)
+    // Which one is lit: what you just tapped, else what's running (end of song, or the closest length).
+    var picked by remember { mutableStateOf<Int?>(null) }
+    val left = if (running) state.sleepEndsAt - now else 0L
+    val lit = when {
+        !active -> null
+        state.sleepEndOfTrack -> 0
+        else -> picked?.takeIf { it > 0 } ?: choices.filter { it > 0 }.minBy { kotlin.math.abs(it * 60_000L - left) }
+    }
+    // The dial shows time left out of the length you picked (or out of the closest preset when reopened).
+    val total = ((lit ?: 0).takeIf { it > 0 } ?: 90) * 60_000L
+    val fraction by androidx.compose.animation.core.animateFloatAsState(
+        when { state.sleepEndOfTrack -> 1f; running -> (left.toFloat() / total).coerceIn(0f, 1f); else -> 0f },
+        androidx.compose.animation.core.tween(600), label = "sleepDial",
+    )
+
     GlassSheet(haze, onDismiss) {
-        // ---- Hero: a big countdown (or "Off"), like the big numbers on Home's cards.
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(64.dp).glassPill(RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) {
-                LIcon(L.drawable.lucide_ic_moon, null, tint = White, size = 30.dp)
-            }
-            Spacer(Modifier.width(16.dp))
-            Column(Modifier.weight(1f)) {
-                Text("SLEEP TIMER", style = MaterialTheme.typography.labelSmall, color = White.copy(alpha = 0.75f))
-                Text(
-                    when {
-                        running -> formatDuration(state.sleepEndsAt - now)
-                        state.sleepEndOfTrack -> "End of song"
-                        else -> "Off"
-                    },
-                    color = White, fontSize = if (running) 44.sp else 34.sp, lineHeight = 46.sp, fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    if (active) "Music fades out, then stops" else "Pick when the music should fade out",
-                    style = MaterialTheme.typography.bodyMedium, color = dim,
-                )
-            }
-        }
-        if (active) {
-            Spacer(Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    Modifier.height(40.dp).clip(RoundedCornerShape(50)).background(White).clickable { onSet(0, false); onDismiss() }.padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    LIcon(L.drawable.lucide_ic_x, null, tint = Color.Black, size = 16.dp)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Turn off", color = Color.Black, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("Sleep timer", style = MaterialTheme.typography.titleMedium, color = dim)
+            Spacer(Modifier.height(18.dp))
+            // ---- The dial: a ring of glass that empties as the time runs out, the time left in the middle.
+            Box(Modifier.size(196.dp), contentAlignment = Alignment.Center) {
+                androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                    val stroke = 10.dp.toPx()
+                    val inset = stroke / 2
+                    val arcSize = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke)
+                    drawCircle(White.copy(alpha = 0.07f), radius = size.minDimension / 2 - stroke)
+                    drawArc(
+                        White.copy(alpha = 0.12f), 0f, 360f, false, androidx.compose.ui.geometry.Offset(inset, inset), arcSize,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(stroke),
+                    )
+                    if (fraction > 0f) drawArc(
+                        Brush.sweepGradient(listOf(White.copy(alpha = 0.55f), White, White.copy(alpha = 0.55f))),
+                        -90f, 360f * fraction, false, androidx.compose.ui.geometry.Offset(inset, inset), arcSize,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = StrokeCap.Round),
+                    )
                 }
-                if (running) {
-                    Row(
-                        Modifier.height(40.dp).glassPill(RoundedCornerShape(50)).clickable {
-                            val left = ((state.sleepEndsAt - now) / 60_000L).toInt()
-                            onSet(left + 10, false)
-                        }.padding(horizontal = 14.dp),
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    LIcon(L.drawable.lucide_ic_moon, null, tint = if (active) White else dim, size = 22.dp)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        when {
+                            running -> formatDuration(left)
+                            state.sleepEndOfTrack -> "This song"
+                            else -> "Off"
+                        },
+                        color = White, fontSize = if (running) 40.sp else 30.sp, lineHeight = 44.sp, fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        when {
+                            running -> "left"
+                            state.sleepEndOfTrack -> "then the music stops"
+                            else -> "music keeps playing"
+                        },
+                        style = MaterialTheme.typography.bodySmall, color = dim,
+                    )
+                }
+            }
+            if (running) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Fades out at " + java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(state.sleepEndsAt)),
+                    style = MaterialTheme.typography.bodySmall, color = dim,
+                )
+            }
+            Spacer(Modifier.height(20.dp))
+
+            // ---- One glass slider of choices; the lit one slides over to what you tap.
+            val shape = RoundedCornerShape(50)
+            androidx.compose.foundation.layout.BoxWithConstraints(
+                Modifier.fillMaxWidth().height(54.dp).clip(shape).background(White.copy(alpha = 0.08f))
+                    .border(0.6.dp, White.copy(alpha = 0.14f), shape).padding(4.dp),
+            ) {
+                val seg = maxWidth / choices.size
+                val idx = lit?.let { choices.indexOf(it) } ?: -1
+                val x by androidx.compose.animation.core.animateDpAsState(seg * idx.coerceAtLeast(0), androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 500f), label = "sleepPick")
+                if (idx >= 0) Box(Modifier.padding(start = x).width(seg).fillMaxHeight().clip(shape).background(White))
+                Row(Modifier.fillMaxSize()) {
+                    choices.forEach { m ->
+                        val on = m == lit
+                        Box(
+                            Modifier.weight(1f).fillMaxHeight().clip(shape).clickable {
+                                picked = m
+                                if (m == 0) onSet(0, true) else onSet(m, false)
+                            },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (m == 0) LIcon(L.drawable.lucide_ic_music, "End of this song", tint = if (on) Color.Black else White, size = 18.dp)
+                            else Text(
+                                if (m < 60) "$m" else if (m == 60) "1h" else "1.5h",
+                                color = if (on) Color.Black else White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
+                            )
+                        }
+                    }
+                }
+            }
+            Text(
+                "Minutes · or the note to stop after this song",
+                style = MaterialTheme.typography.labelSmall, color = White.copy(alpha = 0.45f), modifier = Modifier.padding(top = 8.dp),
+            )
+
+            // ---- While it's on: add time, or turn it off.
+            if (active) {
+                Spacer(Modifier.height(16.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (running) Row(
+                        Modifier.height(42.dp).glassPill(shape).clickable { onSet((left / 60_000L).toInt() + 10, false) }.padding(horizontal = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         LIcon(L.drawable.lucide_ic_plus, null, tint = White, size = 16.dp)
                         Spacer(Modifier.width(6.dp))
                         Text("10 min", color = White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                     }
-                }
-            }
-        }
-
-        // ---- Durations: big-number tiles.
-        Text("Stop after", style = MaterialTheme.typography.titleLarge, color = White, modifier = Modifier.padding(top = 22.dp, bottom = 10.dp))
-        listOf(5, 15, 30, 45, 60, 90).chunked(3).forEach { row ->
-            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { m ->
-                    Column(
-                        Modifier.weight(1f).height(72.dp).glassPill(RoundedCornerShape(18.dp)).clickable { onSet(m, false); onDismiss() }.padding(horizontal = 14.dp),
-                        verticalArrangement = Arrangement.Center,
+                    Row(
+                        Modifier.height(42.dp).glassPill(shape).clickable { picked = null; onSet(0, false) }.padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            if (m < 60) "$m" else "${m / 60}${if (m % 60 == 30) ".5" else ""}",
-                            color = White, fontSize = 28.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold,
-                        )
-                        Text(if (m < 60) "minutes" else if (m == 60) "hour" else "hours", color = dim, style = MaterialTheme.typography.labelMedium)
+                        LIcon(L.drawable.lucide_ic_x, null, tint = White, size = 16.dp)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Turn off", color = White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
+            Spacer(Modifier.height(6.dp))
         }
-        // ---- End of this song: a wide card, like Home's tiles.
-        Row(
-            Modifier.fillMaxWidth().padding(top = 2.dp).glassGroup().clickable { onSet(0, true); onDismiss() }.padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.size(40.dp).clip(CircleShape).background(White.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
-                LIcon(L.drawable.lucide_ic_music, null, tint = White, size = 20.dp)
-            }
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text("End of this song", style = MaterialTheme.typography.titleMedium, color = White)
-                Text(state.title, style = MaterialTheme.typography.bodySmall, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            if (state.sleepEndOfTrack) LIcon(L.drawable.lucide_ic_check, null, tint = White, size = 18.dp)
-        }
-        Spacer(Modifier.height(4.dp))
     }
 }
 

@@ -8,6 +8,9 @@ import android.media.AudioManager
 import android.provider.Settings
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -150,8 +153,9 @@ fun OutputPill(vm: MainViewModel, onClick: () -> Unit) {
 }
 
 /**
- * Sonora's own "Playing on" sheet (liquid glass, inside the player): what's playing where (with codec / quality), a
- * working volume slider, and a list of outputs that routes Sonora's audio directly (speaker, Bluetooth, wired, USB).
+ * Sonora's own "Playing on" sheet (liquid glass, inside the player): the device you're listening on, big in the
+ * middle with its codec, a thick glass volume bar, then where else the sound can go (phone, Bluetooth, wired, USB,
+ * TVs and speakers to cast to).
  */
 @Composable
 fun androidx.compose.foundation.layout.BoxScope.OutputSheet(
@@ -166,48 +170,53 @@ fun androidx.compose.foundation.layout.BoxScope.OutputSheet(
     var choices by remember { mutableStateOf(vm.c.output.availableOutputs()) }
     var selected by remember { mutableStateOf(vm.c.output.preferredDeviceId) }
     LaunchedEffect(output) { choices = vm.c.output.availableOutputs() }
-    val dim = Color.White.copy(alpha = 0.62f)
+    val dim = Color.White.copy(alpha = 0.6f)
 
     GlassSheet(haze, onDismiss) {
-        Text("Playing on", style = MaterialTheme.typography.titleLarge, color = Color.White)
-        Spacer(Modifier.height(14.dp))
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("Playing on", style = MaterialTheme.typography.titleMedium, color = dim)
+            Spacer(Modifier.height(16.dp))
+            // ---- The device, big and centred, with a soft halo.
+            Box(Modifier.size(92.dp), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.size(92.dp).clip(CircleShape)
+                        .background(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.04f)))),
+                )
+                Box(
+                    Modifier.size(70.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.14f))
+                        .border(0.6.dp, Color.White.copy(alpha = 0.25f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) { LIcon(iconFor(output.type), null, tint = Color.White, size = 32.dp) }
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(
+                if (output.type == OutputType.SPEAKER) "This phone" else output.deviceName ?: output.type.label,
+                style = MaterialTheme.typography.titleLarge, color = Color.White, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            val codec = output.codec
+            Text(
+                when {
+                    codec != null -> listOfNotNull(codec.name, codec.detail, codec.sampleRateHz.takeIf { it > 0 }?.let { AudioInfo.khz(it) })
+                        .joinToString(" · ")
+                    output.type == OutputType.BLUETOOTH -> "Bluetooth"
+                    output.type == OutputType.USB -> if (output.bitPerfectActive) "USB DAC · bit-perfect" else "USB DAC"
+                    else -> output.type.label
+                } + (audio.summary?.let { "  ·  $it" } ?: ""),
+                color = dim, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.clip(RoundedCornerShape(50)).clickable(onClick = onAudioDetails).padding(horizontal = 10.dp, vertical = 4.dp),
+            )
 
-        // Current output.
-        Row(Modifier.fillMaxWidth().glassGroup().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
-                LIcon(iconFor(output.type), null, tint = Color.White, size = 22.dp)
-            }
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    if (output.type == OutputType.SPEAKER) "This phone" else output.deviceName ?: output.type.label,
-                    style = MaterialTheme.typography.titleMedium, color = Color.White,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                val codec = output.codec
-                Text(
-                    when {
-                        codec != null -> listOfNotNull(codec.name, codec.detail, codec.sampleRateHz.takeIf { it > 0 }?.let { AudioInfo.khz(it) })
-                            .joinToString(" · ")
-                        output.type == OutputType.BLUETOOTH -> "Bluetooth · codec hidden by your phone"
-                        output.type == OutputType.USB -> if (output.bitPerfectActive) "USB DAC · bit-perfect" else "USB DAC"
-                        else -> output.type.label
-                    },
-                    color = dim, style = MaterialTheme.typography.bodySmall,
-                )
-                audio.summary?.let { Text(it, color = dim, style = MaterialTheme.typography.bodySmall) }
-            }
+            // ---- Volume: a thick bar of glass that fills with light.
+            Spacer(Modifier.height(18.dp))
+            GlassVolumeBar()
         }
 
-        Spacer(Modifier.height(18.dp))
-        Text("Volume", style = MaterialTheme.typography.titleSmall, color = dim)
-        VolumeSlider(track = Color.White.copy(alpha = 0.16f), fill = Color.White, iconTint = dim)
-
-        Spacer(Modifier.height(12.dp))
-        Text("Output", style = MaterialTheme.typography.titleSmall, color = dim)
-        Spacer(Modifier.height(8.dp))
+        // ---- Where the sound goes.
+        Spacer(Modifier.height(20.dp))
+        Text("Output", style = MaterialTheme.typography.labelLarge, color = dim, modifier = Modifier.padding(start = 6.dp, bottom = 8.dp))
         Column(Modifier.fillMaxWidth().glassGroup()) {
-            OutputRow("Automatic", "Uses Bluetooth when connected", L.drawable.lucide_ic_smartphone, selected == -1, divider = choices.isNotEmpty()) {
+            OutputRow("Automatic", "Bluetooth when connected", L.drawable.lucide_ic_sparkles, selected == -1, divider = choices.isNotEmpty()) {
                 selected = -1; vm.c.playerConnection.setOutputDevice(-1)
             }
             choices.forEachIndexed { i, c ->
@@ -215,17 +224,69 @@ fun androidx.compose.foundation.layout.BoxScope.OutputSheet(
                     selected = c.id; vm.c.playerConnection.setOutputDevice(c.id)
                 }
             }
-        }
-
-        Spacer(Modifier.height(12.dp))
-        CastSection(vm)
-
-        Spacer(Modifier.height(14.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            GlassButton("Audio details", Modifier.weight(1f), onAudioDetails)
-            GlassButton("Pair a device", Modifier.weight(1f)) {
+            Box(Modifier.padding(start = 64.dp).fillMaxWidth().height(0.5.dp).background(Color.White.copy(alpha = 0.10f)))
+            OutputRow("Pair a new device", "Bluetooth settings", L.drawable.lucide_ic_plus, false, divider = false) {
                 runCatching { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             }
+        }
+
+        Spacer(Modifier.height(18.dp))
+        CastSection(vm)
+        Spacer(Modifier.height(6.dp))
+    }
+}
+
+/** The system media volume as a thick glass bar that fills with light; drag or tap anywhere on it. */
+@Composable
+private fun GlassVolumeBar() {
+    val context = LocalContext.current
+    val am = remember { context.getSystemService(AudioManager::class.java) }
+    val max = remember { am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
+    var level by remember { mutableFloatStateOf(am.getStreamVolume(AudioManager.STREAM_MUSIC) / max.toFloat()) }
+    var dragging by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) {
+                if (!dragging) level = am.getStreamVolume(AudioManager.STREAM_MUSIC) / max.toFloat()
+            }
+        }
+        ContextCompat.registerReceiver(context, receiver, IntentFilter("android.media.VOLUME_CHANGED_ACTION"), ContextCompat.RECEIVER_EXPORTED)
+        onDispose { context.unregisterReceiver(receiver) }
+    }
+    val sentStep = remember { intArrayOf(-1) }
+    fun set(f: Float, always: Boolean = false) {
+        level = f.coerceIn(0f, 1f)
+        val step = kotlin.math.round(level * max).toInt()
+        if (always || step != sentStep[0]) { sentStep[0] = step; am.setStreamVolume(AudioManager.STREAM_MUSIC, step, 0) }
+    }
+    val shown by androidx.compose.animation.core.animateFloatAsState(level, androidx.compose.animation.core.spring(stiffness = if (dragging) 3000f else 400f), label = "vol")
+    val shape = RoundedCornerShape(18.dp)
+    Box(
+        Modifier.fillMaxWidth().height(52.dp).clip(shape).background(Color.White.copy(alpha = 0.10f))
+            .border(0.6.dp, Color.White.copy(alpha = 0.16f), shape)
+            .pointerInput(Unit) { detectTapGestures { set(it.x / size.width, always = true) } }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragStart = { dragging = true; set(it.x / size.width, always = true) },
+                    onDragEnd = { dragging = false },
+                    onDragCancel = { dragging = false },
+                ) { ch, _ -> ch.consume(); set(ch.position.x / size.width) }
+            },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        // The lit part.
+        Box(Modifier.fillMaxWidth(shown).fillMaxHeight().background(Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.78f), Color.White.copy(alpha = 0.95f)))))
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            LIcon(
+                if (level < 0.01f) L.drawable.lucide_ic_volume_x else if (level < 0.5f) L.drawable.lucide_ic_volume_1 else L.drawable.lucide_ic_volume_2,
+                "Volume", tint = if (shown > 0.08f) Color.Black.copy(alpha = 0.75f) else Color.White, size = 20.dp,
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                "${kotlin.math.round(level * 100).toInt()}%",
+                color = if (shown > 0.9f) Color.Black.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.75f),
+                style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+            )
         }
     }
 }
@@ -279,11 +340,10 @@ private fun CastSection(vm: MainViewModel) {
     val castNames = castRoutes.map { it.name }.toSet()
     val dlnaShown = dlna.filter { it.name !in castNames }
 
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Cast to", style = MaterialTheme.typography.titleSmall, color = dim, modifier = Modifier.weight(1f))
+    Row(Modifier.padding(start = 6.dp, end = 6.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Cast to", style = MaterialTheme.typography.labelLarge, color = dim, modifier = Modifier.weight(1f))
         if (searching) Text("Searching…", style = MaterialTheme.typography.labelSmall, color = dim)
     }
-    Spacer(Modifier.height(8.dp))
     Column(Modifier.fillMaxWidth().glassGroup()) {
         val now = casting
         if (now != null) {
@@ -305,10 +365,17 @@ private fun CastSection(vm: MainViewModel) {
             }
         }
         if (now == null && castRoutes.isEmpty() && dlnaShown.isEmpty()) {
-            Text(
-                if (searching) "Looking for TVs and speakers on your Wi-Fi…" else "No TVs found. Make sure the TV is on and on the same Wi-Fi as this phone.",
-                style = MaterialTheme.typography.bodySmall, color = dim, modifier = Modifier.padding(14.dp),
-            )
+            // Nothing to cast to: one quiet row instead of a paragraph.
+            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(36.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.10f)), contentAlignment = Alignment.Center) {
+                    LIcon(L.drawable.lucide_ic_tv, null, tint = Color.White.copy(alpha = 0.7f), size = 18.dp)
+                }
+                Spacer(Modifier.width(14.dp))
+                Text(
+                    if (searching) "Looking for TVs and speakers…" else "No TVs on this Wi-Fi",
+                    style = MaterialTheme.typography.bodyMedium, color = dim,
+                )
+            }
         }
     }
 }
@@ -325,10 +392,13 @@ private fun GlassButton(label: String, modifier: Modifier, onClick: () -> Unit) 
 private fun OutputRow(title: String, subtitle: String, icon: Int, selected: Boolean, divider: Boolean, onClick: () -> Unit) {
     Column {
         Row(
-            Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp),
+            Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            LIcon(icon, null, tint = Color.White.copy(alpha = 0.8f), size = 22.dp)
+            Box(
+                Modifier.size(36.dp).clip(CircleShape).background(if (selected) Color.White else Color.White.copy(alpha = 0.10f)),
+                contentAlignment = Alignment.Center,
+            ) { LIcon(icon, null, tint = if (selected) Color.Black else Color.White.copy(alpha = 0.85f), size = 18.dp) }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.bodyLarge, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -336,6 +406,6 @@ private fun OutputRow(title: String, subtitle: String, icon: Int, selected: Bool
             }
             if (selected) LIcon(L.drawable.lucide_ic_check, "Selected", tint = Color.White, size = 20.dp)
         }
-        if (divider) Box(Modifier.padding(start = 50.dp).fillMaxWidth().height(0.5.dp).background(Color.White.copy(alpha = 0.10f)))
+        if (divider) Box(Modifier.padding(start = 64.dp).fillMaxWidth().height(0.5.dp).background(Color.White.copy(alpha = 0.10f)))
     }
 }
