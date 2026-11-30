@@ -259,3 +259,39 @@ fun androidx.compose.ui.graphics.drawscope.DrawScope.liquidNeck(fieldRight: Floa
     }
     drawPath(p, color)
 }
+
+/**
+ * A pill whose end is scooped out in a round cradle, with soft fillets where the scoop meets the edges, so a round
+ * button can sit in it, half in and half out, centred on the pill's end. [bite] is the cradle's radius (the button's
+ * radius plus the gap around it), [fillet] the rounding where it meets the top and bottom.
+ */
+class CradleShape(private val bite: Dp, private val fillet: Dp) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline = with(density) {
+        val w = size.width; val h = size.height
+        val r = h / 2
+        val cy = h / 2
+        val rb = bite.toPx().coerceAtLeast(r + 1f)
+        val cx = w
+        val half = kotlin.math.sqrt(rb * rb - r * r)          // where the cradle cuts the top and bottom edges
+        val xTop = cx - half
+        val f = min(fillet.toPx(), half).coerceAtLeast(0f)
+        val theta0 = Math.toDegrees(kotlin.math.atan2(-r.toDouble(), -half.toDouble())).toFloat() // e.g. -118°
+        val delta = Math.toDegrees((f / rb).toDouble()).toFloat()
+        val start = theta0 - delta
+        val sweep = -(360f + 2 * start)
+        fun pt(deg: Float) = Offset(cx + rb * kotlin.math.cos(Math.toRadians(deg.toDouble())).toFloat(), cy + rb * kotlin.math.sin(Math.toRadians(deg.toDouble())).toFloat())
+        val b1 = pt(start); val b2 = pt(-start)
+        val path = Path().apply {
+            moveTo(r, 0f)
+            lineTo(xTop - f, 0f)
+            quadraticTo(xTop, 0f, b1.x, b1.y)
+            arcTo(androidx.compose.ui.geometry.Rect(cx - rb, cy - rb, cx + rb, cy + rb), start, sweep, false)
+            quadraticTo(xTop, h, xTop - f, h)
+            lineTo(r, h)
+            arcTo(androidx.compose.ui.geometry.Rect(0f, 0f, 2 * r, h), 90f, 180f, false)
+            close()
+        }
+        if (layoutDirection == LayoutDirection.Rtl) path.transform(androidx.compose.ui.graphics.Matrix().apply { scale(-1f, 1f); translate(-w, 0f) })
+        Outline.Generic(path)
+    }
+}

@@ -778,8 +778,14 @@ private fun CollapsedDock(
                 contentAlignment = Alignment.Center,
             ) { LIcon(here.icon, "${here.label}: show all tabs", tint = MaterialTheme.colorScheme.onPrimaryContainer, size = 22.dp) }
         }
-        GlassBubble(Modifier.weight(1f).height(60.dp), RoundedCornerShape(30.dp), haze, glass, onOpen) {
-            Row(Modifier.fillMaxSize().padding(start = 9.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        // Fluid glass: play/pause rides in a round cradle scooped out of the pill's end, half in and half out; the
+        // cradle closes in around it while pressed and wobbles back (and ripples when play turns to pause).
+        var pressed by remember { mutableStateOf(false) }
+        val tension by com.sonora.player.ui.components.rememberSurfaceTension(pressed, state.isPlaying)
+        val cradle = com.sonora.player.ui.components.CradleShape((36f - 5f * tension).dp, (16f + 4f * tension).dp)
+        Box(Modifier.weight(1f).height(60.dp)) {
+        GlassBubble(Modifier.fillMaxSize().padding(end = 26.dp), cradle, haze, glass, onOpen) {
+            Row(Modifier.fillMaxSize().padding(start = 9.dp, end = 38.dp), verticalAlignment = Alignment.CenterVertically) {
                 Artwork(state.artUri, Modifier.size(42.dp), CircleShape)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
@@ -792,10 +798,21 @@ private fun CollapsedDock(
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Box(Modifier.size(44.dp).bounceClick("Play or pause") { connection.togglePlay() }, contentAlignment = Alignment.Center) {
-                    LIcon(if (state.isPlaying) L.drawable.lucide_ic_pause else L.drawable.lucide_ic_play, "Play/pause", size = 22.dp)
-                }
                 Box(Modifier.size(44.dp).bounceClick("Next") { connection.next() }, contentAlignment = Alignment.Center) { LIcon(L.drawable.lucide_ic_skip_forward, "Next", size = 20.dp) }
+            }
+        }
+            val fill = MaterialTheme.colorScheme.onSurface
+            Box(
+                Modifier.align(Alignment.CenterEnd).size(52.dp)
+                    .shadow(8.dp, CircleShape, ambientColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.4f), spotColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.4f))
+                    .onPressChange { pressed = it }
+                    .bounceClick("Play or pause", shape = CircleShape) { connection.togglePlay() }
+                    .background(fill, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                androidx.compose.animation.Crossfade(state.isPlaying, label = "miniPlayCompact") { playing ->
+                    LIcon(if (playing) L.drawable.lucide_ic_pause else L.drawable.lucide_ic_play, if (playing) "Pause" else "Play", tint = MaterialTheme.colorScheme.surface, size = 22.dp)
+                }
             }
         }
         GlassBubble(Modifier.size(60.dp), CircleShape, haze, glass, { actions.tab(other.route) }) {
