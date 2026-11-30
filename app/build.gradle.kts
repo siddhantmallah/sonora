@@ -15,8 +15,8 @@ android {
         applicationId = "com.sonora.player"
         minSdk = 26
         targetSdk = 36
-        versionCode = 17
-        versionName = "1.5.6"
+        versionCode = 18
+        versionName = "1.5.7"
         // Service keys built into the app, read from secrets.properties (kept out of Git). Users never enter them.
         val secrets = Properties().apply {
             val f = rootProject.file("secrets.properties")
