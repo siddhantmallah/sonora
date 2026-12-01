@@ -234,6 +234,8 @@ class PlaybackService : MediaLibraryService() {
         castPlayer = runCatching {
             androidx.media3.cast.CastPlayer.Builder(this)
                 .setLocalPlayer(player)
+                // Songs added or played while casting also need an address the TV can reach.
+                .setRemotePlayer(androidx.media3.cast.RemoteCastPlayer.Builder(this).setMediaItemConverter(castHub.converter).build())
                 .setTransferCallback { from, to -> castHub.transfer(from, to) }
                 .build()
         }.onFailure { android.util.Log.d("SonoraCast", "Cast unavailable: ${it.message}") }.getOrNull()

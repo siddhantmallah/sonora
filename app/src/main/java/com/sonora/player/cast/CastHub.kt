@@ -41,6 +41,21 @@ class CastHub(
     /** What the session normally plays through (the CastPlayer, or the ExoPlayer when Cast isn't available). */
     var sessionPlayer: Player? = null
 
+    /**
+     * What the TV is sent for each song, whenever the queue changes while casting (not just at the hand-over): the
+     * song pointed at the phone's server. A song the TV can't reach still goes as itself, so one bad song can't stop
+     * the rest of the queue from loading (the TV just skips it).
+     */
+    val converter: androidx.media3.cast.MediaItemConverter = object : androidx.media3.cast.MediaItemConverter {
+        private val base = androidx.media3.cast.DefaultMediaItemConverter()
+        override fun toMediaQueueItem(item: MediaItem): com.google.android.gms.cast.MediaQueueItem {
+            val remote = runCatching { toRemoteItem(item) }.getOrNull()
+                ?: item.buildUpon().setMimeType(item.localConfiguration?.mimeType ?: "audio/mp4").build()
+            return base.toMediaQueueItem(remote)
+        }
+        override fun toMediaItem(mediaQueueItem: com.google.android.gms.cast.MediaQueueItem): MediaItem = base.toMediaItem(mediaQueueItem)
+    }
+
     /** TransferCallback for CastPlayer: phone → TV and TV → phone. */
     fun transfer(from: Player, to: Player) {
         val toRemote = to.deviceInfo.playbackType == DeviceInfo.PLAYBACK_TYPE_REMOTE
