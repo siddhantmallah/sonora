@@ -15,6 +15,25 @@ object WhatsNew {
 
     val releases: List<Release> = listOf(
         Release(
+            "1.6.2", "1 Dec 2026", "Video artwork, and cut-outs that tell you things",
+            new = listOf(
+                Item("Video artwork", "The song's official music video plays silently in place of its cover, in step with the song. Pause and the cover comes back. It's on for Wi-Fi; turn it on for mobile data in Settings."),
+                Item("Cut-outs that mean something", "The ring around play/pause fills as the song plays. The queue button's ring counts down to the next song, with the time beside Up next. A paused cut-out settles in closer."),
+                Item("Top picks you can pause", "While a mix from Top picks is playing, its button pauses and resumes it, and the ring shows how far through the mix you are."),
+                Item("Playing here", "Library's Songs card says so while a song from your phone is playing."),
+            ),
+            fixed = listOf(
+                Item("Crashes", "No more crashes on lyrics with a double space, importing a damaged history file, tapping an artist with no name, or editing the queue while casting to a TV."),
+                Item("Casting", "Songs you add while casting now reach your Chromecast or Google TV. Swiping Sonora away no longer stops casting, and the sleep timer pauses the TV."),
+                Item("Updates", "A download no longer gets stuck at 100% if you leave Settings, and you get a notification to confirm when Sonora is in the background."),
+                Item("Liked songs", "A dropped connection no longer takes hearts off your songs, and signing out clears your YouTube likes."),
+                Item("Playback", "The sleep timer's fade always restores the volume, end-of-track sleep works with mixing, and repeat-all no longer loops forever when nothing can play."),
+                Item("Lists and search", "Long playlists keep loading as you scroll, and a quick change of search filter no longer shows an error."),
+                Item("Driving mode", "Back closes Where to?, an ended route stays ended, and location requests no longer dead-end."),
+                Item("TalkBack", "You can now seek, set the volume and use every slider, including the equalizer."),
+            ),
+        ),
+        Release(
             "1.6.1", "30 Nov 2026", "Updates that install themselves",
             new = listOf(
                 Item("Quiet updates", "From the next update on, tapping Download and install is all it takes: the update installs in the background without Android's confirm screen, and a notification tells you when the new version is ready."),
