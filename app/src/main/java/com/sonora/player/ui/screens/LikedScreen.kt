@@ -1,5 +1,6 @@
 package com.sonora.player.ui.screens
 
+import com.sonora.player.ui.fluid.sharedCover
 import com.sonora.player.ui.components.bounceClick
 
 import androidx.compose.ui.graphics.graphicsLayer
@@ -174,6 +175,8 @@ fun CollectionHero(
     /** The collection's own cover, shown big instead of the small badge (playlists, albums). */
     cover: android.net.Uri? = null,
     coverShape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(14.dp),
+    /** Pairs the big cover with the card it was opened from, so it flies in from there (see sharedCover). */
+    coverKey: String? = null,
     /** Extra round glass buttons in the top bar (rename, download, radio…). */
     topActions: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)? = null,
     onPlay: () -> Unit,
@@ -222,7 +225,7 @@ fun CollectionHero(
                 if (cover != null) {
                     Artwork(
                         cover,
-                        Modifier.size(116.dp).graphicsLayer { shadowElevation = 16.dp.toPx(); shape = coverShape; clip = true },
+                        Modifier.size(116.dp).sharedCover(coverKey).graphicsLayer { shadowElevation = 16.dp.toPx(); shape = coverShape; clip = true },
                         coverShape, if (coverShape == CircleShape) L.drawable.lucide_ic_mic_vocal else L.drawable.lucide_ic_list_music,
                     )
                     Spacer(Modifier.height(14.dp))

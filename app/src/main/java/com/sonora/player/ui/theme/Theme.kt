@@ -12,6 +12,8 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -166,7 +168,7 @@ fun isDark(settings: AppSettings): Boolean = when (settings.themeMode) {
 }
 
 @Composable
-fun SonoraTheme(settings: AppSettings, content: @Composable () -> Unit) {
+fun SonoraTheme(settings: AppSettings, accent: Color? = null, content: @Composable () -> Unit) {
     val dark = isDark(settings)
     val context = LocalContext.current
     var scheme: ColorScheme = when {
@@ -179,6 +181,10 @@ fun SonoraTheme(settings: AppSettings, content: @Composable () -> Unit) {
     if (dark && settings.amoled && settings.dynamicColor) {
         scheme = scheme.copy(background = Color.Black, surface = Color.Black, surfaceContainerLowest = Color.Black)
     }
+    // The music tints the app: the accent, the selected tab's drop, toggles and rings flow to the colours of the
+    // song that's playing (Sonora's own volt when nothing is), over a second and a half.
+    if (accent != null && !settings.dynamicColor) scheme = tintScheme(scheme, accent, dark)
+    scheme = animateScheme(scheme)
     val family = androidx.compose.runtime.remember(settings.fontStyle) { appFontFamily(settings.fontStyle) }
     val typography = androidx.compose.runtime.remember(family) {
         if (settings.fontStyle == "system") AppTypography else AppTypography.withFont(family)
@@ -186,4 +192,33 @@ fun SonoraTheme(settings: AppSettings, content: @Composable () -> Unit) {
     androidx.compose.runtime.CompositionLocalProvider(LocalAppFontFamily provides family) {
         MaterialTheme(colorScheme = scheme, typography = typography, content = content)
     }
+}
+
+/**
+ * Sonora's scheme in the colours of [accent]: a vivid tone of its hue for highlights (bright on dark, deep for text
+ * on light), with ink chosen for contrast. Greys and near-blacks keep Sonora's own volt.
+ */
+fun tintScheme(base: ColorScheme, accent: Color, dark: Boolean): ColorScheme {
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(accent.toArgb(), hsv)
+    if (hsv[1] < 0.18f || hsv[2] < 0.12f) return base
+    val sat = hsv[1].coerceIn(0.5f, 0.88f)
+    fun tone(s: Float, v: Float) = Color(android.graphics.Color.HSVToColor(floatArrayOf(hsv[0], s, v)))
+    fun ink(c: Color) = if (c.luminance() > 0.45f) Color.Black else Color.White
+    val container = tone(sat * 0.92f, 1f)
+    val primary = if (dark) container else tone(sat, 0.46f)
+    return base.copy(
+        primary = primary, onPrimary = ink(primary),
+        primaryContainer = container, onPrimaryContainer = ink(container),
+    )
+}
+
+@Composable
+private fun animateScheme(s: ColorScheme): ColorScheme {
+    val spec = androidx.compose.animation.core.tween<Color>(1500)
+    @Composable fun a(c: Color) = androidx.compose.animation.animateColorAsState(c, spec, label = "scheme").value
+    return s.copy(
+        primary = a(s.primary), onPrimary = a(s.onPrimary),
+        primaryContainer = a(s.primaryContainer), onPrimaryContainer = a(s.onPrimaryContainer),
+    )
 }

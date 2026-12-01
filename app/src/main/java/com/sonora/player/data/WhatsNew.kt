@@ -15,6 +15,23 @@ object WhatsNew {
 
     val releases: List<Release> = listOf(
         Release(
+            "1.6.4", "1 Dec 2026", "Fluid: an app that moves like liquid",
+            new = listOf(
+                Item("The player grows out of the dock", "Drag the mini player up and its glass grows into the full player under your finger, the little cover flying up and swelling into the big one. Drag down and it all flows back into the dock."),
+                Item("Songs are a deck", "Swipe the mini player, or the song title in the player, and the song slides with your finger while the next one slides in beside it. Let go and it plays; at either end of the queue it gives like rubber."),
+                Item("Swipe between tabs", "Home, Search and Library sit side by side: swipe across and the pages follow your finger, sliding like cards, with the tab drop flowing along under it."),
+                Item("Covers that fly", "Tap an album, playlist or artist and its cover flies out of the card into the page; go back and it flies home."),
+                Item("Right now", "Home writes a few cards for this moment: pick up what you paused (first in line when your headphones connect), the artist you play around this hour, one you've been missing, new songs on your phone, rain, mornings and late nights. Tap a small one and it pours up into the big card."),
+                Item("The liquid island", "A drop at the top swells to tell you what just happened: headphones in or out (with Resume), offline and back, the sleep timer, finished downloads. Then it draws back in."),
+                Item("Colours that follow the music", "The whole app slowly takes on the colours of the song that's playing: the tab, switches and rings. Turn it off in Settings › Appearance."),
+                Item("Glass that breathes", "While music plays, the play buttons swell and their rings glow with the beat. It settles when you pause."),
+                Item("Pages pour in", "Open an album, artist, playlist or a setting and the page spreads out from where you tapped, like a drop."),
+                Item("Lists that flow", "Rows rise into place as they arrive, stretch a little when you fling, and spring back together. Cards give under your finger."),
+                Item("Pull to refresh, as a drop", "Pull Home down and a drop draws out of the top edge, snaps free with a tick and spins while it refreshes."),
+            ),
+            fixed = emptyList(),
+        ),
+        Release(
             "1.6.3", "1 Dec 2026", "Sharper video artwork, and a round of fixes",
             new = listOf(
                 Item("Video artwork picks better", "It only shows a song's own official video: no lyric videos, and no other song by the same artist when this one has none."),

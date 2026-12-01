@@ -99,6 +99,7 @@ fun openAppSettings(context: Context) {
             android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", context.packageName, null))
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
         )
+        // Sonora is leaving the screen for Android's settings, so this one stays a toast.
         android.widget.Toast.makeText(context, "Turn on Location under Permissions", android.widget.Toast.LENGTH_LONG).show()
     }
 }

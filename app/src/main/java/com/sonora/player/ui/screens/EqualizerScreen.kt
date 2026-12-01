@@ -171,7 +171,7 @@ fun EqualizerScreen(vm: MainViewModel, actions: UiActions) {
                             .putExtra(AudioEffect.EXTRA_PACKAGE_NAME, context.packageName)
                             .putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
                         try { context.startActivity(intent) } catch (_: ActivityNotFoundException) {
-                            Toast.makeText(context, "No system equalizer found", Toast.LENGTH_SHORT).show()
+                            com.sonora.player.ui.fluid.Island.say(context, "No system equalizer found")
                         }
                     }
                 }

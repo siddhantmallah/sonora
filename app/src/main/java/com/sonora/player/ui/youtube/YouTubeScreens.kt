@@ -1,5 +1,8 @@
 package com.sonora.player.ui.youtube
 
+import com.sonora.player.ui.fluid.sharedCover
+import com.sonora.player.ui.fluid.flowing
+import com.sonora.player.ui.fluid.liquidPress
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.statusBarsPadding
 import android.annotation.SuppressLint
@@ -192,7 +195,7 @@ fun YtCard(item: YtItem, vm: MainViewModel, actions: UiActions, modifier: Modifi
     val wide = item is YtSong && item.isVideo
     val width = if (wide) 220.dp else 150.dp
     Column(
-        (if (fill) modifier else modifier.width(width)).clickable {
+        (if (fill) modifier else modifier.width(width)).flowing().liquidPress().clickable {
             when (item) {
                 is YtSong -> vm.startRadio(item)
                 is YtCollection -> actions.yt(item.browseId)
@@ -202,7 +205,8 @@ fun YtCard(item: YtItem, vm: MainViewModel, actions: UiActions, modifier: Modifi
     ) {
         Artwork(
             hiResThumb(item.thumbnail)?.let(Uri::parse),
-            Modifier.fillMaxWidth().aspectRatio(if (wide) 16f / 9f else 1f),
+            Modifier.fillMaxWidth().aspectRatio(if (wide) 16f / 9f else 1f)
+                .sharedCover((item as? YtCollection)?.browseId?.let { "yt:$it" }),
             if (round) CircleShape else RoundedCornerShape(12.dp),
             if (round) L.drawable.lucide_ic_mic_vocal else L.drawable.lucide_ic_disc_3,
         )
@@ -227,7 +231,7 @@ fun YtSongRow(song: YtSong, vm: MainViewModel, actions: UiActions, modifier: Mod
     var menu by remember { mutableStateOf(false) }
     val context = LocalContext.current
     Row(
-        modifier.fillMaxWidth().height(64.dp).clickable(onClick = onClick).padding(start = 16.dp, end = 4.dp),
+        modifier.fillMaxWidth().height(64.dp).flowing().liquidPress(0.98f).clickable(onClick = onClick).padding(start = 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val art = hiResThumb(song.thumbnail, 226)?.let(Uri::parse)
@@ -367,6 +371,7 @@ fun YtBrowseScreen(vm: MainViewModel, browseId: String, actions: UiActions) {
                         com.sonora.player.ui.screens.heroColors(cover, listOf(Color(0xFF3B2F8F), Color(0xFFB4235A))), actions,
                         badge = { LIcon(L.drawable.lucide_ic_list_music, null, tint = Color.White, size = 22.dp) },
                         cover = cover,
+                        coverKey = "yt:$browseId",
                         coverShape = if (isArtist) CircleShape else RoundedCornerShape(14.dp),
                         topActions = if (songs.isEmpty()) null else ({
                             com.sonora.player.ui.screens.HeroCircle(L.drawable.lucide_ic_radio, "Start radio") { vm.startRadio(songs.first()) }

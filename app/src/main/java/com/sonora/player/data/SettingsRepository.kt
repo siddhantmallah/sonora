@@ -59,6 +59,10 @@ data class AppSettings(
     val videoArt: Boolean = true,
     /** ...also on mobile data (it's video, so off by default). */
     val videoArtMobile: Boolean = false,
+    /** The app's accent flows to the colours of the song that's playing. */
+    val musicTint: Boolean = true,
+    /** Glass, rings and buttons move gently with the music while it plays. */
+    val breathe: Boolean = true,
     // Playback extras
     val crossfadeSec: Int = 6,
     val listenBrainzToken: String = "",
@@ -124,6 +128,8 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
         val ytAutoplay = booleanPreferencesKey("yt_autoplay")
         val videoArt = booleanPreferencesKey("video_art")
         val videoArtMobile = booleanPreferencesKey("video_art_mobile")
+        val musicTint = booleanPreferencesKey("music_tint")
+        val breathe = booleanPreferencesKey("breathe")
         val ytDataSaverWifi = booleanPreferencesKey("yt_data_saver_wifi")
         val crossfadeSec = intPreferencesKey("crossfade_sec")
         val listenBrainzToken = stringPreferencesKey("listenbrainz_token")
@@ -171,6 +177,8 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
             ytAutoplay = p[Keys.ytAutoplay] ?: d.ytAutoplay,
             videoArt = p[Keys.videoArt] ?: d.videoArt,
             videoArtMobile = p[Keys.videoArtMobile] ?: d.videoArtMobile,
+            musicTint = p[Keys.musicTint] ?: d.musicTint,
+            breathe = p[Keys.breathe] ?: d.breathe,
             ytDataSaverWifi = p[Keys.ytDataSaverWifi] ?: d.ytDataSaverWifi,
             crossfadeSec = p[Keys.crossfadeSec] ?: d.crossfadeSec,
             listenBrainzToken = p[Keys.listenBrainzToken] ?: d.listenBrainzToken,

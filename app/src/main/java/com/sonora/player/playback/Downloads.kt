@@ -124,7 +124,7 @@ class Downloads(
 
     private fun toast(text: String) =
         android.os.Handler(android.os.Looper.getMainLooper()).post {
-            android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
+            com.sonora.player.ui.fluid.Island.say(context, text)
         }
 
     private fun titleOf(d: Download) = runCatching { String(d.request.data) }.getOrNull()?.takeIf { it.isNotBlank() } ?: "song"

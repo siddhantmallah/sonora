@@ -1,5 +1,7 @@
 package com.sonora.player.ui.screens
 
+import com.sonora.player.ui.fluid.liquidPress
+import com.sonora.player.ui.fluid.flowing
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.ui.text.font.FontWeight
@@ -545,7 +547,7 @@ fun ListRow(
     onClick: () -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().flowing().liquidPress(0.98f).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Artwork(art, Modifier.size(48.dp), shape, fallback)
@@ -639,7 +641,7 @@ fun AlbumScreen(vm: MainViewModel, albumId: Long, actions: UiActions) {
                     tracks, album.title,
                     listOfNotNull(album.artist, album.year.takeIf { it > 0 }?.toString(), meta(album.songs)).joinToString(" · "),
                     heroColors(album.artUri, listOf(Color(0xFF3B2F8F), Color(0xFF0E7C86))), actions,
-                    badge = {}, cover = album.artUri, shuffleLabel = "Shuffle",
+                    badge = {}, cover = album.artUri, coverKey = "album:${album.id}", shuffleLabel = "Shuffle",
                     topActions = { HeroCircle(L.drawable.lucide_ic_list_plus, "Add to playlist") { actions.addToPlaylist(album.songs) } },
                     onPlay = { vm.play(album.songs) }, onShuffle = { vm.shuffle(album.songs) },
                 )

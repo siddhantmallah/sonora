@@ -23,6 +23,7 @@ import com.sonora.player.youtube.toMediaItem
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.SharingStarted
@@ -229,7 +230,7 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
     }
 
     private fun offlineToast(text: String) =
-        android.widget.Toast.makeText(c.app, text, android.widget.Toast.LENGTH_SHORT).show()
+        com.sonora.player.ui.fluid.Island.say(c.app, text)
 
     // ------------------------------------------------------------ personalised home feed
 
@@ -402,7 +403,7 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
         val songs = mixed.distinctBy { it.videoId }.filter { !it.isVideo || it.durationSec in 60..600 }.take(40)
         if (songs.isNotEmpty()) {
             playYt(songs)
-            android.widget.Toast.makeText(c.app, "Sky Mix · $label", android.widget.Toast.LENGTH_SHORT).show()
+            com.sonora.player.ui.fluid.Island.say(c.app, "Sky Mix · $label")
         }
     }
 
@@ -430,11 +431,7 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
         val diff = (total - target) / 1000
         kotlinx.coroutines.withContext(Dispatchers.Main) {
             playTracks(picked)
-            android.widget.Toast.makeText(
-                c.app,
-                "${picked.size} songs · ${total / 60_000} min" + (if (kotlin.math.abs(diff) <= 90) " · ends right as you arrive" else ""),
-                android.widget.Toast.LENGTH_LONG,
-            ).show()
+            com.sonora.player.ui.fluid.Island.say(c.app, "${picked.size} songs · ${total / 60_000} min" + (if (kotlin.math.abs(diff) <= 90) " · ends right as you arrive" else ""))
         }
     }
 
@@ -527,6 +524,64 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
 
     /** "Recently played": Sonora's own history merged with your YouTube Music history, newest first. */
     /** A playable track for something in your listening history (phone song or YouTube Music). */
+    // ------------------------------------------------------------ Right now (generated Home)
+
+    /** Your own listening over the last six weeks, for the context engine (refreshed after every listen). */
+    private val nowHistory = MutableStateFlow<List<com.sonora.player.data.db.PlayEventEntity>>(emptyList())
+    @Volatile private var outputSince = System.currentTimeMillis()
+    private val nowTick = kotlinx.coroutines.flow.flow { while (true) { emit(System.currentTimeMillis()); kotlinx.coroutines.delay(60_000) } }
+
+    init {
+        viewModelScope.launch(Dispatchers.Default) {
+            c.history.observeCount().collect {
+                nowHistory.value = runCatching { c.history.since(System.currentTimeMillis() - 45L * 86_400_000) }.getOrDefault(emptyList())
+            }
+        }
+        viewModelScope.launch {
+            c.output.state.map { it.type }.distinctUntilChanged().collect { outputSince = System.currentTimeMillis() }
+        }
+    }
+
+    /** Home's "Right now": a few cards generated for this moment by [com.sonora.player.data.ContextEngine]. */
+    val nowCards: StateFlow<List<com.sonora.player.data.NowCard>> = kotlinx.coroutines.flow.combine(
+        kotlinx.coroutines.flow.combine(
+            nowTick,
+            player.distinctUntilChanged { a, b -> a.mediaId == b.mediaId && a.isPlaying == b.isPlaying && a.title == b.title },
+            c.output.state, online, weather,
+        ) { now, p, out, on, w -> listOf(now, p, out, on, w) },
+        nowHistory, songs,
+    ) { a, history, lib ->
+        val now = System.currentTimeMillis()
+        com.sonora.player.data.ContextEngine.generate(
+            com.sonora.player.data.NowInput(
+                now = now,
+                player = a[1] as com.sonora.player.playback.PlayerState,
+                output = a[2] as com.sonora.player.playback.OutputInfo,
+                outputSince = outputSince,
+                online = a[3] as Boolean,
+                weather = a[4] as com.sonora.player.data.Weather?,
+                history = history,
+                newSongs = lib.filter { now / 1000 - it.dateAddedSec < 3 * 86_400 }.sortedByDescending { it.dateAddedSec }.take(30),
+            ),
+        )
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Does what a "Right now" card offers. */
+    fun runNow(card: com.sonora.player.data.NowCard) {
+        when (val a = card.action) {
+            com.sonora.player.data.NowAction.Resume -> c.playerConnection.togglePlay()
+            is com.sonora.player.data.NowAction.Songs -> play(a.songs)
+            is com.sonora.player.data.NowAction.Events -> viewModelScope.launch {
+                val tracks = kotlinx.coroutines.withContext(Dispatchers.Default) { a.events.mapNotNull(::trackOf) }
+                if (tracks.isNotEmpty()) playTracks(tracks, shuffle = true)
+            }
+            is com.sonora.player.data.NowAction.Sky -> {
+                playSkyMix(a.label, a.query)
+                a.sleepMinutes?.let { c.playerConnection.setSleepTimer(it) }
+            }
+        }
+    }
+
     fun trackOf(e: com.sonora.player.data.db.PlayEventEntity): com.sonora.player.data.Track? {
         e.mediaId.toLongOrNull()?.let { id -> return c.library.song(id)?.let { com.sonora.player.data.Track.Local(it) } }
         val vid = YtIds.videoId(e.mediaId) ?: return null

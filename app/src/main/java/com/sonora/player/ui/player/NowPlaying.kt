@@ -1,5 +1,7 @@
 package com.sonora.player.ui.player
 
+import com.sonora.player.ui.fluid.trackSwipe
+import com.sonora.player.ui.fluid.breathe
 import com.sonora.player.ui.components.onPressChange
 import com.sonora.player.ui.components.moatRing
 import androidx.compose.ui.semantics.selected
@@ -174,6 +176,12 @@ private class VizAnchor {
     }
 }
 
+/**
+ * False while the player is kept ready but hidden (built ahead, so the first drag up from the mini player is smooth):
+ * nothing in it listens, polls, plays video or reads sensors until it's actually on screen.
+ */
+val LocalPlayerAwake = androidx.compose.runtime.compositionLocalOf { true }
+
 @Composable
 fun NowPlayingScreen(
     vm: MainViewModel,
@@ -181,10 +189,14 @@ fun NowPlayingScreen(
     onCollapse: () -> Unit,
     onDrag: (Float) -> Unit = {},
     onDragEnd: (velocityY: Float) -> Unit = {},
+    /** The big cover's opacity: hidden while the cover is still flying up from the mini player. */
+    coverAlpha: () -> Float = { 1f },
     modifier: Modifier = Modifier,
 ) {
     val state by vm.player.collectAsStateWithLifecycle()
     val conn = vm.c.playerConnection
+    // Swipe the title (or the mini player) to push the songs along like a deck: the cover slides with your finger.
+    val trackSwipe = com.sonora.player.ui.fluid.rememberTrackSwipe(state, conn)
     val localSong: Song? = vm.song(state.songId)
     val ytSong = state.youtubeId?.let { vm.yt.song(it) }
     // YouTube tracks get a Song stand-in so lyrics, favorites and stats work the same way.
@@ -235,7 +247,8 @@ fun NowPlayingScreen(
     // A glass sheet blurs the player and would have to re-blur every frame it moves, so the live visuals rest
     // while one is open. On the cover only the seek wave listens, and it needs just the bass and beat.
     val sheetOpen = sheet != Sheet.NONE
-    val live = rememberLiveAudio(state.isPlaying && !sheetOpen) {
+    val awake = LocalPlayerAwake.current
+    val live = rememberLiveAudio(state.isPlaying && !sheetOpen && awake) {
         landscape || pager.currentPage + pager.currentPageOffsetFraction > 0.01f
     }
     val fallback = listOf(Color(0xFF6D5BD0), Color(0xFF2B2250), Color(0xFFB2537A), Color(0xFF3A6EA5))
@@ -246,7 +259,7 @@ fun NowPlayingScreen(
     // screen) moves the bar too; the value only changes, and redraws anything, when the position really moved.
     // In the background nothing shows it, so it stops (and picks up the real position again on return).
     val onScreen = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateAsState().value
-        .isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+        .isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) && awake
     val position = produceState(0L, state.mediaId, state.isPlaying, onScreen) {
         while (true) {
             value = conn.positionMs
@@ -295,8 +308,11 @@ fun NowPlayingScreen(
       // while a glass sheet is actually open.
       Box(Modifier.fillMaxSize().then(if (sheetOpen) Modifier.hazeSource(glass) else Modifier)) {
         LiveBackdrop(
-            state.artUri, state.isPlaying, live, tiltActive = pager.currentPage == 0, base = { base.value }, showCover = !landscape,
-            overCover = { VideoArtLayer(vm, state, active = pager.currentPage == 0 && !sheetOpen) },
+            state.artUri, state.isPlaying, live, tiltActive = awake && pager.currentPage == 0, base = { base.value }, showCover = !landscape,
+            coverAlpha = coverAlpha,
+            coverShift = { trackSwipe.offset.value },
+            prevArt = trackSwipe.prevEntry?.artUri, nextArt = trackSwipe.nextEntry?.artUri,
+            overCover = { VideoArtLayer(vm, state, active = awake && pager.currentPage == 0 && !sheetOpen) },
         )
         // Visualizer / lyrics pages dim the artwork progressively as you swipe to them.
         Box(
@@ -314,7 +330,8 @@ fun NowPlayingScreen(
         }
         val landLyrics by animateFloatAsState(if (landscape && stageLyrics) 1f else 0f, tween(400), label = "landLyrics")
         val driftClock = remember { androidx.compose.runtime.mutableFloatStateOf(0f) } // 0..2, ping-pong
-        LaunchedEffect(onLyrics, state.isPlaying, sheetOpen) {
+        LaunchedEffect(onLyrics, state.isPlaying, sheetOpen, awake) {
+            if (!awake) return@LaunchedEffect
             if (!onLyrics || !state.isPlaying || sheetOpen) return@LaunchedEffect
             var last = System.nanoTime()
             while (true) {
@@ -470,7 +487,15 @@ fun NowPlayingScreen(
             Column(Modifier.padding(horizontal = 24.dp)) {
                 // ---- Title
                 Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
+                    Column(
+                        Modifier.weight(1f)
+                            .trackSwipe(trackSwipe, androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.toFloat())
+                            .graphicsLayer {
+                                val o = trackSwipe.offset.value
+                                translationX = o * 0.6f
+                                alpha = 1f - (kotlin.math.abs(o) / trackSwipe.width).coerceIn(0f, 0.85f)
+                            },
+                    ) {
                         Text(
                             state.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
                             color = White, maxLines = 1, modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2500),
@@ -578,7 +603,9 @@ fun NowPlayingScreen(
                                 progress = { if (state.durationMs > 0) 1f - position.value.toFloat() / state.durationMs else 0f },
                                 color = { White.copy(alpha = 0.9f) }, track = White.copy(alpha = 0.14f),
                                 radius = { (25.dp + (bite - 55.dp) / 2).toPx() }, stroke = 2.dp,
+                                pulse = com.sonora.player.ui.fluid.LocalPulse.current,
                             )
+                            .then(Modifier.breathe(com.sonora.player.ui.fluid.LocalPulse.current, amount = 0.04f, kick = 0.03f))
                             .onPressChange { queuePressed = it }
                             .bounceClick("Queue", Color.Black, bounded = true, shape = CircleShape) { sheet = Sheet.QUEUE }
                             .background(White),
@@ -939,9 +966,10 @@ private fun LyricsPanel(vm: MainViewModel, song: Song, positionState: androidx.c
         else -> {
             val conn = vm.c.playerConnection
             val onScreen = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateAsState().value
-                .isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+                .isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) && LocalPlayerAwake.current
             val current by produceState(lyrics.indexAt(conn.positionMs), lyrics, playing, onScreen) {
                 while (true) {
+                    if (!onScreen) { value = lyrics.indexAt(conn.positionMs); break }
                     val pos = conn.positionMs
                     val idx = lyrics.indexAt(pos)
                     value = idx
@@ -1242,9 +1270,10 @@ private class VoiceFx(n: Int) {
 @Composable
 private fun KaraokeLine(line: com.sonora.player.lyrics.LyricLine, offsetMs: Long, conn: com.sonora.player.playback.PlayerConnection, playing: Boolean, live: LiveAudio?, modifier: Modifier) {
     // Follows the position every frame while playing; paused, the words just hold where they are.
-    val pos = produceState(conn.positionMs, line, playing) {
+    val awake = LocalPlayerAwake.current
+    val pos = produceState(conn.positionMs, line, playing, awake) {
         value = conn.positionMs
-        while (playing) {
+        while (playing && awake) {
             androidx.compose.runtime.withFrameNanos { }
             value = conn.positionMs
         }

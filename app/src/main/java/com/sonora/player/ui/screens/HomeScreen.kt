@@ -1,5 +1,12 @@
 package com.sonora.player.ui.screens
 
+import com.sonora.player.ui.fluid.sharedCover
+import com.sonora.player.ui.fluid.flowing
+import com.sonora.player.ui.fluid.liquidPress
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import com.sonora.player.ui.fluid.LiquidRefresh
+import com.sonora.player.ui.fluid.flowItem
+import com.sonora.player.ui.fluid.breathe
 import androidx.compose.runtime.remember
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.border
@@ -128,7 +135,15 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
             }
         }
     }
-    LaunchedEffect(list, darkTheme) {
+    val tabActive = com.sonora.player.ui.fluid.LocalTabActive.current
+    LaunchedEffect(list, darkTheme, tabActive) {
+        // Swiped away to Search or Library (Home stays built beside them): the theme's icons, not the sky's.
+        if (!tabActive) {
+            (view.context as? android.app.Activity)?.window?.let { w ->
+                androidx.core.view.WindowCompat.getInsetsController(w, view).isAppearanceLightStatusBars = !darkTheme
+            }
+            return@LaunchedEffect
+        }
         // Re-apply after the page transition: the screen we came from resets the icons when it closes.
         launch {
             kotlinx.coroutines.delay(700)
@@ -145,10 +160,16 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
             }
     }
 
+    val refreshState = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
+    val refreshing = feed.loadingMixes && feed.ytHome != null
+    val jelly = com.sonora.player.ui.fluid.rememberJelly()
     PullToRefreshBox(
-        isRefreshing = feed.loadingMixes && feed.ytHome != null,
+        isRefreshing = refreshing,
         onRefresh = { vm.loadFeed(force = true) },
         modifier = Modifier.fillMaxSize(),
+        state = refreshState,
+        // Liquid: a drop drawn out of the top edge as you pull.
+        indicator = { LiquidRefresh(refreshState, refreshing, MaterialTheme.colorScheme.primaryContainer) },
     ) {
         // The sky carries on behind the first rows (under the tiles), following the scroll, so it never just stops.
         val skyNow by androidx.compose.runtime.produceState(System.currentTimeMillis()) {
@@ -170,7 +191,8 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
         // down to where the hero ends even after it has left the screen.
         val rowHeights = remember { IntArray(8) }
         LazyColumn(
-            Modifier.fillMaxSize().drawBehind {
+            // Flinging stretches the rows apart a little, like liquid, and they spring back together.
+            Modifier.fillMaxSize().nestedScroll(jelly.connection).drawBehind {
                 val first = list.layoutInfo.visibleItemsInfo.firstOrNull() ?: return@drawBehind
                 // Where the hero ends, from whichever of the first rows is on screen.
                 val items = list.layoutInfo.visibleItemsInfo
@@ -203,16 +225,19 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
                 )
             }
 
+            // ---- Right now: cards generated for this moment (your habits, the hour, the weather, your headphones).
+            flowItem(list, jelly, key = "now") { com.sonora.player.ui.fluid.NowStack(vm) }
+
             // ---- Music for where you are: home, office, the beach, the gym…
             if (!online) {
-                item(key = "offline-card") { OfflineCard(downloaded.size, songs.size, onDownloads = actions::downloads, onShuffle = vm::shuffleOffline) }
+                flowItem(list, jelly, key = "offline-card") { OfflineCard(downloaded.size, songs.size, onDownloads = actions::downloads, onShuffle = vm::shuffleOffline) }
                 if (downloaded.isNotEmpty()) {
-                    item(key = "offline-dl-header", contentType = "header") {
+                    flowItem(list, jelly, key = "offline-dl-header", contentType = "header") {
                         SectionHeader("Downloaded") {
                             com.sonora.player.ui.components.AppButton(small = true, solid = false, onClick = actions::downloads) { Text("See all") }
                         }
                     }
-                    item(key = "offline-dl") {
+                    flowItem(list, jelly, key = "offline-dl") {
                         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             itemsIndexed(downloaded.take(30), key = { _, t -> "odl-${t.key}" }) { i, t -> TrackCard(t) { vm.playTracks(downloaded, i) } }
                         }
@@ -221,7 +246,7 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
             }
 
             if (online) place?.let { p ->
-                item(key = "place") {
+                flowItem(list, jelly, key = "place") {
                     PlaceCard(p, firstName) { vm.playSkyMix(p.mix, p.query) }
                 }
             }
@@ -233,8 +258,8 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
                 feed.discover?.let { add("New to you" to it) }
             }
             if (online && picks.isNotEmpty()) {
-                item(key = "picks-header", contentType = "header") { SectionHeader("Top picks") }
-                item(key = "picks") {
+                flowItem(list, jelly, key = "picks-header", contentType = "header") { SectionHeader("Top picks") }
+                flowItem(list, jelly, key = "picks") {
                     val pager = androidx.compose.foundation.pager.rememberPagerState { picks.size }
                     val dragging by pager.interactionSource.collectIsDraggedAsState()
                     val covered = com.sonora.player.ui.components.LocalPlayerCovering.current.value
@@ -257,15 +282,15 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
                     }
                 }
             } else if (online && feed.loadingMixes && !profile.isEmpty) {
-                item(key = "picks-loading") { LoadingRow() }
+                flowItem(list, jelly, key = "picks-loading") { LoadingRow() }
             }
 
             // ---- Recently played (Sonora + your YouTube Music history)
             // Offline, only what can still play.
             val recent = if (online) feed.recent else feed.recent.filter { vm.playableOffline(it) }
             if (recent.isNotEmpty()) {
-                item(key = "recent-header", contentType = "header") { SectionHeader("Recently played") }
-                item(key = "recent") {
+                flowItem(list, jelly, key = "recent-header", contentType = "header") { SectionHeader("Recently played") }
+                flowItem(list, jelly, key = "recent") {
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         itemsIndexed(recent, key = { _, t -> "recent-${t.key}" }) { i, t -> TrackCard(t) { vm.playTracks(recent, i) } }
                     }
@@ -274,8 +299,8 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
 
             // ---- On this day: what you played a year ago
             if (onThisDay.isNotEmpty()) {
-                item(key = "otd-header", contentType = "header") { SectionHeader("On this day, a year ago") }
-                item(key = "otd") {
+                flowItem(list, jelly, key = "otd-header", contentType = "header") { SectionHeader("On this day, a year ago") }
+                flowItem(list, jelly, key = "otd") {
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         itemsIndexed(onThisDay, key = { _, t -> "otd-${t.key}" }) { i, t -> TrackCard(t) { vm.playTracks(onThisDay, i) } }
                     }
@@ -283,18 +308,18 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
             }
 
             // ---- Fit my trip: a mix that ends when you arrive
-            if (online && !profile.isEmpty) item(key = "trip") { FitTripCard(vm) }
+            if (online && !profile.isEmpty) flowItem(list, jelly, key = "trip") { FitTripCard(vm) }
 
             // ---- Top songs today (YouTube Music charts)
             if (online && trending.isNotEmpty()) {
-                item(key = "trending") { TrendingSection(trending, vm) }
+                flowItem(list, jelly, key = "trending") { TrendingSection(trending, vm) }
             }
 
             // ---- Made for you
             val made = feed.dailyMixes.drop(3)
             if (online && made.isNotEmpty()) {
-                item(key = "made-header", contentType = "header") { SectionHeader("More mixes for you") }
-                item(key = "made") {
+                flowItem(list, jelly, key = "made-header", contentType = "header") { SectionHeader("More mixes for you") }
+                flowItem(list, jelly, key = "made") {
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(made, key = { it.id }) { m -> MixCard(m) { vm.playTracks(m.tracks) } }
                     }
@@ -303,8 +328,8 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
 
             // ---- Because you listened to…
             if (online) feed.because?.let { mix ->
-                item(key = "because-header", contentType = "header") { SectionHeader(mix.subtitle) }
-                item(key = "because") {
+                flowItem(list, jelly, key = "because-header", contentType = "header") { SectionHeader(mix.subtitle) }
+                flowItem(list, jelly, key = "because") {
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         itemsIndexed(mix.tracks.take(20), key = { _, t -> t.key }) { i, t -> TrackCard(t) { vm.playTracks(mix.tracks, i) } }
                     }
@@ -315,10 +340,10 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
             // Offline, only the phone's own playlists (YouTube ones need the internet).
             val ytLists = if (online) feed.ytPlaylists else emptyList()
             if (ytLists.isNotEmpty() || playlists.isNotEmpty()) {
-                item(key = "playlists-header", contentType = "header") {
+                flowItem(list, jelly, key = "playlists-header", contentType = "header") {
                     SectionHeader("Your playlists") { com.sonora.player.ui.components.AppButton(small = true, solid = false, onClick = actions::libraryTab) { Text("Library") } }
                 }
-                item(key = "playlists") {
+                flowItem(list, jelly, key = "playlists") {
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(ytLists, key = { "yt-${it.browseId}" }) { p -> YtCard(p, vm, actions) }
                         items(playlists, key = { "pl-${it.id}" }) { p ->
@@ -339,8 +364,8 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
 
             // ---- Taste-matched playlists
             if (online) feed.tasteShelves.forEach { shelf ->
-                item(key = "taste-${shelf.title}") { SectionHeader(shelf.title) }
-                item(key = "taste-row-${shelf.title}") {
+                flowItem(list, jelly, key = "taste-${shelf.title}") { SectionHeader(shelf.title) }
+                flowItem(list, jelly, key = "taste-row-${shelf.title}") {
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(shelf.playlists, key = { it.browseId }) { p -> YtCard(p, vm, actions) }
                     }
@@ -349,9 +374,9 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
 
             // ---- YouTube Music feed (Listen again, Quick picks, charts…)
             if (online) feed.ytHome?.let { page -> shelves(page.shelves, vm, actions, homeStyle = true) }
-            if (online && feed.ytHome == null && feed.loadingMixes) item(key = "feed-loading") { LoadingRow() }
+            if (online && feed.ytHome == null && feed.loadingMixes) flowItem(list, jelly, key = "feed-loading") { LoadingRow() }
             if (online && feed.offline && feed.ytHome == null) {
-                item(key = "offline") {
+                flowItem(list, jelly, key = "offline") {
                     Text(
                         "You're offline. Your phone's music is below, and online mixes will appear when you reconnect.",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -362,16 +387,16 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
 
             // ---- On this phone
             if (albums.isNotEmpty()) {
-                item(key = "added-header", contentType = "header") {
+                flowItem(list, jelly, key = "added-header", contentType = "header") {
                     SectionHeader("Recently added") {
                         com.sonora.player.ui.components.AppButton(small = true, solid = false, onClick = { actions.playlist(SmartPlaylists.RECENTLY_ADDED) }) { Text("See all") }
                     }
                 }
-                item(key = "added") { AlbumRow(recentAlbums, actions) }
+                flowItem(list, jelly, key = "added") { AlbumRow(recentAlbums, actions) }
             }
 
             if (online && !signedIn) {
-                item(key = "signin") {
+                flowItem(list, jelly, key = "signin") {
                     Surface(
                         onClick = actions::ytLogin,
                         shape = RoundedCornerShape(12.dp),
@@ -390,7 +415,7 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
                 }
             }
 
-            item(key = "love") { MadeWithLove() }
+            flowItem(list, jelly, key = "love") { MadeWithLove() }
         }
         // Once the sky scrolls away, a frosted strip keeps the status bar readable over the content.
         val overSky by androidx.compose.runtime.remember {
@@ -540,6 +565,7 @@ private fun TopPickCard(label: String, mix: SmartMix, vm: MainViewModel, onPlay:
                     )
                 }
                 .border(0.8.dp, Color.White.copy(alpha = 0.22f), shape)
+                .liquidPress(0.975f)
                 .clickable(onClick = onPlay)
                 .padding(14.dp),
         ) {
@@ -565,7 +591,9 @@ private fun TopPickCard(label: String, mix: SmartMix, vm: MainViewModel, onPlay:
                 .moatRing(
                     progress = { mixProgress.value }, color = { ringColor }, track = ink.copy(alpha = 0.12f),
                     radius = { if (here) (26.dp + (bite - 52.dp) / 2).toPx() else 0f }, stroke = 3.dp,
+                    pulse = if (here) com.sonora.player.ui.fluid.LocalPulse.current else null,
                 )
+                .then(if (here) Modifier.breathe(com.sonora.player.ui.fluid.LocalPulse.current, amount = 0.05f, kick = 0.04f) else Modifier)
                 .then(Modifier.onPressChange { pressed = it })
                 .bounceClick(
                     if (playingHere) "Pause ${mix.title}" else if (here) "Resume ${mix.title}" else "Play ${mix.title}",
@@ -586,7 +614,7 @@ private fun TopPickCard(label: String, mix: SmartMix, vm: MainViewModel, onPlay:
 /** Mix cover: 2×2 artwork collage with a colour wash and the mix name. */
 @Composable
 fun MixCard(mix: SmartMix, onClick: () -> Unit) {
-    Column(Modifier.width(160.dp).clickable(onClick = onClick)) {
+    Column(Modifier.width(160.dp).flowing().liquidPress().clickable(onClick = onClick)) {
         Box(Modifier.size(160.dp).clip(RoundedCornerShape(12.dp))) {
             val covers = mix.covers
             if (covers.size >= 4) {
@@ -607,7 +635,7 @@ fun MixCard(mix: SmartMix, onClick: () -> Unit) {
 @Composable
 fun TrackCard(track: Track, onClick: () -> Unit) {
     val current = LocalNowPlayingId.current == track.key
-    Column(Modifier.width(140.dp).clickable(onClick = onClick)) {
+    Column(Modifier.width(140.dp).flowing().liquidPress().clickable(onClick = onClick)) {
         if (current) NowPlayingArtwork(track.art, Modifier.size(140.dp), RoundedCornerShape(12.dp))
         else Artwork(track.art, Modifier.size(140.dp), RoundedCornerShape(12.dp))
         Spacer(Modifier.height(6.dp))
@@ -633,8 +661,8 @@ fun AlbumRow(albums: List<Album>, actions: UiActions) {
 
 @Composable
 fun AlbumCard(album: Album, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Column(modifier.clickable(onClick = onClick)) {
-        Artwork(album.artUri, Modifier.fillMaxWidth().aspectRatio(1f), RoundedCornerShape(12.dp), L.drawable.lucide_ic_disc_3)
+    Column(modifier.flowing().liquidPress().clickable(onClick = onClick)) {
+        Artwork(album.artUri, Modifier.fillMaxWidth().aspectRatio(1f).sharedCover("album:${album.id}"), RoundedCornerShape(12.dp), L.drawable.lucide_ic_disc_3)
         Spacer(Modifier.height(6.dp))
         Text(album.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
         Text(

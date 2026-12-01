@@ -1,5 +1,7 @@
 package com.sonora.player.ui.components
 
+import com.sonora.player.ui.fluid.flowing
+import com.sonora.player.ui.fluid.liquidPress
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.ui.draw.blur
@@ -284,7 +286,7 @@ fun SongRow(
     // actions themselves never change; isFavorite checks the same, latest set.
     val fav = LocalFavorites.current.let { actions.isFavorite(song) }
     Row(
-        modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+        modifier.fillMaxWidth().flowing().then(Modifier.liquidPress(0.98f)).clickable(onClick = onClick).padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         when {

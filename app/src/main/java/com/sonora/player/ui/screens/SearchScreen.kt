@@ -1,5 +1,7 @@
 package com.sonora.player.ui.screens
 
+import com.sonora.player.ui.fluid.liquidPress
+import com.sonora.player.ui.fluid.flowing
 import com.sonora.player.ui.components.liquidNeck
 import com.sonora.player.ui.components.bounceClick
 import androidx.compose.foundation.border
@@ -172,7 +174,7 @@ fun SearchScreen(vm: MainViewModel, actions: UiActions) {
         }
         val typing = query.isNotBlank() && query.trim() != submitted
         // Back steps out of a search (results → start screen) instead of leaving the Search tab.
-        androidx.activity.compose.BackHandler(enabled = query.isNotBlank()) {
+        androidx.activity.compose.BackHandler(enabled = query.isNotBlank() && com.sonora.player.ui.fluid.LocalTabActive.current) {
             query = ""
             submitted = ""
             focusManager.clearFocus()
@@ -390,7 +392,7 @@ private fun SearchHome(vm: MainViewModel, actions: UiActions, history: SearchHis
 @Composable
 private fun BrowseCard(title: String, subtitle: String, icon: Int, modifier: Modifier, onClick: () -> Unit) {
     Column(
-        modifier.clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+        modifier.flowing().liquidPress().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .clickable(onClick = onClick).padding(14.dp),
     ) {
         LIcon(icon, null, tint = MaterialTheme.colorScheme.primary, size = 22.dp)
@@ -408,7 +410,7 @@ private fun BrowseCard(title: String, subtitle: String, icon: Int, modifier: Mod
 private fun MoodTile(m: Mood, card: com.sonora.player.ui.MoodCard?, modifier: Modifier, onClick: () -> Unit) {
     val base = C(m.color)
     Box(
-        modifier.height(124.dp).clip(RoundedCornerShape(12.dp))
+        modifier.height(124.dp).flowing().liquidPress().clip(RoundedCornerShape(12.dp))
             .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(base, androidx.compose.ui.graphics.lerp(base, C.Black, 0.35f))))
             .clickable(onClick = onClick),
     ) {

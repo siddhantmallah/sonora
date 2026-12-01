@@ -103,7 +103,7 @@ fun SettingsScreen(vm: MainViewModel, actions: UiActions) {
                     vm.c.scope.launch {
                         vm.c.stats.setFavorites(dropped.mapNotNull { com.sonora.player.youtube.YtIds.statsId(it.mediaId) }, false)
                     }
-                    Toast.makeText(context, "Signed out of YouTube Music", Toast.LENGTH_SHORT).show()
+                    com.sonora.player.ui.fluid.Island.say(context, "Signed out of YouTube Music")
                 }) { Text("Sign out") }
             },
             dismissButton = { com.sonora.player.ui.components.AppButton(small = true, solid = false, onClick = { confirmSignOut = false }) { Text("Cancel") } },
@@ -210,6 +210,16 @@ fun SettingsScreen(vm: MainViewModel, actions: UiActions) {
             if (Build.VERSION.SDK_INT >= 31) {
                 row { IosToggleRow("Material You colours", L.drawable.lucide_ic_palette, IosColors.Orange, s.dynamicColor, subtitle = "Use your wallpaper's colours instead of Sonora's") { set.set(Keys.dynamicColor, it) } }
             }
+            if (!s.dynamicColor) row {
+                IosToggleRow("Colours follow the music", L.drawable.lucide_ic_droplet, IosColors.Pink, s.musicTint, subtitle = "The app takes on the colours of the song that's playing") {
+                    set.set(Keys.musicTint, it)
+                }
+            }
+            row {
+                IosToggleRow("Glass moves with the music", L.drawable.lucide_ic_audio_waveform, IosColors.Purple, s.breathe, subtitle = "Buttons, rings and cards breathe with the beat while music plays") {
+                    set.set(Keys.breathe, it)
+                }
+            }
         }
 
         IosGroup(
@@ -279,10 +289,7 @@ fun SettingsScreen(vm: MainViewModel, actions: UiActions) {
                         ) {
                             placeScope.launch {
                                 val ok = com.sonora.player.data.PlaceSense.saveHere(context, set, key)
-                                android.widget.Toast.makeText(
-                                    context, if (ok) "$label saved" else "Couldn't get your location. Allow location for Sonora and try again.",
-                                    android.widget.Toast.LENGTH_SHORT,
-                                ).show()
+                                com.sonora.player.ui.fluid.Island.say(context, if (ok) "$label saved" else "Couldn't get your location. Allow location for Sonora and try again.")
                             }
                         }
                     }
@@ -409,7 +416,7 @@ fun SettingsScreen(vm: MainViewModel, actions: UiActions) {
             row {
                 IosRow("Rescan library", L.drawable.lucide_ic_refresh_cw, IosColors.Blue) {
                     vm.refreshLibrary()
-                    Toast.makeText(context, "Scanning…", Toast.LENGTH_SHORT).show()
+                    com.sonora.player.ui.fluid.Island.say(context, "Scanning…")
                 }
             }
         }
@@ -474,7 +481,7 @@ private fun ListenBrainzRow(vm: MainViewModel) {
                         val user = vm.c.scrobbler.validate(token)
                         if (user != null) {
                             vm.c.settings.set(Keys.listenBrainzToken, token.trim())
-                            Toast.makeText(context, "Scrobbling as $user", Toast.LENGTH_SHORT).show()
+                            com.sonora.player.ui.fluid.Island.say(context, "Scrobbling as $user")
                             editing = false
                         } else status = "That token didn't work. Check it and try again."
                     }
@@ -526,7 +533,7 @@ private fun Context.openSettings(action: String) {
     try {
         startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     } catch (_: ActivityNotFoundException) {
-        Toast.makeText(this, "Not available on this phone", Toast.LENGTH_SHORT).show()
+        com.sonora.player.ui.fluid.Island.say(this, "Not available on this phone")
     }
 }
 

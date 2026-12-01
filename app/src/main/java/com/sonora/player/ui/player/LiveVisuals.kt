@@ -236,6 +236,11 @@ fun LiveArtwork(uri: Uri?, playing: Boolean, live: LiveAudio, active: Boolean, m
 fun LiveBackdrop(
     uri: Uri?, playing: Boolean, live: LiveAudio, tiltActive: Boolean, base: () -> Color, modifier: Modifier = Modifier, showCover: Boolean = true,
     overCover: @Composable () -> Unit = {},
+    coverAlpha: () -> Float = { 1f },
+    /** The song deck being pushed (px) and the covers on either side, for swiping between songs. */
+    coverShift: () -> Float = { 0f },
+    prevArt: Uri? = null,
+    nextArt: Uri? = null,
 ) {
     Box(modifier.fillMaxSize()) {
         // 1) Blurred, oversized copy fills the whole screen with the artwork's colours.
@@ -261,7 +266,7 @@ fun LiveBackdrop(
         // 2) The sharp, moving cover, faded out at its bottom edge so it melts into the backdrop.
         if (showCover) Box(
             Modifier.fillMaxWidth().aspectRatio(0.92f)
-                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen; clip = true }
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen; clip = true; alpha = coverAlpha() }
                 .drawWithContent {
                     drawContent()
                     drawRect(
@@ -270,10 +275,15 @@ fun LiveBackdrop(
                     )
                 },
         ) {
-            // Completely still artwork.
-            Artwork(uri, Modifier.fillMaxSize(), RectangleShape)
-            // Video artwork, when there is one, fades in over the still cover.
-            overCover()
+            // Completely still artwork (it only moves when you push it to the next song).
+            Box(Modifier.fillMaxSize().graphicsLayer { translationX = coverShift() }) {
+                Artwork(uri, Modifier.fillMaxSize(), RectangleShape)
+                // Video artwork, when there is one, fades in over the still cover.
+                overCover()
+            }
+            // The neighbours wait just off either side and slide in with the swipe.
+            if (prevArt != null) Artwork(prevArt, Modifier.fillMaxSize().graphicsLayer { translationX = coverShift() - size.width }, RectangleShape)
+            if (nextArt != null) Artwork(nextArt, Modifier.fillMaxSize().graphicsLayer { translationX = coverShift() + size.width }, RectangleShape)
         }
         // 3) Darken the very top so the status bar and page tabs stay readable.
         Box(Modifier.fillMaxWidth().aspectRatio(2.6f).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent))))

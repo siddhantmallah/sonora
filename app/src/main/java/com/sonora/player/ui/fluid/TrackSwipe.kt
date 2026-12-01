@@ -1,0 +1,100 @@
+package com.sonora.player.ui.fluid
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import com.sonora.player.playback.PlayerConnection
+import com.sonora.player.playback.PlayerState
+import com.sonora.player.playback.QueueEntry
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * Songs as a deck you push with your finger: the current one slides with the drag and the next (or previous) one
+ * comes in beside it; let go past a third of the way (or flick) and it carries on and plays, otherwise it springs
+ * back. At either end of the queue the drag gives like rubber instead.
+ */
+@Stable
+class TrackSwipe internal constructor(private val scope: CoroutineScope, private val conn: PlayerConnection) {
+    /** How far the deck is pushed, px: negative toward the next song, positive toward the previous. */
+    val offset = Animatable(0f)
+    var width = 1f
+    internal var prev: QueueEntry? = null
+    internal var next: QueueEntry? = null
+    internal var current: String? = null
+
+    val prevEntry: QueueEntry? get() = prev
+    val nextEntry: QueueEntry? get() = next
+
+    fun drag(dx: Float) {
+        val o = offset.value
+        // Nothing that way: resist, like stretching a drop.
+        val k = if ((o + dx < 0 && next == null) || (o + dx > 0 && prev == null)) 0.3f else 1f
+        scope.launch { offset.snapTo(o + dx * k) }
+    }
+
+    fun end(velocity: Float) {
+        val o = offset.value
+        val target = when {
+            next != null && (o < -width * 0.3f || velocity < -900f) -> next
+            prev != null && (o > width * 0.3f || velocity > 900f) -> prev
+            else -> null
+        }
+        scope.launch {
+            if (target == null) {
+                offset.animateTo(0f, spring(dampingRatio = 0.55f, stiffness = 420f))
+                return@launch
+            }
+            val dir = if (target === next) -1f else 1f
+            val from = current
+            offset.animateTo(dir * width, spring(dampingRatio = 1f, stiffness = 520f), initialVelocity = velocity)
+            conn.skipTo(target.index)
+            // The new song takes the middle as soon as it's current (see rememberTrackSwipe); if it never becomes
+            // current (an error), come back.
+            delay(900)
+            if (current == from) offset.animateTo(0f, spring(dampingRatio = 0.7f, stiffness = 380f))
+        }
+    }
+}
+
+@Composable
+fun rememberTrackSwipe(state: PlayerState, conn: PlayerConnection): TrackSwipe {
+    val scope = rememberCoroutineScope()
+    val swipe = remember(conn) { TrackSwipe(scope, conn) }
+    val pos = state.queue.indexOfFirst { it.index == state.currentIndex }
+    swipe.prev = if (pos > 0) state.queue[pos - 1] else null
+    swipe.next = if (pos >= 0) state.queue.getOrNull(pos + 1) else null
+    LaunchedEffect(state.mediaId) {
+        swipe.current = state.mediaId
+        // The song that slid in is now the current one, sitting exactly where the drag left it: recentre seamlessly.
+        if (swipe.offset.value != 0f) swipe.offset.snapTo(0f)
+    }
+    return swipe
+}
+
+/** The finger side of [TrackSwipe]: horizontal drags push the deck. */
+fun Modifier.trackSwipe(swipe: TrackSwipe, widthPx: Float = 0f): Modifier = pointerInput(swipe, widthPx) {
+    val tracker = VelocityTracker()
+    var x = 0f
+    // How far a whole song is: the width of what slides (the cover in the player, the row in the dock).
+    swipe.width = (if (widthPx > 0f) widthPx else size.width.toFloat()).coerceAtLeast(1f)
+    detectHorizontalDragGestures(
+        onDragStart = { tracker.resetTracking(); x = 0f },
+        onDragEnd = { swipe.end(tracker.calculateVelocity().x) },
+        onDragCancel = { swipe.end(0f) },
+    ) { ch, dx ->
+        ch.consume()
+        x += dx
+        tracker.addPosition(ch.uptimeMillis, androidx.compose.ui.geometry.Offset(x, 0f))
+        swipe.drag(dx)
+    }
+}

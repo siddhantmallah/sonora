@@ -75,6 +75,8 @@ fun WaterlineTabs(
     onSelect: (Int) -> Unit,
     dark: Boolean,
     modifier: Modifier = Modifier,
+    /** Where a swipe between pages is (e.g. 0.4 = 40% of the way from the first tab to the second); NaN at rest. */
+    follow: (() -> Float)? = null,
 ) {
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
@@ -130,6 +132,21 @@ fun WaterlineTabs(
         }
     }
 
+    // A swipe between pages pulls the drop along with it; when the swipe settles, the selected tab takes over.
+    if (follow != null) LaunchedEffect(size, cell) {
+        if (cell <= 0f) return@LaunchedEffect
+        androidx.compose.runtime.snapshotFlow { follow() }.collect { pos ->
+            if (pos.isNaN() || dragX != null) return@collect
+            val f = pos - kotlin.math.floor(pos)
+            if (f < 0.004f || f > 0.996f) return@collect
+            val i0 = kotlin.math.floor(pos).toInt().coerceIn(0, tabs.lastIndex)
+            val i1 = (i0 + 1).coerceAtMost(tabs.lastIndex)
+            water.follow(centerOf(i0) + (centerOf(i1) - centerOf(i0)) * f)
+            water.step(1f / 60f)
+            clock[0] += 1f / 60f
+            frame++
+        }
+    }
     LaunchedEffect(selected, size, snap) {
         if (size.width <= 0f) return@LaunchedEffect
         // While dragging, the finger leads; the drop settles on the tab when it lifts.

@@ -1,8 +1,15 @@
 package com.sonora.player.ui
 
+import com.sonora.player.ui.fluid.breathe
 import com.sonora.player.ui.components.bounceClick
 import com.sonora.player.ui.components.onPressChange
 import com.sonora.player.ui.components.moatRing
+import com.sonora.player.ui.fluid.LiquidIsland
+import androidx.compose.ui.draw.clipToBounds
+import com.sonora.player.ui.fluid.trackSwipe
+import com.sonora.player.ui.fluid.morphDock
+import com.sonora.player.ui.fluid.morphArt
+import com.sonora.player.ui.fluid.trackTouchOrigin
 
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -109,6 +116,7 @@ import com.sonora.player.ui.youtube.YouTubeScreen
 import com.sonora.player.ui.youtube.YtBrowseScreen
 import com.sonora.player.ui.youtube.YtLoginScreen
 import kotlinx.coroutines.delay
+import androidx.compose.ui.layout.layout
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -195,7 +203,17 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             val settings by vm.settings.collectAsStateWithLifecycle()
-            SonoraTheme(settings) {
+            val player by vm.player.collectAsStateWithLifecycle()
+            // Fluid: the app takes on the colours of what's playing, and its glass breathes with the music.
+            val accent = com.sonora.player.ui.fluid.rememberMusicAccent(player.artUri.takeIf { settings.musicTint && player.hasMedia })
+            val animationsOn = androidx.compose.runtime.remember {
+                android.provider.Settings.Global.getFloat(contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
+            }
+            val pulse = com.sonora.player.ui.fluid.rememberMusicPulse(
+                vm.c.audioTap, { vm.c.playerConnection.positionMs }, player.isPlaying, settings.breathe && animationsOn,
+            )
+            SonoraTheme(settings, accent) {
+              androidx.compose.runtime.CompositionLocalProvider(com.sonora.player.ui.fluid.LocalPulse provides pulse) {
                 // The app stays composed under the floating Map-mode window, so expanding it brings you straight
                 // back to where you were (Driving mode), not to Home.
                 androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
@@ -207,7 +225,11 @@ class MainActivity : ComponentActivity() {
                         // After an update: what's new and what's fixed (offered by a bubble on Home).
                         com.sonora.player.ui.components.WhatsNewHost()
                     }
+                    // The liquid island: what just happened, poured out at the top and drawn back in.
+                    com.sonora.player.ui.fluid.IslandEvents(vm)
+                    LiquidIsland()
                 }
+              }
             }
         }
     }
@@ -334,16 +356,16 @@ class UiActions(
      * destination could bring back whatever was stacked on it, e.g. Settings).
      */
     fun tab(route: String) {
-        if (route == Routes.HOME) {
+        // Home, Search and Library are one swipeable strip on the root page: go back to it, then flow across.
+        val i = tabs.indexOfFirst { it.route == route }.coerceAtLeast(0)
+        if (nav.currentBackStackEntry?.destination?.route != Routes.HOME) {
             if (!nav.popBackStack(Routes.HOME, inclusive = false)) nav.navigate(Routes.HOME)
-            return
         }
-        nav.navigate(route) {
-            popUpTo(Routes.HOME) { saveState = true }
-            launchSingleTop = true
-            restoreState = true
-        }
+        tabPage?.invoke(i)
     }
+
+    /** Moves the tab strip to a tab (set by the app shell). */
+    internal var tabPage: ((Int) -> Unit)? = null
 }
 
 private data class Tab(val route: String, val label: String, val icon: Int)
@@ -357,6 +379,8 @@ private val tabs = listOf(
 @Composable
 fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
     val nav = rememberNavController()
+    // One liquid stretch for every page: flinging any list stretches its rows apart a little, then they settle.
+    val pageJelly = com.sonora.player.ui.fluid.rememberJelly()
     // Driving mode takes over the whole screen: no dock, no status-bar gap.
     val currentRoute = nav.currentBackStackEntryAsState().value?.destination?.route
     val heroRoutes = remember { setOf("playlist/{id}", "genre/{name}", "folder/{path}", "yt/{id}", "album/{id}", "artist/{name}") }
@@ -429,6 +453,13 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
     }
     val actions = remember(nav, songActions) {
         UiActions(vm, nav, songActions, addToPlaylist = { playlistTarget = it }, openPlayer = { showPlayer = true })
+    }
+    // Home / Search / Library: one strip you can swipe across; the tab bar moves it with a soft spring.
+    val tabPager = androidx.compose.foundation.pager.rememberPagerState { tabs.size }
+    actions.tabPage = { i ->
+        scope.launch {
+            tabPager.animateScrollToPage(i, animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.86f, stiffness = 300f))
+        }
     }
     com.sonora.player.ui.drive.AutoDriveWatcher(active = autoDriveOn && playingNow, inDrive = immersive) {
         showPlayer = false
@@ -525,27 +556,34 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
         }
     }
     val routeNow by nav.currentBackStackEntryAsState()
-    LaunchedEffect(routeNow?.destination?.route) { dockCollapsed.value = false }
-    Box(Modifier.fillMaxSize().background(bg)) {
+    LaunchedEffect(routeNow?.destination?.route, tabPager.currentPage) { dockCollapsed.value = false }
+    // Dragging the mini player grows it into the player under your finger; letting go finishes the move whichever
+    // way it was heading (a flick up opens it even from a short drag).
+    val screenHpx = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height.toFloat().coerceAtLeast(1f)
+    val sheetDrag = remember(screenHpx) {
+        com.sonora.player.ui.fluid.SheetDrag(
+            drag = { dy -> if (player.hasMedia) scope.launch { sheet.snapTo((sheet.value - dy / screenHpx).coerceIn(0f, 1f)) } },
+            end = { v ->
+                val open = sheet.value > 0.25f || v < -1000f
+                showPlayer = open && vm.player.value.hasMedia
+                scope.launch { sheet.animateTo(if (showPlayer) 1f else 0f, sheetSpring) }
+            },
+        )
+    }
+    // Notes where each touch lands, so pages can pour out of the spot you tapped.
+    Box(Modifier.fillMaxSize().background(bg).then(Modifier.trackTouchOrigin())) {
         Scaffold(
             // While the player slides over the app, only the strip still showing above it is painted (plus the
             // player's rounded corners): the GPU skips everything the player already covers.
             modifier = Modifier
-                .drawWithContent {
-                    val v = sheet.value
-                    if (v <= 0.001f) drawContent()
-                    else if (v < 0.999f) clipRect(bottom = (1f - v) * size.height + 44.dp.toPx()) {
-                        this@drawWithContent.drawContent()
-                    }
-                }
                 .graphicsLayer { alpha = if (covering.value) 0f else 1f },
             containerColor = bg,
             bottomBar = {
                 // One floating glass dock (now playing + tabs); content scrolls underneath and shows through blurred.
-                if (!immersive) Dock(
+                if (!immersive) androidx.compose.runtime.CompositionLocalProvider(com.sonora.player.ui.fluid.LocalSheetDrag provides sheetDrag, com.sonora.player.ui.fluid.LocalTabPager provides tabPager) { Dock(
                     nav, actions, player, vm.c.playerConnection, haze, glass, miniAlpha = { 1f - sheet.value },
                     collapsed = dockCollapsed.value && player.hasMedia, onExpand = { dockCollapsed.value = false },
-                ) { showPlayer = true }
+                ) { showPlayer = true } }
             },
         ) { padding ->
             androidx.compose.runtime.CompositionLocalProvider(
@@ -566,10 +604,10 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
                             // camera hole on one side, left bare strips that cut off the sky, shelves and lists).
                             // Grids add columns instead of stretching (see isLandscapeWide).
                             Box(Modifier.fillMaxSize()) {
-                                AppNavHost(nav, actions, Modifier.fillMaxSize())
+                                androidx.compose.runtime.CompositionLocalProvider(com.sonora.player.ui.fluid.LocalJelly provides pageJelly, com.sonora.player.ui.fluid.LocalTabPager provides tabPager) { AppNavHost(nav, actions, Modifier.fillMaxSize().nestedScroll(pageJelly.connection)) }
                             }
                         } else {
-                            AppNavHost(nav, actions, Modifier.fillMaxSize().nestedScroll(collapseOnScroll))
+                            androidx.compose.runtime.CompositionLocalProvider(com.sonora.player.ui.fluid.LocalJelly provides pageJelly, com.sonora.player.ui.fluid.LocalTabPager provides tabPager) { AppNavHost(nav, actions, Modifier.fillMaxSize().nestedScroll(collapseOnScroll).nestedScroll(pageJelly.connection)) }
                         }
                     }
                 }
@@ -578,11 +616,22 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
 
         // Player sheet: one continuous animation driven by `sheet` (0 = closed, 1 = open), so dragging and
         // releasing just carries on from wherever your finger left it.
-        if (sheetVisible) {
+        // The player is built ahead (a moment after there's music), asleep and not placed on screen, so the first
+        // drag up from the mini player has nothing to build and starts moving on the very first frame.
+        var playerWarm by remember { mutableStateOf(false) }
+        LaunchedEffect(player.hasMedia) { if (player.hasMedia && !playerWarm) { delay(1200); playerWarm = true } }
+        if (sheetVisible || (playerWarm && player.hasMedia)) {
             // Added when the player appears, so it's the newest Back handler and wins over the page underneath
             // (Search clearing its query, going back a page); glass sheets inside the player still come first.
             BackHandler(enabled = showPlayer) { showPlayer = false }
-            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+            androidx.compose.foundation.layout.BoxWithConstraints(
+                Modifier.fillMaxSize().layout { m, c ->
+                    val p = m.measure(c)
+                    // Hidden: measured (so it's ready) but not placed, so it's neither drawn nor touchable.
+                    layout(p.width, p.height) { if (sheetVisible) p.place(0, 0) }
+                },
+            ) {
+              androidx.compose.runtime.CompositionLocalProvider(com.sonora.player.ui.player.LocalPlayerAwake provides sheetVisible) {
                 val h = constraints.maxHeight.toFloat().coerceAtLeast(1f)
                 NowPlayingScreen(
                     vm, actions,
@@ -595,13 +644,28 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
                         showPlayer = !close
                         scope.launch { sheet.animateTo(if (close) 0f else 1f, sheetSpring) }
                     },
+                    // Morph: the player is the dock's glass grown to fill the screen. Clipped to the growing glass,
+                    // its top riding the glass's top edge, fading up from clear so the dock seems to swell into it.
+                    coverAlpha = { ((sheet.value - 0.88f) / 0.1f).coerceIn(0f, 1f) },
                     modifier = Modifier.graphicsLayer {
-                        translationY = (1f - sheet.value) * h
-                        val r = (1f - sheet.value) * 40.dp.toPx()
-                        shape = RoundedCornerShape(r, r, 0f, 0f)
-                        clip = sheet.value < 1f
+                        val p = sheet.value.coerceIn(0f, 1f)
+                        if (p >= 0.999f) { clip = false; translationY = 0f; alpha = 1f; return@graphicsLayer }
+                        val r = com.sonora.player.ui.fluid.morphRect(p, size)
+                        translationY = r.top
+                        shape = com.sonora.player.ui.fluid.InsetRoundShape(
+                            androidx.compose.ui.geometry.Rect(r.left, 0f, r.right, r.height),
+                            androidx.compose.ui.util.lerp(com.sonora.player.ui.fluid.MorphGeom.dockRadius, 0f, com.sonora.player.ui.fluid.morphEase(p)),
+                        )
+                        clip = true
+                        alpha = (p / 0.3f).coerceIn(0f, 1f)
                     },
                 )
+                // The cover flies from the mini player up into place (and back down when closing).
+                val coverW = constraints.maxWidth.toFloat()
+                com.sonora.player.ui.fluid.FlyingCover(player.artUri, { sheet.value }) {
+                    androidx.compose.ui.geometry.Rect(0f, 0f, coverW, coverW / 0.92f)
+                }
+              }
             }
         }
     }
@@ -626,16 +690,23 @@ private fun AppNavHost(nav: NavHostController, actions: UiActions, modifier: Mod
     fun androidx.compose.animation.AnimatedContentTransitionScope<androidx.navigation.NavBackStackEntry>.betweenTabs() =
         initialState.destination.route in tabRoutes && targetState.destination.route in tabRoutes
     val backEase = androidx.compose.animation.core.CubicBezierEasing(0.3f, 0f, 0.2f, 1f)
+    // Shared-element stage: covers fly from the card you tapped into the page it opens.
+    @OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
+    androidx.compose.animation.SharedTransitionLayout(modifier) {
+    androidx.compose.runtime.CompositionLocalProvider(com.sonora.player.ui.fluid.LocalSharedScope provides this) {
     NavHost(
-        nav, startDestination = Routes.HOME, modifier = modifier,
+        nav, startDestination = Routes.HOME, modifier = Modifier.fillMaxSize(),
         enterTransition = {
             if (betweenTabs()) androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(160)) +
                 androidx.compose.animation.scaleIn(androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 500f), initialScale = 0.97f)
-            else androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.spring(dampingRatio = 0.86f, stiffness = 420f, visibilityThreshold = androidx.compose.ui.unit.IntOffset(1, 1))) { it }
+            // A page opened from a tap pours out of that spot (see PourIn); this only keeps the swap going while it
+            // spreads, so the page underneath stays put until it's covered.
+            else androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(650), initialAlpha = 0.999f)
         },
         exitTransition = {
             if (betweenTabs()) androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(80))
-            else androidx.compose.animation.slideOutHorizontally(androidx.compose.animation.core.tween(240, easing = backEase)) { -it / 5 }
+            // The page underneath sinks back a little as the new one pours over it.
+            else androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(650, easing = backEase), targetScale = 0.94f)
         },
         // Going back is quick and plain: the page slides off fast, and the one underneath just slides back
         // into place (no slow fade-in).
@@ -648,9 +719,10 @@ private fun AppNavHost(nav: NavHostController, actions: UiActions, modifier: Mod
             else androidx.compose.animation.slideOutHorizontally(androidx.compose.animation.core.tween(220, easing = backEase)) { it }
         },
     ) {
-        page(Routes.HOME) { HomeScreen(vm, actions) }
-        page(Routes.LIBRARY) { LibraryScreen(vm, actions) }
-        page(Routes.SEARCH) { SearchScreen(vm, actions) }
+        page(Routes.HOME) { TabsPager(vm, actions) }
+        // Search and Library live in the strip on the root page; a direct route there just flows to them.
+        page(Routes.LIBRARY) { LaunchedEffect(Unit) { actions.tab(Routes.LIBRARY) } }
+        page(Routes.SEARCH) { LaunchedEffect(Unit) { actions.tab(Routes.SEARCH) } }
         page(Routes.SETTINGS) { SettingsScreen(vm, actions) }
         page(Routes.EQUALIZER) { EqualizerScreen(vm, actions) }
         page(Routes.YOUTUBE) { YouTubeScreen(vm, actions) }
@@ -680,10 +752,13 @@ private fun AppNavHost(nav: NavHostController, actions: UiActions, modifier: Mod
             PlaylistScreen(vm, it.arguments?.getLong("id") ?: 0, actions)
         }
     }
+    }
+    }
 }
 
 // Stiff and critically damped: the player snaps open/closed in about a quarter of a second, no bounce.
-private val sheetSpring = androidx.compose.animation.core.spring<Float>(dampingRatio = 1f, stiffness = 900f, visibilityThreshold = 0.002f)
+// Soft and quick, with the faintest settle: the glass lands rather than stops.
+private val sheetSpring = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.86f, stiffness = 420f, visibilityThreshold = 0.002f)
 
 /** Hairline rim that catches light along the top of glass capsules, like iOS. */
 @Composable
@@ -767,6 +842,7 @@ private fun Dock(
                 else shape
             Column(
                 Modifier.fillMaxWidth()
+                    .morphDock(with(androidx.compose.ui.platform.LocalDensity.current) { 26.dp.toPx() })
                     .shadow(12.dp, dockShape, ambientColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f), spotColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f))
                     .clip(dockShape)
                     .hazeBlur(dev.chrisbanes.haze.HazeInput.Sources(haze), glass)
@@ -790,7 +866,10 @@ private fun Dock(
                         .moatRing(
                             progress = { progress }, color = { ring }, track = ringTrack,
                             radius = { (26.dp + (bite - 59.dp) / 2).toPx() },
+                            pulse = com.sonora.player.ui.fluid.LocalPulse.current,
                         )
+                        // The button breathes with the music, inside its moat.
+                        .then(Modifier.breathe(com.sonora.player.ui.fluid.LocalPulse.current, amount = 0.05f, kick = 0.04f))
                         .shadow(8.dp, CircleShape, ambientColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.4f), spotColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.4f))
                         .onPressChange { pressed = it }
                         .bounceClick("Play or pause", shape = CircleShape) { connection.togglePlay() }
@@ -824,7 +903,9 @@ private fun CollapsedDock(
 ) {
     val entry by nav.currentBackStackEntryAsState()
     val current = entry?.destination?.route
-    val here = tabs.firstOrNull { it.route == current } ?: tabs[0]
+    val stripPager = com.sonora.player.ui.fluid.LocalTabPager.current
+    val here = (if (current == Routes.HOME && stripPager != null) tabs.getOrNull(stripPager.targetPage) else null)
+        ?: tabs.firstOrNull { it.route == current } ?: tabs[0]
     val other = if (here.route == Routes.SEARCH) tabs[0] else tabs.first { it.route == Routes.SEARCH }
     Row(
         Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 8.dp).height(60.dp)
@@ -850,9 +931,12 @@ private fun CollapsedDock(
         val ring by rememberArtAccent(state.artUri)
         val ringTrack = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
         Box(Modifier.weight(1f).height(60.dp)) {
-        GlassBubble(Modifier.fillMaxSize().padding(end = 26.dp), cradle, haze, glass, onOpen) {
+        GlassBubble(
+            Modifier.fillMaxSize().padding(end = 26.dp).morphDock(with(androidx.compose.ui.platform.LocalDensity.current) { 30.dp.toPx() }),
+            cradle, haze, glass, onOpen,
+        ) {
             Row(Modifier.fillMaxSize().padding(start = 9.dp, end = 38.dp), verticalAlignment = Alignment.CenterVertically) {
-                Artwork(state.artUri, Modifier.size(42.dp), CircleShape)
+                Artwork(state.artUri, Modifier.size(42.dp).morphArt(), CircleShape)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
@@ -875,7 +959,9 @@ private fun CollapsedDock(
                     .moatRing(
                         progress = { progress }, color = { ring }, track = ringTrack,
                         radius = { ((26.dp + cradleR.coerceAtLeast(31.dp)) / 2).toPx() },
+                        pulse = com.sonora.player.ui.fluid.LocalPulse.current,
                     )
+                    .then(Modifier.breathe(com.sonora.player.ui.fluid.LocalPulse.current, amount = 0.05f, kick = 0.04f))
                     .shadow(8.dp, CircleShape, ambientColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.4f), spotColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.4f))
                     .onPressChange { pressed = it }
                     .bounceClick("Play or pause", shape = CircleShape) { connection.togglePlay() }
@@ -921,7 +1007,8 @@ private fun DockTabs(nav: NavHostController, actions: UiActions) {
     // Off a tab (e.g. an album page), the last tab you were on stays selected. Remembered after composing,
     // never written during it.
     val lastTab = remember { intArrayOf(0) }
-    val idx = tabs.indexOfFirst { it.route == current }
+    val pager = com.sonora.player.ui.fluid.LocalTabPager.current
+    val idx = if (current == Routes.HOME && pager != null) pager.targetPage else tabs.indexOfFirst { it.route == current }
     val sel = if (idx >= 0) idx else lastTab[0]
     androidx.compose.runtime.SideEffect { lastTab[0] = sel }
     // Waterline: the selected tab sits in a drop of water that flows to the tab you pick.
@@ -937,6 +1024,8 @@ private fun DockTabs(nav: NavHostController, actions: UiActions) {
     com.sonora.player.ui.components.WaterlineTabs(
         waterTabs, sel, onSelect = { actions.tab(tabs[it].route) }, dark = dark,
         modifier = Modifier.fillMaxWidth().height(58.dp),
+        // While you swipe between tabs, the drop flows along under your finger.
+        follow = pager?.let { p -> { if (current == Routes.HOME) p.currentPage + p.currentPageOffsetFraction else Float.NaN } },
     )
 }
 
@@ -976,40 +1065,61 @@ private fun rememberArtAccent(uri: android.net.Uri?): androidx.compose.runtime.S
 
 @Composable
 private fun NowPlayingRow(state: PlayerState, connection: PlayerConnection, onOpen: () -> Unit, inBite: Boolean = false) {
+    val sheetDrag = com.sonora.player.ui.fluid.LocalSheetDrag.current
     // Polled often enough to look continuous, with no animation left running. Under the full player the
     // line can't be seen, so it stops polling until the player is pulled down again.
     val smooth by rememberSongProgress(state, connection)
     val bar by rememberArtAccent(state.artUri)
-    // Swipe left/right to change song, swipe up to open the player.
-    var dragX by remember { mutableStateOf(0f) }
+    // Swipe left/right: the song slides with your finger and the next one slides in beside it. Swipe up: the mini
+    // player grows into the full player.
+    val swipe = com.sonora.player.ui.fluid.rememberTrackSwipe(state, connection)
     Column(
         Modifier.fillMaxWidth()
             .clickable(onClick = onOpen)
-            .pointerInput(Unit) {
-                detectHorizontalDragGestures(
-                    onDragEnd = {
-                        if (dragX < -160f) connection.next() else if (dragX > 160f) connection.previous()
-                        dragX = 0f
-                    },
-                    onDragCancel = { dragX = 0f },
-                    onHorizontalDrag = { ch, dx -> ch.consume(); dragX += dx },
-                )
-            }
-            .pointerInput(Unit) {
+            .trackSwipe(swipe)
+            .pointerInput(sheetDrag) {
+                // Drag it up and the mini player grows into the full player under your finger.
                 var dy = 0f
+                val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
                 detectVerticalDragGestures(
-                    onDragStart = { dy = 0f },
-                    onDragEnd = { if (dy < -50f) onOpen() },
-                    onVerticalDrag = { ch, d -> ch.consume(); dy += d },
+                    onDragStart = { dy = 0f; tracker.resetTracking() },
+                    onDragEnd = {
+                        val v = tracker.calculateVelocity().y
+                        if (sheetDrag != null) sheetDrag.end(v) else if (dy < -50f) onOpen()
+                    },
+                    onDragCancel = { sheetDrag?.end(0f) },
+                    onVerticalDrag = { ch, d ->
+                        ch.consume(); dy += d
+                        tracker.addPosition(ch.uptimeMillis, androidx.compose.ui.geometry.Offset(0f, dy))
+                        sheetDrag?.drag(d)
+                    },
                 )
             },
     ) {
-        Row(
+        Box(Modifier.fillMaxWidth().height(60.dp).clipToBounds()) {
+        // The neighbour that slides in beside the current song while you swipe.
+        val peek = if (swipe.offset.value < 0f) swipe.nextEntry else if (swipe.offset.value > 0f) swipe.prevEntry else null
+        if (peek != null) Row(
             Modifier.fillMaxWidth().height(60.dp).padding(start = 10.dp, end = if (inBite) 66.dp else 4.dp)
-                .graphicsLayer { translationX = dragX * 0.35f; alpha = 1f - (kotlin.math.abs(dragX) / 700f).coerceAtMost(0.6f) },
+                .graphicsLayer {
+                    val o = swipe.offset.value
+                    translationX = if (o < 0f) o + size.width else o - size.width
+                },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Artwork(state.artUri, Modifier.size(42.dp), RoundedCornerShape(8.dp))
+            Artwork(peek.artUri, Modifier.size(42.dp), RoundedCornerShape(8.dp))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(peek.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                Text(peek.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().height(60.dp).padding(start = 10.dp, end = if (inBite) 66.dp else 4.dp)
+                .graphicsLayer { translationX = swipe.offset.value },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Artwork(state.artUri, Modifier.size(42.dp).then(Modifier.morphArt()), RoundedCornerShape(8.dp))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
@@ -1026,6 +1136,7 @@ private fun NowPlayingRow(state: PlayerState, connection: PlayerConnection, onOp
             }
             Box(Modifier.size(48.dp).bounceClick("Next") { connection.next() }, contentAlignment = Alignment.Center) { LIcon(L.drawable.lucide_ic_skip_forward, "Next", size = 22.dp) }
         }
+        }
         // Divider between the song and the tabs; the played part is drawn in the artwork's colour.
         androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(2.dp)) {
             val y = size.height / 2
@@ -1037,11 +1148,52 @@ private fun NowPlayingRow(state: PlayerState, connection: PlayerConnection, onOp
     }
 }
 
+/**
+ * Home, Search and Library side by side: swipe anywhere a list doesn't scroll sideways and the pages follow your
+ * finger. A page in motion shrinks a touch and rounds its corners, like a card being slid, and settles flat.
+ */
+@Composable
+private fun TabsPager(vm: MainViewModel, actions: UiActions) {
+    val pager = com.sonora.player.ui.fluid.LocalTabPager.current ?: run { HomeScreen(vm, actions); return }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    // Back on Search or Library goes to Home first.
+    BackHandler(enabled = pager.currentPage != 0) { scope.launch { pager.animateScrollToPage(0) } }
+    // The neighbouring tabs stay built, so a swipe never waits for a page to be made.
+    androidx.compose.foundation.pager.HorizontalPager(pager, Modifier.fillMaxSize(), key = { it }, beyondViewportPageCount = 1) { page ->
+        androidx.compose.runtime.CompositionLocalProvider(com.sonora.player.ui.fluid.LocalTabActive provides (pager.currentPage == page)) {
+            Box(
+                Modifier.fillMaxSize()
+                    .graphicsLayer {
+                        val off = (pager.currentPage - page) + pager.currentPageOffsetFraction
+                        val a = kotlin.math.abs(off).coerceIn(0f, 1f)
+                        if (a < 0.001f) { clip = false; return@graphicsLayer }
+                        val k = (a * 4f).coerceAtMost(1f)
+                        scaleX = 1f - 0.07f * a; scaleY = 1f - 0.07f * a
+                        shape = RoundedCornerShape(30.dp.toPx() * k)
+                        clip = true
+                    }
+                    .background(MaterialTheme.colorScheme.background),
+            ) {
+                when (page) {
+                    0 -> HomeScreen(vm, actions)
+                    1 -> SearchScreen(vm, actions)
+                    else -> LibraryScreen(vm, actions)
+                }
+            }
+        }
+    }
+}
+
 /** A navigation destination drawn on the page colour, so it covers the page underneath while sliding. */
 private fun androidx.navigation.NavGraphBuilder.page(
     route: String,
     arguments: List<androidx.navigation.NamedNavArgument> = emptyList(),
     content: @Composable (androidx.navigation.NavBackStackEntry) -> Unit,
 ) = composable(route, arguments) { entry ->
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { content(entry) }
+    androidx.compose.runtime.CompositionLocalProvider(com.sonora.player.ui.fluid.LocalNavScope provides this) {
+        // Pages (not the tabs) pour out of the spot you tapped to open them.
+        com.sonora.player.ui.fluid.PourIn(entry.id, enabled = route !in setOf(Routes.HOME, Routes.SEARCH, Routes.LIBRARY)) {
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { content(entry) }
+        }
+    }
 }
