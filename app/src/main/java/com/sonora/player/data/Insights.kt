@@ -85,8 +85,10 @@ object InsightsEngine {
             )
         }
 
-        // Daily buckets up to 90 days; weekly beyond that.
-        val bucket = if (days != null && days <= 90) DAY else 7 * DAY
+        // Daily buckets up to 90 days; weekly beyond that, and wider still for long histories so that at most 120
+        // bars cover the whole period (otherwise everything after bar 120 would pile into the last one).
+        val bucket = if (days != null && days <= 90) DAY
+        else maxOf(7 * DAY, ((span + 119 * DAY) / 120 + DAY - 1) / DAY * DAY)
         val buckets = ((now - start) / bucket + 1).toInt().coerceIn(1, 120)
         val time = FloatArray(buckets)
         val plays = FloatArray(buckets)

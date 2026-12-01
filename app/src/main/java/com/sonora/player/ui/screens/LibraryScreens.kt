@@ -47,6 +47,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -147,7 +148,9 @@ private fun SongsTab(vm: MainViewModel, actions: UiActions) {
     Box(Modifier.fillMaxSize()) {
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = com.sonora.player.ui.components.bottomBarSpace())) {
         item(key = "hero") {
+            val player by vm.player.collectAsStateWithLifecycle()
             TabHero(
+                playingHere = player.isPlaying && player.songId != null,
                 arts = recent.map { it.artUri }, label = "ON THIS PHONE", big = "${songs.size}", unit = if (songs.size == 1) "song" else "songs",
                 line = heroLine,
                 primary = "Shuffle all" to { vm.shuffle(songs) }, primaryIcon = L.drawable.lucide_ic_shuffle,
@@ -857,6 +860,8 @@ fun TabHero(
     secondary: Pair<String, () -> Unit>? = null,
     secondaryIcon: Int = L.drawable.lucide_ic_play,
     inset: androidx.compose.ui.unit.Dp = 16.dp,
+    /** Music from here is playing right now: the bite says so, with bars that move to it. */
+    playingHere: Boolean = false,
 ) {
     val white = Color.White
     val mosaic = arts.distinct().take(6)
@@ -910,12 +915,36 @@ fun TabHero(
             Modifier.align(Alignment.TopEnd).width(150.dp).height(40.dp),
             horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
         ) {
-            LIcon(L.drawable.lucide_ic_smartphone, null, tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f), size = 14.dp)
-            Spacer(Modifier.width(6.dp))
-            Text(
-                label.lowercase().replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.SemiBold, maxLines = 1,
-            )
+            androidx.compose.animation.AnimatedContent(playingHere, label = "biteLabel") { live ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (live) LiveBars(MaterialTheme.colorScheme.primary)
+                    else LIcon(L.drawable.lucide_ic_smartphone, null, tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f), size = 14.dp)
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        if (live) "Playing here" else label.lowercase().replaceFirstChar { it.uppercase() },
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Three little bars bouncing out of step, like a level meter: "this is playing". */
+@Composable
+private fun LiveBars(color: Color) {
+    val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "bars")
+    val phase by t.animateFloat(
+        0f, (2 * Math.PI).toFloat(),
+        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(900, easing = androidx.compose.animation.core.LinearEasing)),
+        label = "barsPhase",
+    )
+    androidx.compose.foundation.Canvas(Modifier.size(14.dp)) {
+        val w = size.width / 5
+        for (i in 0 until 3) {
+            val h = size.height * (0.35f + 0.65f * (0.5f + 0.5f * kotlin.math.sin(phase * (i + 1) + i * 1.9f)))
+            drawRoundRect(color, androidx.compose.ui.geometry.Offset(i * 2 * w, size.height - h), androidx.compose.ui.geometry.Size(w, h), androidx.compose.ui.geometry.CornerRadius(w / 2))
         }
     }
 }

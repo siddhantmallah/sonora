@@ -18,6 +18,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -167,7 +168,16 @@ class DlnaPlayer(
     data class Remote(val url: String, val title: String, val artist: String, val art: String?, val mime: String)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private var items: List<MediaItem> = emptyList()
+    /** All talk with the TV goes through one thread, in order: stop / set / play of one song never interleaves with
+     *  the next one's (a fast double-skip would otherwise leave the TV on the wrong song). */
+    private val tvExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val tv = tvExecutor.asCoroutineDispatcher()
+    /** Bumped by every [load]: a poll answer or a delayed seek from before it is about the previous song. */
+    @Volatile private var loadGen = 0
+
+    /** A queue entry; the uid stays with the song when the queue is edited, so Media3 sees the same item. */
+    private class Entry(val item: MediaItem) { val uid = Any() }
+    private var items: List<Entry> = emptyList()
     private var index = 0
     private var playWhenReady = false
     private var playbackState = Player.STATE_IDLE
@@ -190,9 +200,9 @@ class DlnaPlayer(
             Player.COMMAND_SET_MEDIA_ITEM, Player.COMMAND_CHANGE_MEDIA_ITEMS, Player.COMMAND_GET_TIMELINE,
             Player.COMMAND_GET_CURRENT_MEDIA_ITEM, Player.COMMAND_GET_METADATA,
         ).build()
-        val playlist = items.mapIndexed { i, m ->
-            MediaItemData.Builder(m.mediaId.ifEmpty { "item$i" } + "#" + i)
-                .setMediaItem(m)
+        val playlist = items.mapIndexed { i, e ->
+            MediaItemData.Builder(e.uid)
+                .setMediaItem(e.item)
                 .setDurationUs(if (i == index && durationMs != C.TIME_UNSET) durationMs * 1000 else C.TIME_UNSET)
                 .setIsSeekable(true)
                 .build()
@@ -213,11 +223,70 @@ class DlnaPlayer(
         if (playing) positionMs + (SystemClock.elapsedRealtime() - positionAt) else positionMs
 
     override fun handleSetMediaItems(mediaItems: MutableList<MediaItem>, startIndex: Int, startPositionMs: Long): ListenableFuture<*> {
-        items = mediaItems.toList()
+        items = mediaItems.map { Entry(it) }
         index = if (startIndex == C.INDEX_UNSET) 0 else startIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0))
         positionMs = if (startPositionMs == C.TIME_UNSET) 0 else startPositionMs
         positionAt = SystemClock.elapsedRealtime()
+        durationMs = C.TIME_UNSET
         if (playbackState != Player.STATE_IDLE) load(positionMs)
+        return Futures.immediateVoidFuture()
+    }
+
+    // Queue edits (Play next, Add to queue, remove, reorder) while casting: the TV keeps playing the current song.
+
+    override fun handleAddMediaItems(index: Int, mediaItems: MutableList<MediaItem>): ListenableFuture<*> {
+        val at = index.coerceIn(0, items.size)
+        val wasEmpty = items.isEmpty()
+        items = items.toMutableList().apply { addAll(at, mediaItems.map { Entry(it) }) }
+        if (!wasEmpty && at <= this.index) this.index += mediaItems.size
+        return Futures.immediateVoidFuture()
+    }
+
+    override fun handleRemoveMediaItems(fromIndex: Int, toIndex: Int): ListenableFuture<*> {
+        val from = fromIndex.coerceIn(0, items.size)
+        val to = toIndex.coerceIn(from, items.size)
+        if (from == to) return Futures.immediateVoidFuture()
+        val removedCurrent = index in from until to
+        items = items.toMutableList().apply { subList(from, to).clear() }
+        when {
+            index >= to -> index -= to - from
+            removedCurrent -> {
+                durationMs = C.TIME_UNSET
+                if (from < items.size) {
+                    // The song after the removed ones takes over.
+                    index = from
+                    if (playbackState != Player.STATE_IDLE) load(0)
+                } else {
+                    // Removed up to the end: nothing left to play.
+                    index = (items.size - 1).coerceAtLeast(0)
+                    loadGen++
+                    playing = false
+                    if (playbackState != Player.STATE_IDLE) playbackState = Player.STATE_ENDED
+                    io { control.stop() }
+                }
+            }
+        }
+        return Futures.immediateVoidFuture()
+    }
+
+    override fun handleMoveMediaItems(fromIndex: Int, toIndex: Int, newIndex: Int): ListenableFuture<*> {
+        val from = fromIndex.coerceIn(0, items.size)
+        val to = toIndex.coerceIn(from, items.size)
+        val n = to - from
+        if (n == 0) return Futures.immediateVoidFuture()
+        val list = items.toMutableList()
+        val moved = list.subList(from, to).toList()
+        list.subList(from, to).clear()
+        val dest = newIndex.coerceIn(0, list.size)
+        list.addAll(dest, moved)
+        items = list
+        // Follow the current song to where it now sits.
+        index = if (index in from until to) dest + (index - from) else {
+            var i = index
+            if (i >= to) i -= n
+            if (i >= dest) i += n
+            i
+        }
         return Futures.immediateVoidFuture()
     }
 
@@ -259,13 +328,15 @@ class DlnaPlayer(
         val c = control
         CoroutineScope(Dispatchers.IO).launch { runCatching { c.stop() } }
         scope.cancel()
+        tvExecutor.shutdown()
         return Futures.immediateVoidFuture()
     }
 
     /** Sends the current item to the TV, then starts it (and seeks) if we should be playing. */
     private fun load(startMs: Long) {
-        val item = items.getOrNull(index) ?: return
-        val r = describe(item)
+        val entry = items.getOrNull(index) ?: return
+        val r = describe(entry.item)
+        val gen = ++loadGen
         started = false
         playbackState = Player.STATE_BUFFERING
         positionMs = startMs; positionAt = SystemClock.elapsedRealtime(); playing = false
@@ -275,7 +346,8 @@ class DlnaPlayer(
             runCatching { control.stop() }
             control.setUri(r.url, r.title, r.artist, r.art, r.mime)
             if (playWhenReady) control.play()
-            if (startMs > 2_000) { delay(1200); runCatching { control.seek(startMs) } }
+            // Skip the delayed seek if another song was loaded meanwhile (it would land on that one).
+            if (startMs > 2_000) { delay(1200); if (gen == loadGen) runCatching { control.seek(startMs) } }
         }
         startPolling()
     }
@@ -290,7 +362,11 @@ class DlnaPlayer(
         poll = scope.launch {
             while (isActive) {
                 delay(1000)
-                val snap = withContext(Dispatchers.IO) { runCatching { control.state() to control.position() }.getOrNull() } ?: continue
+                val gen = loadGen
+                val snap = withContext(tv) { runCatching { control.state() to control.position() }.getOrNull() } ?: continue
+                // A song was loaded while the TV was answering: this answer (e.g. PLAYING) is about the previous one,
+                // and taking it would mark the new song started, so the stop that loading it causes looks like an end.
+                if (gen != loadGen) continue
                 val (state, pos) = snap
                 pos.first?.let { positionMs = it; positionAt = SystemClock.elapsedRealtime() }
                 pos.second?.takeIf { it > 0 }?.let { durationMs = it }
@@ -310,6 +386,6 @@ class DlnaPlayer(
     }
 
     private fun io(block: suspend () -> Unit) {
-        scope.launch(Dispatchers.IO) { runCatching { block() }.onFailure { Log.d("SonoraDlna", "control: ${it.message}") } }
+        scope.launch(tv) { runCatching { block() }.onFailure { Log.d("SonoraDlna", "control: ${it.message}") } }
     }
 }

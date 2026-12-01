@@ -310,19 +310,35 @@ fun YtBrowseScreen(vm: MainViewModel, browseId: String, actions: UiActions) {
     val isArtist = browseId.startsWith("UC")
 
     LaunchedEffect(browseId) {
-        state = runCatching { vm.yt.browse(browseId) }.fold({ token = it.continuation; Load.Ready(it) }, { Load.Error(it.message ?: "Couldn't load") })
+        state = try {
+            vm.yt.browse(browseId).also { token = it.continuation }.let { Load.Ready(it) }
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Load.Error(e.message ?: "Couldn't load")
+        }
     }
     // Infinite scroll for long playlists (e.g. thousands of liked songs).
     val nearEnd by remember { derivedStateOf { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index?.let { it >= list.layoutInfo.totalItemsCount - 6 } == true } }
-    LaunchedEffect(nearEnd, token) {
-        val t = token
-        if (nearEnd && t != null && !loadingMore && !isArtist) {
+    // One long-lived collector (not an effect keyed on nearEnd): the spinner row added while loading, or a small
+    // scroll back up, flips nearEnd and must not cancel the page that's on its way (that used to drop the token
+    // and end the list for good).
+    LaunchedEffect(browseId) {
+        if (isArtist) return@LaunchedEffect
+        androidx.compose.runtime.snapshotFlow { if (nearEnd) token else null }.collect { t ->
+            if (t == null) return@collect
             loadingMore = true
-            runCatching { vm.yt.more(t) }.onSuccess { more ->
+            try {
+                val more = vm.yt.more(t)
                 extra += more.allSongs
                 token = more.continuation?.takeIf { it != t }
-            }.onFailure { token = null }
-            loadingMore = false
+            } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                token = null
+            } finally {
+                loadingMore = false
+            }
         }
     }
 
@@ -416,7 +432,7 @@ fun YtBrowseScreen(vm: MainViewModel, browseId: String, actions: UiActions) {
         when (val s = state) {
             is Load.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             is Load.Error -> EmptyState(L.drawable.lucide_ic_wifi_off, "Couldn't load this page", s.message) {
-                com.sonora.player.ui.components.AppButton(onClick = { state = Load.Loading; scope.launch { state = runCatching { vm.yt.browse(browseId) }.fold({ Load.Ready(it) }, { Load.Error(it.message ?: "") }) } }) { Text("Retry") }
+                com.sonora.player.ui.components.AppButton(onClick = { state = Load.Loading; scope.launch { state = runCatching { vm.yt.browse(browseId) }.fold({ token = it.continuation; Load.Ready(it) }, { Load.Error(it.message ?: "") }) } }) { Text("Retry") }
             }
             is Load.Ready -> {
                 val page = s.data

@@ -21,6 +21,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -173,7 +174,9 @@ fun BoxScope.EdgeBubble(
                 val p = measurable.measure(constraints)
                 val g = grow.value.coerceAtLeast(0f)
                 val w = (p.width * g).roundToInt().coerceAtLeast(0)
-                layout(w, p.height) { p.placeRelative(w - p.width, 0) }
+                // The slot is [w] wide at the end edge; the bubble starts at the slot's start, so the rest of it is
+                // still past the edge, off screen. Overshooting (w wider than the bubble) keeps it glued to the edge.
+                layout(w, p.height) { p.placeRelative((w - p.width).coerceAtLeast(0), 0) }
             }
             .graphicsLayer {
                 // A touch of squash as it stretches: taller when narrow, settling round.
@@ -295,3 +298,43 @@ class CradleShape(private val bite: Dp, private val fillet: Dp) : Shape {
         Outline.Generic(path)
     }
 }
+
+// ---------------------------------------------------------------- what the moat says
+
+/**
+ * A ring of light in the moat between a bite and the round button nested in it, so the gap says something: how far
+ * through the song you are, or how long until the next one. Drawn behind the button and centred on it; [radius] (px)
+ * follows the liquid, so the ring is squeezed under the button when the bite closes in around it.
+ */
+fun Modifier.moatRing(
+    progress: () -> Float,
+    color: () -> Color,
+    track: Color,
+    radius: androidx.compose.ui.unit.Density.() -> Float,
+    stroke: Dp = 2.5.dp,
+): Modifier = this.then(
+    Modifier.drawBehind {
+        val r = radius(this)
+        if (r <= 0f) return@drawBehind
+        val s = stroke.toPx()
+        drawCircle(track, r, center, style = androidx.compose.ui.graphics.drawscope.Stroke(s))
+        val p = progress().coerceIn(0f, 1f)
+        if (p > 0.002f) drawArc(
+            color(), -90f, 360f * p, useCenter = false,
+            topLeft = Offset(center.x - r, center.y - r), size = Size(2 * r, 2 * r),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(s, cap = androidx.compose.ui.graphics.StrokeCap.Round),
+        )
+    },
+)
+
+/**
+ * 0 while the music plays, easing to 1 when it pauses: a paused bite settles in a little closer around its button,
+ * like liquid coming to rest, and opens again with a wobble when the music starts.
+ */
+@Composable
+fun rememberSettle(playing: Boolean): androidx.compose.runtime.State<Float> =
+    androidx.compose.animation.core.animateFloatAsState(
+        if (playing) 0f else 1f,
+        if (playing) spring(dampingRatio = 0.4f, stiffness = 220f) else spring(dampingRatio = 0.9f, stiffness = 120f),
+        label = "settle",
+    )

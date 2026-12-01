@@ -270,7 +270,10 @@ object Trip {
 
     /** Plans the route from where you are; returns an error message or null. */
     suspend fun go(dest: Place, bike: Boolean, fromLat: Double, fromLon: Double): String? {
+        // A new trip: any reroute still on its way for the old one is dropped when it lands.
+        val mine = ++generation
         val t = route(dest, bike, fromLat, fromLon) ?: return "Couldn't find a route there"
+        if (mine != generation) return null
         _state.value = t
         lastRoute = System.currentTimeMillis()
         offCount = 0
@@ -278,7 +281,10 @@ object Trip {
         return null
     }
 
-    fun end() { _state.value = null }
+    fun end() { generation++; _state.value = null }
+
+    /** Bumped whenever a trip starts or ends, so slow background work for an earlier trip can tell it's stale. */
+    private var generation = 0
 
     // Recent and saved places live on the phone only.
     private fun load(context: android.content.Context, key: String): List<Place> = runCatching {
@@ -357,8 +363,11 @@ object Trip {
         if (offCount >= 4 && System.currentTimeMillis() - lastRoute > 45_000 && !t.rerouting) {
             lastRoute = System.currentTimeMillis()
             _state.value = _state.value?.copy(rerouting = true)
+            val gen = generation
             scope.launch {
                 val again = route(t.dest, t.bike, loc.latitude, loc.longitude)
+                // Ended, or a new destination picked, while this was on its way: leave that alone.
+                if (gen != generation) return@launch
                 _state.value = again ?: _state.value?.copy(rerouting = false)
                 offCount = 0
                 if (again != null) findTolls()
@@ -408,7 +417,8 @@ object Trip {
             }
             // Plazas are often several booths side by side: merge those within 300 m.
             val merged = found.sorted().fold(mutableListOf<Double>()) { acc, d -> if (acc.isEmpty() || d - acc.last() > 300) acc.add(d); acc }
-            withContext(Dispatchers.Main) { _state.value = _state.value?.copy(tolls = merged) }
+            // Only onto the route these were found for (not a newer route or another trip).
+            withContext(Dispatchers.Main) { _state.value?.takeIf { it.lats === t.lats }?.let { _state.value = it.copy(tolls = merged) } }
         }
     }
 

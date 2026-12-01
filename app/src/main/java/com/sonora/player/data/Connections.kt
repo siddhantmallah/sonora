@@ -6,7 +6,9 @@ import android.util.Base64
 import androidx.compose.runtime.Immutable
 import com.sonora.player.data.db.ExternalDao
 import com.sonora.player.data.db.ExternalPlayEntity
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
@@ -78,6 +80,34 @@ class ConnectionsRepository(private val context: Context, private val http: OkHt
 
     /** Imports a file (zip / json / csv) for [source]. Returns how many listens were added. */
     suspend fun import(source: String, uri: Uri): Int = withContext(Dispatchers.IO) {
+        // A file that can't be opened, a damaged zip or one too big to read is a message, not a crash.
+        val rows = try {
+            readRows(source, uri)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _status.value = "Couldn't read that file (${e.message ?: e.javaClass.simpleName})"
+            return@withContext 0
+        } catch (e: OutOfMemoryError) {
+            _status.value = "That file is too big to import"
+            return@withContext 0
+        }
+        val clean = rows.filter { it.title.isNotBlank() && it.playedAt > 0 }
+            .distinctBy { "${it.playedAt}|${it.title}" }
+        if (clean.isEmpty()) {
+            _status.value = "No listening history found in that file"
+            return@withContext 0
+        }
+        // An export is a full snapshot: replace the previous one, all at once and even if the screen closes meanwhile.
+        withContext(NonCancellable) { dao.replace(source, clean) }
+        _status.value = "Imported ${clean.size} listens from $source"
+        clean.size
+    }
+
+    /** For callers to report an import that failed outside [import]. */
+    fun reportError(message: String) { _status.value = message }
+
+    private fun readRows(source: String, uri: Uri): List<ExternalPlayEntity> {
         val name = uri.lastPathSegment.orEmpty().lowercase()
         val rows = ArrayList<ExternalPlayEntity>()
         context.contentResolver.openInputStream(uri)?.use { input ->
@@ -101,16 +131,7 @@ class ConnectionsRepository(private val context: Context, private val http: OkHt
                 rows += parse(source, name, BufferedReader(InputStreamReader(head, Charsets.UTF_8)).readText())
             }
         }
-        val clean = rows.filter { it.title.isNotBlank() && it.playedAt > 0 }
-            .distinctBy { "${it.playedAt}|${it.title}" }
-        if (clean.isEmpty()) {
-            _status.value = "No listening history found in that file"
-            return@withContext 0
-        }
-        dao.clear(source) // an export is a full snapshot: replace the previous one
-        clean.chunked(2000).forEach { dao.insertAll(it) }
-        _status.value = "Imported ${clean.size} listens from $source"
-        clean.size
+        return rows
     }
 
     private fun parse(source: String, name: String, text: String): List<ExternalPlayEntity> {
@@ -150,14 +171,20 @@ class ConnectionsRepository(private val context: Context, private val http: OkHt
         val lines = text.lineSequence().filter { it.isNotBlank() }.toList()
         if (lines.isEmpty()) return emptyList()
         val header = splitCsv(lines.first()).map { it.trim().lowercase() }
-        fun col(vararg names: String) = header.indexOfFirst { h -> names.any { h == it } }.takeIf { it >= 0 }
+        fun exact(vararg names: String) = header.indexOfFirst { h -> names.any { h == it } }.takeIf { it >= 0 }
+        fun col(vararg names: String) = exact(*names)
             ?: header.indexOfFirst { h -> names.any { n -> h.contains(n) } }.takeIf { it >= 0 }
-        var title = col("song name", "track name", "song title", "track title", "title", "track", "song", "content name")
+        val desc = exact("track description")
+        val titleNames = arrayOf("song name", "track name", "song title", "track title", "title", "track", "song", "content name")
+        // With an Apple-style "Track Description", a loose match would pick "Track Identifier" / "Track Reference"
+        // (numbers) as the title: only an exact title column wins over the description then.
+        var title = if (desc != null) exact(*titleNames) else col(*titleNames)
         var artist = col("artist name", "artist", "artists", "album artist")
         var album = col("album name", "album title", "album", "container description")
         var time = col("event start timestamp", "date played", "played at", "timestamp", "utc_time", "date", "time", "ts", "endtime")
         val dur = col("play duration milliseconds", "ms_played", "msplayed", "media duration in milliseconds", "listening time", "duration")
-        val desc = col("track description")
+        // A column named in milliseconds holds milliseconds even for short plays (9000 ms is 9 s, not 2.5 h).
+        val durInMs = dur != null && header[dur].let { "millisecond" in it || "ms_" in it || "msplayed" in it }
         var start = 1
         if (title == null && desc == null) {
             // Headerless Last.fm export: artist, album, track, date
@@ -176,7 +203,7 @@ class ConnectionsRepository(private val context: Context, private val http: OkHt
                 t = d.substringAfter(" - ")
             }
             if (t.isBlank()) continue
-            val ms = at(dur).toLongOrNull()?.let { if (it < 10_000) it * 1000 else it } ?: 180_000
+            val ms = at(dur).toLongOrNull()?.let { if (!durInMs && it < 10_000) it * 1000 else it } ?: 180_000
             out += ExternalPlayEntity(0, source, t, a, at(album).ifBlank { null }, time(at(time)).takeIf { it > 0 } ?: System.currentTimeMillis(), ms)
         }
         return out
@@ -206,10 +233,14 @@ class ConnectionsRepository(private val context: Context, private val http: OkHt
     private fun time(s: String): Long {
         val v = s.trim()
         if (v.isEmpty()) return 0
+        val zone = ZoneId.systemDefault()
+        // "20230115" (Apple Music's Date Played) is a date, not epoch seconds (which would land in 1970).
+        if (v.length == 8 && v.all(Char::isDigit) && (v.startsWith("19") || v.startsWith("20"))) {
+            runCatching { return LocalDate.parse(v, DateTimeFormatter.ofPattern("yyyyMMdd")).atStartOfDay(zone).plusHours(12).toInstant().toEpochMilli() }
+        }
         v.toLongOrNull()?.let { return if (it < 10_000_000_000L) it * 1000 else it }
         runCatching { return Instant.parse(v).toEpochMilli() }
         runCatching { return Instant.parse(v.replace(' ', 'T') + if (v.endsWith("Z")) "" else "Z").toEpochMilli() }
-        val zone = ZoneId.systemDefault()
         for (p in listOf("yyyy-MM-dd HH:mm", "yyyy-MM-dd HH:mm:ss", "dd MMM yyyy HH:mm", "dd MMM yyyy, HH:mm", "MM/dd/yyyy HH:mm", "dd/MM/yyyy HH:mm")) {
             runCatching { return LocalDateTime.parse(v, DateTimeFormatter.ofPattern(p, java.util.Locale.ENGLISH)).atZone(zone).toInstant().toEpochMilli() }
         }

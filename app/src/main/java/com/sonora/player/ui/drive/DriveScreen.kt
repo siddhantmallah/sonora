@@ -152,6 +152,8 @@ fun DriveScreen(vm: MainViewModel, actions: UiActions) {
     val askLocation = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         located = hasLocation(context)
         precise = hasPreciseLocation(context)
+        // Denied for good: Android no longer shows the dialog, so "Show a live map" would do nothing. Go to settings.
+        if (!located && locationBlocked(context)) openAppSettings(context)
     }
     // Precise location: Android asks once more; after that only the app's settings page can turn it on.
     val askPrecise: () -> Unit = {

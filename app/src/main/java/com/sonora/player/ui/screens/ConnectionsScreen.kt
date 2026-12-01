@@ -238,9 +238,15 @@ private fun ServiceSheet(vm: MainViewModel, s: Service, onDismiss: () -> Unit) {
         if (uri != null) {
             busy = true
             scope.launch {
-                vm.c.connections.import(s.id, uri)
-                busy = false
-                vm.loadFeed(force = true)
+                try {
+                    if (vm.c.connections.import(s.id, uri) > 0) vm.loadFeed(force = true)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    vm.c.connections.reportError("Import failed (${e.message ?: e.javaClass.simpleName})")
+                } finally {
+                    busy = false
+                }
             }
         }
     }

@@ -7,7 +7,11 @@ import android.os.Build
 import android.os.Looper
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 
 /** Speed (km/h) above which you're clearly in a car or on a bike, not walking or jogging. */
@@ -30,9 +34,16 @@ fun AutoDriveWatcher(active: Boolean, inDrive: Boolean, onDriving: () -> Unit) {
     val context = LocalContext.current
     val open = rememberUpdatedState(onDriving)
     val alreadyThere = rememberUpdatedState(inDrive)
-    DisposableEffect(active) {
+    // Re-checked every time Sonora comes back to the front, so allowing precise location (in Driving mode or in
+    // Android's settings) starts the watcher without waiting for playback to stop and start again.
+    var precise by remember { mutableStateOf(hasPreciseLocation(context)) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        precise = hasPreciseLocation(context)
+        onPauseOrDispose { }
+    }
+    DisposableEffect(active, precise) {
         // Approximate location has no speed, so this needs precise location.
-        if (!active || !hasPreciseLocation(context)) return@DisposableEffect onDispose { }
+        if (!active || !precise) return@DisposableEffect onDispose { }
         val lm = context.getSystemService(LocationManager::class.java) ?: return@DisposableEffect onDispose { }
         var fast = 0
         val listener = LocationListener { loc ->

@@ -64,13 +64,18 @@ import com.sonora.player.ui.MainActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicLong
 import com.composables.icons.lucide.R as L
 
 data class WidgetData(
@@ -104,34 +109,68 @@ object WidgetBridge {
         queue: List<String> = emptyList(),
     ) {
         val app = context.applicationContext
+        val mine = pushSeq.incrementAndGet()
         scope.launch {
-            val prev = _state.value
-            val same = artUri == prev.artUri && prev.art != null
-            val art = if (same) prev.art else crisp(Artwork.load(app, artUri, ART_PX))
-            val (backdrop, accent) = if (same) prev.backdrop to prev.accent else colours(art)
-            val next = WidgetData(title, artist, artUri, art, isPlaying, upNext, later, album, liked, backdrop, accent, queue)
-            if (next == prev) return@launch
-            _state.value = next
-            app.getSharedPreferences("widget", Context.MODE_PRIVATE).edit()
-                .putString("title", title).putString("artist", artist).putString("art", artUri?.toString())
-                .putString("next", upNext).putString("queue", queue.joinToString(QUEUE_SEP)).apply()
-            PlayerWidget().updateAll(app)
-            CoverWidget().updateAll(app)
+            // One push at a time, and only the newest: a track change fires several pushes, and an older one whose
+            // artwork loaded slowly must not land last and show the previous song (or the wrong play state).
+            pushLock.withLock {
+                if (mine != pushSeq.get()) return@withLock
+                val prev = _state.value
+                val look = if (artUri == prev.artUri && prev.art != null) Look(artUri, prev.art, prev.backdrop, prev.accent)
+                else lastLook?.takeIf { it.uri == artUri && it.art != null } ?: loadLook(app, artUri)
+                if (mine != pushSeq.get()) return@withLock // a newer push came in meanwhile; it reuses the artwork
+                val next = WidgetData(title, artist, artUri, look.art, isPlaying, upNext, later, album, liked, look.backdrop, look.accent, queue)
+                if (next == prev) return@withLock
+                _state.value = next
+                saveAndUpdate(app, title, artist, artUri, upNext, queue)
+            }
         }
+    }
+
+    private data class Look(val uri: Uri?, val art: Bitmap?, val backdrop: Bitmap?, val accent: Int)
+
+    private val pushLock = Mutex()
+    private val pushSeq = AtomicLong()
+    @Volatile private var lastLook: Look? = null
+
+    /**
+     * The cover and its colours. Loaded on the IO pool (artwork can come over the network) and given up after a
+     * while, so a stalled image host can't hold the widget back or tie up the app's compute threads.
+     */
+    private suspend fun loadLook(app: Context, uri: Uri?): Look {
+        val art = withTimeoutOrNull(ART_TIMEOUT_MS) {
+            scope.async(Dispatchers.IO) { runCatching { crisp(Artwork.load(app, uri, ART_PX)) }.getOrNull() }.await()
+        }
+        val (backdrop, accent) = colours(art)
+        return Look(uri, art, backdrop, accent).also { if (art != null) lastLook = it }
+    }
+
+    private const val ART_TIMEOUT_MS = 12_000L
+
+    private suspend fun saveAndUpdate(app: Context, title: String?, artist: String?, artUri: Uri?, upNext: String?, queue: List<String>) {
+        app.getSharedPreferences("widget", Context.MODE_PRIVATE).edit()
+            .putString("title", title).putString("artist", artist).putString("art", artUri?.toString())
+            .putString("next", upNext).putString("queue", queue.joinToString(QUEUE_SEP)).apply()
+        PlayerWidget().updateAll(app)
+        CoverWidget().updateAll(app)
     }
 
     suspend fun ensureRestored(context: Context) {
         if (restored || _state.value.title != null) return
         restored = true
-        val p = context.getSharedPreferences("widget", Context.MODE_PRIVATE)
+        val app = context.applicationContext
+        val p = app.getSharedPreferences("widget", Context.MODE_PRIVATE)
         val uri = p.getString("art", null)?.let(Uri::parse)
-        val art = withContext(Dispatchers.IO) { crisp(Artwork.load(context, uri, ART_PX)) }
-        val (backdrop, accent) = colours(art)
-        _state.value = WidgetData(
-            p.getString("title", null), p.getString("artist", null), uri, art, false, p.getString("next", null),
-            backdrop = backdrop, accent = accent,
-            queue = p.getString("queue", null)?.split(QUEUE_SEP)?.filter { it.isNotBlank() }.orEmpty(),
-        )
+        val look = loadLook(app, uri)
+        pushLock.withLock {
+            // The service may have pushed the live state while the cover loaded: never replace it with the saved one.
+            if (_state.value.title != null) return
+            _state.value = WidgetData(
+                p.getString("title", null), p.getString("artist", null), uri, look.art, false, p.getString("next", null),
+                backdrop = look.backdrop, accent = look.accent,
+                queue = p.getString("queue", null)?.split(QUEUE_SEP)?.filter { it.isNotBlank() }.orEmpty(),
+            )
+        }
     }
 
     /** Separates the saved queue's songs (a character no title contains). */

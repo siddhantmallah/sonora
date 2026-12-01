@@ -311,8 +311,13 @@ class SmartMixer(
     private fun mixTick(dt: Long, smart: Boolean) {
         val d = deck ?: return finish()
         if (blocked()) return finish()
-        // Pausing pauses both decks; the mix carries on where it was when you play again.
-        if (!main.playWhenReady) { if (d.isPlaying) d.pause(); return }
+        // Pausing pauses both decks; the mix carries on where it was when you play again. That includes a call or
+        // another app taking audio focus for a moment: the main player is only suppressed then, not paused, and the
+        // deck (which doesn't handle focus itself) must not keep playing over it.
+        if (!main.playWhenReady || main.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) {
+            if (d.isPlaying) d.pause()
+            return
+        }
         if (main.isPlaying && !d.isPlaying && d.playbackState == Player.STATE_READY) d.play()
         if (main.isPlaying) elapsed += dt
         val t = (elapsed.toFloat() / mixLen).coerceIn(0f, 1f)

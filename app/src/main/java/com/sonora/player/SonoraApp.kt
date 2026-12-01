@@ -85,6 +85,16 @@ class AppContainer(val app: Application) {
         )
     }
 
+    /** Video artwork, kept apart from the music so videos never push songs out of the cache. */
+    @get:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    val videoArtCache: androidx.media3.datasource.cache.SimpleCache by lazy {
+        androidx.media3.datasource.cache.SimpleCache(
+            java.io.File(app.cacheDir, "video_art"),
+            androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor(200L * 1024 * 1024),
+            mediaDatabase,
+        )
+    }
+
     /** Whether there's a working internet connection, live. */
     val network by lazy { com.sonora.player.data.NetworkMonitor(app) }
 

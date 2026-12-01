@@ -98,7 +98,11 @@ fun SettingsScreen(vm: MainViewModel, actions: UiActions) {
             confirmButton = {
                 com.sonora.player.ui.components.AppButton(small = true, onClick = {
                     confirmSignOut = false
-                    vm.yt.signOut()
+                    // The likes leave with the account: take their hearts off too.
+                    val dropped = vm.yt.signOut()
+                    vm.c.scope.launch {
+                        vm.c.stats.setFavorites(dropped.mapNotNull { com.sonora.player.youtube.YtIds.statsId(it.mediaId) }, false)
+                    }
                     Toast.makeText(context, "Signed out of YouTube Music", Toast.LENGTH_SHORT).show()
                 }) { Text("Sign out") }
             },
@@ -141,6 +145,17 @@ fun SettingsScreen(vm: MainViewModel, actions: UiActions) {
             row { IosToggleRow("Data saver on mobile data", L.drawable.lucide_ic_signal, IosColors.Green, s.ytDataSaver) { set.set(Keys.ytDataSaver, it) } }
             row { IosToggleRow("Data saver on Wi-Fi", L.drawable.lucide_ic_wifi, IosColors.Blue, s.ytDataSaverWifi) { set.set(Keys.ytDataSaverWifi, it) } }
             row { IosToggleRow("Endless autoplay", L.drawable.lucide_ic_infinity, IosColors.Purple, s.ytAutoplay, subtitle = "Keep the music going with similar songs") { set.set(Keys.ytAutoplay, it) } }
+            row {
+                IosToggleRow(
+                    "Video artwork", L.drawable.lucide_ic_film, IosColors.Pink, s.videoArt,
+                    subtitle = "The song's music video plays silently in place of its cover",
+                ) { set.set(Keys.videoArt, it) }
+            }
+            if (s.videoArt) row {
+                IosToggleRow("Video artwork on mobile data", L.drawable.lucide_ic_signal, IosColors.Orange, s.videoArtMobile, subtitle = "Uses about 10 MB a song") {
+                    set.set(Keys.videoArtMobile, it)
+                }
+            }
         }
 
         IosGroup("Appearance", largeTitle = true) {
@@ -204,7 +219,23 @@ fun SettingsScreen(vm: MainViewModel, actions: UiActions) {
         ) {
             row { IosRow("Equalizer & effects", L.drawable.lucide_ic_sliders_horizontal, IosColors.Blue, detail = if (s.eqEnabled) "On" else "Off") { actions.equalizer() } }
             row { IosRow("Driving mode", L.drawable.lucide_ic_car, IosColors.Gray, subtitle = "Big controls, voice and Map mode") { actions.drive() } }
-            row { IosToggleRow("Open Driving mode when you drive", L.drawable.lucide_ic_gauge, IosColors.Blue, s.autoDrive, subtitle = "Music playing and over 20 km/h, while Sonora is open") { set.set(Keys.autoDrive, it) } }
+            row {
+                // It needs your speed, so precise location: ask when it's switched on.
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                val askPrecise = androidx.activity.compose.rememberLauncherForActivityResult(
+                    androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions(),
+                ) { granted ->
+                    if (granted[android.Manifest.permission.ACCESS_FINE_LOCATION] != true && com.sonora.player.ui.drive.locationBlocked(ctx)) {
+                        com.sonora.player.ui.drive.openAppSettings(ctx)
+                    }
+                }
+                IosToggleRow("Open Driving mode when you drive", L.drawable.lucide_ic_gauge, IosColors.Blue, s.autoDrive, subtitle = "Music playing and over 20 km/h, while Sonora is open") {
+                    set.set(Keys.autoDrive, it)
+                    val precise = androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.ACCESS_FINE_LOCATION) ==
+                        android.content.pm.PackageManager.PERMISSION_GRANTED
+                    if (it && !precise) askPrecise.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION))
+                }
+            }
             row {
                 var local by remember(s.crossfadeSec) { androidx.compose.runtime.mutableFloatStateOf(s.crossfadeSec.toFloat()) }
                 Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp)) {
@@ -214,7 +245,7 @@ fun SettingsScreen(vm: MainViewModel, actions: UiActions) {
                         Text("Mix length", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                         Text(if (local < 0.5f) "Off" else "${local.toInt()} s", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    ThinSlider(local.toInt(), 0..12, Modifier.padding(vertical = 6.dp), onChange = { local = it.toFloat() }) {
+                    ThinSlider(local.toInt(), 0..12, Modifier.padding(vertical = 6.dp), label = "Mix length", onChange = { local = it.toFloat() }) {
                         set.set(Keys.crossfadeSec, it)
                     }
                 }
@@ -307,7 +338,7 @@ fun SettingsScreen(vm: MainViewModel, actions: UiActions) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    ThinSlider(local.toInt(), 0..100, Modifier.padding(vertical = 6.dp), onChange = { local = it.toFloat() }) {
+                    ThinSlider(local.toInt(), 0..100, Modifier.padding(vertical = 6.dp), label = "Strength", onChange = { local = it.toFloat() }) {
                         set.set(Keys.enhanceAmount, it)
                     }
                 }
@@ -328,7 +359,7 @@ fun SettingsScreen(vm: MainViewModel, actions: UiActions) {
                         Text("Pre-amp", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                         Text(if (local > -0.5f) "0 dB" else "${local.toInt()} dB", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    ThinSlider(local.toInt(), -12..0, Modifier.padding(vertical = 6.dp), onChange = { local = it.toFloat() }) {
+                    ThinSlider(local.toInt(), -12..0, Modifier.padding(vertical = 6.dp), label = "Pre-amp", onChange = { local = it.toFloat() }) {
                         set.set(Keys.preampDb, it)
                     }
                 }
@@ -345,7 +376,7 @@ fun SettingsScreen(vm: MainViewModel, actions: UiActions) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    ThinSlider(local.toInt(), -100..100, Modifier.padding(vertical = 6.dp), onChange = { local = it.toFloat() }) {
+                    ThinSlider(local.toInt(), -100..100, Modifier.padding(vertical = 6.dp), label = "Balance", onChange = { local = it.toFloat() }) {
                         // Snap back to dead centre when close.
                         set.set(Keys.balance, if (kotlin.math.abs(it) <= 4) 0 else it)
                     }

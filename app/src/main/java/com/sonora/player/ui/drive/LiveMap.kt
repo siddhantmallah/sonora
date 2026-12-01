@@ -76,6 +76,34 @@ fun hasLocation(context: Context): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
 /**
+ * Call right after a location request came back denied: true when Android won't show the dialog again ("Don't ask
+ * again", or denied twice), so only the app's settings page can turn it on.
+ */
+fun locationBlocked(context: Context): Boolean {
+    val activity = context.findActivity() ?: return false
+    return listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION).none {
+        androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(activity, it)
+    }
+}
+
+/** Sonora's page in Android's settings (permissions), for when the permission dialog won't show any more. */
+fun openAppSettings(context: Context) {
+    runCatching {
+        context.startActivity(
+            android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", context.packageName, null))
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+        android.widget.Toast.makeText(context, "Turn on Location under Permissions", android.widget.Toast.LENGTH_LONG).show()
+    }
+}
+
+private tailrec fun Context.findActivity(): android.app.Activity? = when (this) {
+    is android.app.Activity -> this
+    is android.content.ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+/**
  * A live map that follows you like a sat-nav: your position as a navigation puck, the map turned to your heading and
  * tilted ahead. Tap the target button to snap back after panning. Needs location permission (checked by the caller).
  */
@@ -148,12 +176,17 @@ fun LiveMap(modifier: Modifier = Modifier, trafficKey: String? = null) {
                 else -> Unit
             }
         }
+        // addObserver replays ON_START / ON_RESUME up to the current state by itself, so no extra calls here.
         lifecycle.addObserver(obs)
-        if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) mapView.onStart()
-        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) mapView.onResume()
         onDispose {
             lifecycle.removeObserver(obs)
-            runCatching { mapView.onPause(); mapView.onStop(); mapView.onDestroy() }
+            // Only undo what the observer hasn't already: closing the screen often stops it before this runs.
+            val state = lifecycle.currentState
+            runCatching {
+                if (state.isAtLeast(Lifecycle.State.RESUMED)) mapView.onPause()
+                if (state.isAtLeast(Lifecycle.State.STARTED)) mapView.onStop()
+                mapView.onDestroy()
+            }
         }
     }
 

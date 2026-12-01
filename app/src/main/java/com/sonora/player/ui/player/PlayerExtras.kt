@@ -104,9 +104,16 @@ fun VolumeSlider(
     }
 
     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        LIcon(L.drawable.lucide_ic_volume, "Quieter", tint = iconTint, size = 16.dp)
+        LIcon(L.drawable.lucide_ic_volume, null, tint = iconTint, size = 16.dp)
         Box(
             Modifier.weight(1f).height(28.dp).padding(horizontal = 10.dp)
+                // TalkBack: a volume slider it can read and adjust.
+                .semantics {
+                    contentDescription = "Volume"
+                    stateDescription = "${kotlin.math.round(level * 100).toInt()}%"
+                    progressBarRangeInfo = androidx.compose.ui.semantics.ProgressBarRangeInfo(level, 0f..1f, steps = (max - 1).coerceAtLeast(0))
+                    setProgress { set(it, always = true); true }
+                }
                 .pointerInput(Unit) { detectTapGestures { set(it.x / size.width, always = true) } }
                 .pointerInput(Unit) {
                     detectHorizontalDragGestures(
@@ -123,7 +130,7 @@ fun VolumeSlider(
                 drawLine(fill, Offset(0f, y), Offset(size.width * level, y), w, StrokeCap.Round)
             }
         }
-        LIcon(L.drawable.lucide_ic_volume_2, "Louder", tint = iconTint, size = 16.dp)
+        LIcon(L.drawable.lucide_ic_volume_2, null, tint = iconTint, size = 16.dp)
     }
 }
 

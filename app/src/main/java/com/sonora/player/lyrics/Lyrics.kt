@@ -152,7 +152,9 @@ object LrcParser {
         }
         val plain = body.replace(wordTag, "").trim()
         if (plain.isEmpty()) return emptyList()
-        val tokens = plain.split(Regex("(?<=\\s)"))
+        // Double spaces split off whitespace-only tokens: drop them (an empty word breaks karaoke drawing).
+        val tokens = plain.split(Regex("(?<=\\s)")).filter { it.isNotBlank() }
+        if (tokens.isEmpty()) return emptyList()
         val span = (end - start).coerceIn(600, 7000) * 0.92
         val total = tokens.sumOf { it.trim().length.coerceAtLeast(1) }.toDouble()
         var t = start.toDouble()

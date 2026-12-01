@@ -55,6 +55,13 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -197,7 +204,7 @@ private fun SliderRow(
             Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
             Text(display(local), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        ThinSlider(local, range, Modifier.padding(start = 44.dp, top = 2.dp), onChange = { local = it }, onDone = onDone)
+        ThinSlider(local, range, Modifier.padding(start = 44.dp, top = 2.dp), label = title, onChange = { local = it }, onDone = onDone)
     }
 }
 
@@ -235,8 +242,9 @@ private fun EqCurve(eq: EqInfo, levels: List<Int>, modifier: Modifier = Modifier
                 )
             }
         }
+        Box(Modifier.fillMaxWidth().height(190.dp).padding(horizontal = 8.dp)) {
         Canvas(
-            Modifier.fillMaxWidth().height(190.dp).padding(horizontal = 8.dp)
+            Modifier.matchParentSize()
                 .pointerInput(n, eq.minLevel, eq.maxLevel) {
                     val pad = 14.dp.toPx()
                     fun band(x: Float) = ((x / size.width) * n).toInt().coerceIn(0, n - 1)
@@ -311,6 +319,30 @@ private fun EqCurve(eq: EqInfo, levels: List<Int>, modifier: Modifier = Modifier
                 drawCircle(Color.White, r, p)
                 drawCircle(accent, r, p, style = Stroke(2.5.dp.toPx()))
             }
+        }
+        // TalkBack: one adjustable control per band over the curve (no pointer input, so touches still reach it).
+        Row(Modifier.matchParentSize()) {
+            local.indices.forEach { i ->
+                val hz = eq.centerFreqsHz.getOrNull(i)
+                // Read here (not inside the semantics block) so the node updates when the band changes.
+                val mb = local[i]
+                Box(
+                    Modifier.weight(1f).fillMaxHeight().semantics {
+                        contentDescription = (hz?.let { if (it >= 1000) "${it / 1000} kHz" else "$it Hz" } ?: "Band ${i + 1}") + " band"
+                        stateDescription = "${label(mb)} dB"
+                        progressBarRangeInfo = ProgressBarRangeInfo(mb.toFloat(), eq.minLevel.toFloat()..eq.maxLevel.toFloat())
+                        setProgress { target ->
+                            var v = (Math.round(target) / 50 * 50).coerceIn(eq.minLevel, eq.maxLevel)
+                            if (v == mb) v = (mb + if (target > mb) 50 else -50).coerceIn(eq.minLevel, eq.maxLevel)
+                            if (v == mb) return@setProgress false
+                            local[i] = v
+                            commit(local.toList())
+                            true
+                        }
+                    },
+                )
+            }
+        }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
             eq.centerFreqsHz.take(n).forEach { hz ->

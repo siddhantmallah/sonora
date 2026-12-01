@@ -67,6 +67,11 @@ fun SpeedBadge(info: DriveInfo, modifier: Modifier = Modifier, large: Boolean = 
     val speed = info.speedKmh?.toInt()
     val over = speed != null && info.limitKmh != null && speed > info.limitKmh + 4
     val size = if (large) 84.dp else 68.dp
+    // The readouts sit in fixed circles: cap very large font sizes so the speed and the limit are never cut off.
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, density.fontScale.coerceAtMost(1.15f)),
+    ) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Column(
             Modifier.size(size).clip(CircleShape).background(if (over) Color(0xFFE5243B) else Panel),
@@ -89,6 +94,7 @@ fun SpeedBadge(info: DriveInfo, modifier: Modifier = Modifier, large: Boolean = 
                 }
             }
         }
+    }
     }
 }
 
@@ -255,6 +261,8 @@ fun WhereToSheet(tomtomKey: String?, onDismiss: () -> Unit) {
     /** The [attempt] count when you last typed: a higher count means you pressed Search since. */
     var typedAt by remember { mutableStateOf(0) }
     val focus = remember { FocusRequester() }
+    // Back closes the sheet, not Driving mode underneath it.
+    androidx.activity.compose.BackHandler(onBack = onDismiss)
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     LaunchedEffect(query, attempt) {
         val q = query.trim()

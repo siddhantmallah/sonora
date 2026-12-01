@@ -2,6 +2,7 @@ package com.sonora.player.youtube
 
 import android.content.Context
 import android.net.Uri
+import android.util.AtomicFile
 import android.util.Log
 import androidx.media3.common.MediaItem
 import kotlinx.coroutines.CoroutineScope
@@ -60,6 +61,14 @@ class YouTubeRepository(private val context: Context, http: OkHttpClient, privat
 
     // Songs liked on YouTube Music (newest first), stored on the phone so the list shows instantly and offline.
     private val likedFile = File(context.filesDir, "yt_liked.json")
+
+    // Both files are written whole to a temporary copy and swapped in (AtomicFile), so the app being killed mid-write
+    // (an update installing, low memory) can't leave a cut-off file that loses every saved song. Declared before
+    // init, which starts reading them on another thread.
+    private val metaAtomic = AtomicFile(metaFile)
+    private val likedAtomic = AtomicFile(likedFile)
+    private val fileLock = Any()
+
     private val _liked = kotlinx.coroutines.flow.MutableStateFlow<List<YtSong>>(emptyList())
     val liked: kotlinx.coroutines.flow.StateFlow<List<YtSong>> = _liked
     /** Becomes true once stored song details are loaded, so lists that depend on them can recompute. */
@@ -138,6 +147,26 @@ class YouTubeRepository(private val context: Context, http: OkHttpClient, privat
     suspend fun suggestions(query: String): List<String> =
         runCatching { YtParser.suggestions(api.suggestions(query)) }.getOrDefault(emptyList())
 
+    // Song → its official video (or none), so a song looks it up once per run.
+    private val videoArt = object : LinkedHashMap<String, Any>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Any>?) = size > 300
+    }
+
+    /**
+     * The official music video for a song, found by its title and artist (so library songs get one too), or null.
+     * Throws when the search itself fails, so a network error isn't remembered as "no video".
+     */
+    suspend fun videoArt(title: String, artist: String, durationSec: Int): VideoArt? {
+        val key = "${title.lowercase()}|${artist.lowercase()}"
+        synchronized(videoArt) { videoArt[key] }?.let { return it as? VideoArt }
+        val root = api.search("$title $artist", YtSearchFilter.VIDEOS.params)
+        val art = withContext(Dispatchers.Default) {
+            VideoArtMatcher.pick(VideoArtMatcher.candidates(root), title, artist, durationSec)
+        }
+        synchronized(videoArt) { videoArt[key] = art ?: Unit }
+        return art
+    }
+
     /** "Song radio": YouTube Music's endless queue of similar tracks. */
     suspend fun radio(videoId: String, playlistId: String? = null): List<YtSong> {
         val root = api.next(videoId, playlistId)
@@ -160,7 +189,17 @@ class YouTubeRepository(private val context: Context, http: OkHttpClient, privat
             .onFailure { Log.w("SonoraYT", "account menu failed", it) }
     }
 
-    fun signOut() = auth.signOut()
+    /**
+     * Signs out and forgets the account's liked songs (the list and its file). Returns the songs that were liked,
+     * so the caller can take their hearts back off.
+     */
+    fun signOut(): List<YtSong> {
+        auth.signOut()
+        val was = _liked.value
+        _liked.value = emptyList()
+        scope.launch(Dispatchers.IO) { synchronized(fileLock) { runCatching { likedAtomic.delete() } } }
+        return was
+    }
 
     suspend fun setLiked(videoId: String, liked: Boolean) {
         if (!auth.signedIn.value) return
@@ -172,23 +211,31 @@ class YouTubeRepository(private val context: Context, http: OkHttpClient, privat
     }
 
     /**
-     * Pulls every song in the account's "Liked music" (newest first). Returns null when signed out or when the
-     * page couldn't be read, so a hiccup never wipes the stored list.
+     * Pulls every song in the account's "Liked music" (newest first). Returns null when signed out or when any
+     * page couldn't be read, so a hiccup never wipes (or cuts short) the stored list.
      */
     suspend fun syncLiked(): List<YtSong>? {
         if (!auth.signedIn.value) return null
-        var page = runCatching { parse(api.browse(YtBrowse.LIKED_SONGS)) }
+        val first = runCatching { parse(api.browse(YtBrowse.LIKED_SONGS)) }
             .onFailure { Log.w("SonoraYT", "liked songs failed", it) }.getOrNull() ?: return null
+        var page = first
         val all = page.allSongs.toMutableList()
         var guard = 0
         while (guard++ < 60) {
             val token = page.continuation ?: break
-            page = runCatching { parse(api.browseContinuation(token)) }.getOrNull() ?: break
+            // A later page failing would make the list look shorter than it is (and un-heart the rest): give up.
+            page = runCatching { parse(api.browseContinuation(token)) }
+                .onFailure { Log.w("SonoraYT", "liked songs page failed", it) }.getOrNull() ?: return null
             if (page.allSongs.isEmpty()) break
             all += page.allSongs
         }
         val list = all.filter { !it.isVideo || it.title.isNotBlank() }.distinctBy { it.videoId }
-        if (list.isEmpty() && _liked.value.isNotEmpty()) return null
+        // Empty is believed only from a page that really is the Liked music playlist (it has its header) and has
+        // nothing more to load; anything else (a layout we can't read) keeps the stored list.
+        val reallyEmpty = first.title != null && first.continuation == null
+        if (list.isEmpty() && _liked.value.isNotEmpty() && !reallyEmpty) return null
+        // Signed out while this was loading: don't bring the account's likes back.
+        if (!auth.signedIn.value) return null
         remember(list)
         _liked.value = list
         withContext(Dispatchers.IO) { saveLiked(list) }
@@ -197,25 +244,37 @@ class YouTubeRepository(private val context: Context, http: OkHttpClient, privat
 
     // ------------------------------------------------------------ persistence
 
-    private fun loadLiked() {
-        runCatching {
-            if (!likedFile.exists()) return
-            val arr = JSONArray(likedFile.readText())
-            _liked.value = (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let(::fromJson) }
+    private fun readJsonArray(f: AtomicFile): JSONArray? = synchronized(fileLock) {
+        runCatching { JSONArray(String(f.readFully(), Charsets.UTF_8)) }.getOrNull()
+    }
+
+    private fun writeAtomically(f: AtomicFile, text: String) {
+        synchronized(fileLock) {
+            var out: java.io.FileOutputStream? = null
+            try {
+                out = f.startWrite()
+                out.write(text.toByteArray(Charsets.UTF_8))
+                f.finishWrite(out)
+            } catch (e: Exception) {
+                out?.let { f.failWrite(it) }
+                Log.w("SonoraYT", "couldn't save ${f.baseFile.name}", e)
+            }
         }
+    }
+
+    private fun loadLiked() {
+        val arr = readJsonArray(likedAtomic) ?: return
+        _liked.value = (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let(::fromJson) }
     }
 
     private fun saveLiked(list: List<YtSong>) {
-        runCatching { likedFile.writeText(JSONArray().apply { list.forEach { put(toJson(it)) } }.toString()) }
+        writeAtomically(likedAtomic, JSONArray().apply { list.forEach { put(toJson(it)) } }.toString())
     }
 
     private fun loadMeta() {
-        runCatching {
-            if (!metaFile.exists()) return
-            val arr = JSONArray(metaFile.readText())
-            val list = (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let(::fromJson) }
-            synchronized(meta) { list.forEach { meta.putIfAbsent(it.videoId, it) } }
-        }
+        val arr = readJsonArray(metaAtomic) ?: return
+        val list = (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let(::fromJson) }
+        synchronized(meta) { list.forEach { meta.putIfAbsent(it.videoId, it) } }
     }
 
     private suspend fun saveMeta() = withContext(Dispatchers.IO) {
@@ -223,7 +282,7 @@ class YouTubeRepository(private val context: Context, http: OkHttpClient, privat
         val songs = synchronized(meta) { meta.values.toList() }
         val arr = JSONArray()
         songs.forEach { arr.put(toJson(it)) }
-        runCatching { metaFile.writeText(arr.toString()) }
+        writeAtomically(metaAtomic, arr.toString())
     }
 
     private fun toJson(s: YtSong) = JSONObject()

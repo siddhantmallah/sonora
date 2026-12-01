@@ -177,7 +177,8 @@ class PlaybackService : MediaLibraryService() {
             player, mainMix, tap, c.library,
             settings = { c.settings.state.value },
             blocked = {
-                sleepJob?.isActive == true || com.sonora.player.cast.CastState.target.value != null ||
+                // "End of track" sleep must let the song actually end: a mix would jump past it.
+                sleepJob?.isActive == true || sleepEndOfTrack || com.sonora.player.cast.CastState.target.value != null ||
                     (c.settings.state.value.bitPerfectUsb && c.dsp.usbOutput)
             },
             makeDeck = ::makeDeck,
@@ -200,6 +201,7 @@ class PlaybackService : MediaLibraryService() {
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 pushWidget()
+                if (isPlaying) consecutiveErrors = 0
                 if (!isPlaying) saveQueue()
             }
 
@@ -300,13 +302,16 @@ class PlaybackService : MediaLibraryService() {
                 throw IOException("Couldn't load YouTube stream: ${e.message}", e)
             }
             ytStreams[videoId] = stream
-            spec.buildUpon().setUri(Uri.parse(stream.url)).setKey("yt:$videoId").build()
+            // The cache key names the exact stream (itag): data saver and full quality are different files, and
+            // splicing cached bytes of one onto the network bytes of the other corrupts playback.
+            val variant = Uri.parse(stream.url).getQueryParameter("itag") ?: "${stream.mimeType}-${stream.bitrate}"
+            spec.buildUpon().setUri(Uri.parse(stream.url)).setKey("yt:$videoId:$variant").build()
         }
         // Downloaded songs are read straight from the offline store (no network, no URL resolution);
         // the store is read-only here so streaming never fills it.
         return CacheDataSource.Factory()
             .setCache(c.downloads.cache)
-            .setCacheKeyFactory(c.downloads.keyFactory)
+            .setCacheKeyFactory(c.downloads.playbackKeyFactory)
             .setCacheWriteDataSinkFactory(null)
             .setUpstreamDataSourceFactory(online)
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
@@ -355,6 +360,8 @@ class PlaybackService : MediaLibraryService() {
 
     private val ytStreams = java.util.concurrent.ConcurrentHashMap<String, ResolvedStream>()
     private val retried = HashSet<String>()
+    /** Songs that failed in a row with nothing playing in between (stops a repeat-all queue of broken songs looping). */
+    private var consecutiveErrors = 0
 
     /** Expired / rejected YouTube URL → re-resolve once; otherwise skip the broken track. */
     private fun recoverFromError(error: PlaybackException) {
@@ -364,6 +371,11 @@ class PlaybackService : MediaLibraryService() {
             c.youtube.resolver.invalidate(videoId)
             player.prepare()
             player.play()
+            return
+        }
+        // Every song in the queue has failed since anything last played: stop here instead of cycling forever.
+        if (++consecutiveErrors >= player.mediaItemCount.coerceAtLeast(1)) {
+            consecutiveErrors = 0
             return
         }
         if (player.hasNextMediaItem()) {
@@ -397,9 +409,14 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession = session
 
+    /** What the session plays through right now: the phone, a Chromecast (CastPlayer) or a DLNA TV. */
+    private val activePlayer: Player get() = session.player
+
     override fun onTaskRemoved(rootIntent: Intent?) {
         saveQueue()
-        if (!player.playWhenReady || player.mediaItemCount == 0 || player.playbackState == Player.STATE_ENDED) {
+        // Judge by the active player: while casting, the phone's ExoPlayer is paused but the TV is still playing.
+        val p = activePlayer
+        if (!p.playWhenReady || p.mediaItemCount == 0 || p.playbackState == Player.STATE_ENDED) {
             stopSelf()
         }
     }
@@ -443,9 +460,13 @@ class PlaybackService : MediaLibraryService() {
                 if (historyRowId == null && historyRowPending.not() && listenedMs >= thresholdFor(item)) {
                     historyRowPending = true
                     val event = eventFor(item, listenedMs, skipped = false)
+                    val gen = historyGen
                     c.scope.launch {
-                        historyRowId = runCatching { c.history.insert(event) }
+                        val rowId = runCatching { c.history.insert(event) }
                             .onFailure { android.util.Log.w("SonoraHistory", "insert failed", it) }.getOrNull()
+                        // Hand the row back on the main thread, and only if this is still the same listen: a skip while
+                        // the insert ran must not pin the old song's row onto the next one.
+                        withContext(Dispatchers.Main) { if (gen == historyGen) historyRowId = rowId }
                         c.scrobbler.listened(event.title, event.artist, event.album, event.durationMs, event.playedAt)
                     }
                 }
@@ -461,6 +482,8 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private var historyRowPending = false
+    /** Bumped each time a listen is closed, so a late insert result can tell it belongs to an earlier song. */
+    private var historyGen = 0
 
     private fun durationOf(item: MediaItem): Long =
         item.mediaMetadata.durationMs?.takeIf { it > 0 } ?: c.library.song(item.mediaId.toLongOrNull() ?: -1)?.durationMs ?: 0L
@@ -490,6 +513,7 @@ class PlaybackService : MediaLibraryService() {
         val item = historyItem ?: return
         val heard = listenedMs
         val id = historyRowId
+        historyGen++
         historyItem = null
         historyRowId = null
         historyRowPending = false
@@ -707,18 +731,25 @@ class PlaybackService : MediaLibraryService() {
             durationMs > 0 -> {
                 sleepEndsAt = System.currentTimeMillis() + durationMs
                 sleepJob = scope.launch {
-                    delay(durationMs - FADE_MS)
-                    // Gentle fade-out over the last seconds instead of an abrupt stop.
-                    val start = player.volume
+                    delay((durationMs - FADE_MS).coerceAtLeast(0L))
+                    // Gentle fade-out over the last seconds instead of an abrupt stop. The active player, so a timer
+                    // set while casting stops the TV, not the (already paused) phone.
+                    val p = activePlayer
+                    val start = p.volume
                     val steps = 20
-                    repeat(steps) { i ->
-                        player.volume = start * (1f - (i + 1f) / steps)
-                        delay(FADE_MS / steps)
+                    try {
+                        repeat(steps) { i ->
+                            p.volume = start * (1f - (i + 1f) / steps)
+                            delay(FADE_MS / steps)
+                        }
+                        p.pause()
+                        sleepEndsAt = 0
+                        publishExtras()
+                    } finally {
+                        // Also when the timer is cancelled or extended mid-fade: never leave the volume turned down.
+                        // (runCatching: this also runs when the service is torn down and the player is released.)
+                        runCatching { p.volume = start }
                     }
-                    player.pause()
-                    player.volume = start
-                    sleepEndsAt = 0
-                    publishExtras()
                 }
             }
         }
@@ -731,15 +762,28 @@ class PlaybackService : MediaLibraryService() {
         if (player.mediaItemCount == 0) return
         val ids = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }
         val q = SavedQueue(ids, player.currentMediaItemIndex, player.currentPosition, player.shuffleModeEnabled, player.repeatMode)
-        c.scope.launch { c.queueStore.save(q) }
+        // Stamped on the main thread (monotonic for the whole process, even across service restarts), so a slower
+        // older save can't overwrite a newer one.
+        val seq = System.nanoTime()
+        c.scope.launch { c.queueStore.save(q, seq) }
     }
 
     private suspend fun savedItems(): Pair<List<MediaItem>, SavedQueue>? {
         c.library.ensureLoaded()
         val q = c.queueStore.load() ?: return null
-        val items = q.mediaIds.mapNotNull { id -> resolve(MediaItem.Builder().setMediaId(id).build()).takeIf { it.localConfiguration != null } }
+        // Songs that no longer resolve (deleted files) drop out, so the saved index is re-mapped onto what's left.
+        val items = ArrayList<MediaItem>(q.mediaIds.size)
+        var index = -1
+        var current = false
+        q.mediaIds.forEachIndexed { i, id ->
+            val item = resolve(MediaItem.Builder().setMediaId(id).build()).takeIf { it.localConfiguration != null }
+            if (i == q.index) { index = items.size; current = item != null }
+            if (item != null) items += item
+        }
         if (items.isEmpty()) return null
-        return items to q
+        // The song that was playing is gone: start the one after it from the top.
+        val fixed = q.copy(index = index.coerceIn(0, items.lastIndex), positionMs = if (current) q.positionMs else 0L)
+        return items to fixed
     }
 
     private fun restoreQueue() {
@@ -823,7 +867,8 @@ class PlaybackService : MediaLibraryService() {
                     castHub.stopGoogleCast()
                 }
                 Commands.TOGGLE_FAVORITE -> {
-                    val mediaId = player.currentMediaItem?.mediaId
+                    // The song actually playing (on the TV while casting; cast items keep their media ids).
+                    val mediaId = activePlayer.currentMediaItem?.mediaId
                     val id = YtIds.statsId(mediaId)
                     if (id != null) scope.launch {
                         val fav = c.stats.toggleFavorite(id)
@@ -842,7 +887,11 @@ class PlaybackService : MediaLibraryService() {
             mediaItems: MutableList<MediaItem>,
         ): ListenableFuture<MutableList<MediaItem>> = scope.future {
             c.library.ensureLoaded()
-            mediaItems.map { resolve(it) }.toMutableList()
+            // Only items the player can actually load (a voice search or a folder id resolves to nothing playable).
+            val playable = mediaItems.map { resolve(it) }.filter { it.localConfiguration != null }.toMutableList()
+            // Nothing playable: fail the request rather than hand back an empty list (that would clear the queue).
+            if (playable.isEmpty() && mediaItems.isNotEmpty()) throw UnsupportedOperationException("Nothing playable")
+            playable
         }
 
         override fun onPlaybackResumption(

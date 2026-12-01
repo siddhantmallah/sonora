@@ -99,7 +99,7 @@ fun InsightsTab(vm: MainViewModel, actions: UiActions) {
             item { com.sonora.player.ui.components.SectionHeader("Your top songs") }
             item { TopSongsRow(d, vm) }
         }
-        if (d.topArtists.isNotEmpty()) {
+        if (d.topArtists.any { it.name.isNotBlank() }) {
             item { com.sonora.player.ui.components.SectionHeader("Your top artists") }
             item { TopArtistsRow(d, actions) }
         }
@@ -328,7 +328,7 @@ private fun TopSongsCard(d: Insights) {
 @Composable
 private fun TopArtistsCard(d: Insights, actions: UiActions) {
     Card("Top artists") {
-        d.topArtists.forEach { a ->
+        d.topArtists.filter { it.name.isNotBlank() }.forEach { a ->
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { actions.artist(a.name) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Artwork(a.art?.let(Uri::parse), Modifier.size(40.dp), CircleShape, L.drawable.lucide_ic_mic_vocal)
                 Spacer(Modifier.width(12.dp))
@@ -506,7 +506,8 @@ private fun TopSongsRow(d: Insights, vm: MainViewModel) {
 @Composable
 private fun TopArtistsRow(d: Insights, actions: UiActions) {
     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        itemsIndexed(d.topArtists, key = { _, a -> "ta-${a.name}" }) { _, a ->
+        // Plays with no artist name (some imports) are left out: there's no artist page to open for them.
+        itemsIndexed(d.topArtists.filter { it.name.isNotBlank() }, key = { _, a -> "ta-${a.name}" }) { _, a ->
             Column(Modifier.width(96.dp).clickable { actions.artist(a.name) }, horizontalAlignment = Alignment.CenterHorizontally) {
                 Artwork(a.art?.let(Uri::parse), Modifier.size(96.dp), CircleShape, L.drawable.lucide_ic_mic_vocal)
                 Spacer(Modifier.height(6.dp))

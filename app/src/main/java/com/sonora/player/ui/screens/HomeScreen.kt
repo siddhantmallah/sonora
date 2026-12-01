@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.ui.geometry.Offset
 import com.sonora.player.ui.components.bounceClick
 import com.sonora.player.ui.components.onPressChange
+import com.sonora.player.ui.components.moatRing
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsTopHeight
@@ -97,7 +98,19 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
     var hasLocation by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(vm.c.ambient.hasPermission()) }
     val askLocation = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
-    ) { granted -> hasLocation = granted; if (granted) vm.refreshWeather(force = true) }
+    ) { granted ->
+        hasLocation = granted
+        if (granted) vm.refreshWeather(force = true)
+        // Denied for good: the dialog won't show again, so take you to Sonora's settings page instead.
+        else if (com.sonora.player.ui.drive.locationBlocked(context)) com.sonora.player.ui.drive.openAppSettings(context)
+    }
+    // Allowed (or taken away) in Android's settings while Sonora was in the background.
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        val now = vm.c.ambient.hasPermission()
+        if (now && !hasLocation) vm.refreshWeather(force = true)
+        hasLocation = now
+        onPauseOrDispose { }
+    }
     val firstName = account?.name?.takeIf { signedIn }?.trim()?.split(Regex("\\s+"))?.firstOrNull()
         ?.lowercase()?.replaceFirstChar { it.uppercase() }?.takeIf { it.length in 2..14 }
     val onThisDay by vm.onThisDay.collectAsStateWithLifecycle()
@@ -240,7 +253,7 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
                         pageSize = androidx.compose.foundation.pager.PageSize.Fixed(236.dp),
                     ) { page ->
                         val (label, mix) = picks[page]
-                        TopPickCard(label, mix) { vm.playTracks(mix.tracks) }
+                        TopPickCard(label, mix, vm) { vm.playTracks(mix.tracks) }
                     }
                 }
             } else if (online && feed.loadingMixes && !profile.isEmpty) {
@@ -477,7 +490,22 @@ fun MixCollage(covers: List<Uri?>, modifier: Modifier) {
  * bold title and a play button.
  */
 @Composable
-private fun TopPickCard(label: String, mix: SmartMix, onPlay: () -> Unit) {
+private fun TopPickCard(label: String, mix: SmartMix, vm: MainViewModel, onPlay: () -> Unit) {
+    // Is this mix what's playing? Then the button in the bite is its play/pause, and the bite's moat shows how far
+    // through the mix you are.
+    val player by vm.player.collectAsStateWithLifecycle()
+    val order = remember(mix) { mix.tracks.mapIndexed { i, t -> t.mediaItem().mediaId to i }.toMap() }
+    val at = player.mediaId?.let(order::get)
+    val here = at != null
+    val conn = vm.c.playerConnection
+    val mixProgress = androidx.compose.runtime.produceState(0f, at, player.isPlaying, player.durationMs) {
+        while (at != null) {
+            val song = if (player.durationMs > 0) (conn.positionMs.toFloat() / player.durationMs).coerceIn(0f, 1f) else 0f
+            value = (at + song) / mix.tracks.size.coerceAtLeast(1)
+            if (!player.isPlaying) break
+            kotlinx.coroutines.delay(1000)
+        }
+    }
     val fallback = listOf(com.sonora.player.ui.theme.Brand.Violet, com.sonora.player.ui.theme.Brand.Indigo, com.sonora.player.ui.theme.Brand.Pink, com.sonora.player.ui.theme.Brand.Coral)
     val colors by com.sonora.player.ui.player.rememberArtPalette(mix.covers.firstOrNull(), fallback)
     val top by androidx.compose.animation.animateColorAsState(androidx.compose.ui.graphics.lerp(colors.getOrElse(0) { fallback[0] }, Color.Black, 0.15f), label = "pickTop")
@@ -485,8 +513,9 @@ private fun TopPickCard(label: String, mix: SmartMix, onPlay: () -> Unit) {
     // Fluid glass: the card is poured around a soft bite in its corner, and the play button sits in the bite.
     val notch = 62.dp
     var pressed by remember { androidx.compose.runtime.mutableStateOf(false) }
-    val tension by com.sonora.player.ui.components.rememberSurfaceTension(pressed)
-    val bite = notch - (7f * tension).dp
+    val tension by com.sonora.player.ui.components.rememberSurfaceTension(pressed, here && player.isPlaying)
+    val settle by com.sonora.player.ui.components.rememberSettle(!here || player.isPlaying)
+    val bite = notch - (7f * tension + 3f * settle).dp
     val shape = com.sonora.player.ui.components.NotchShape(corner = 24.dp, fillet = (16f + 6f * tension).dp, bottomEnd = bite to bite)
     val ink = MaterialTheme.colorScheme.onBackground
     Box(Modifier.fillMaxWidth()) {
@@ -517,14 +546,29 @@ private fun TopPickCard(label: String, mix: SmartMix, onPlay: () -> Unit) {
                 Text(mix.subtitle, color = Color.White.copy(alpha = 0.78f), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        // The play button, nested in the card's bite.
+        // The play button, nested in the card's bite: while this mix plays it pauses and resumes it instead of
+        // starting it over, and the moat around it fills as you get through the mix.
+        val playingHere = here && player.isPlaying
+        val ringColor = colors.getOrElse(0) { fallback[0] }
         Box(
             Modifier.align(Alignment.BottomEnd).size(notch - 10.dp)
+                .moatRing(
+                    progress = { mixProgress.value }, color = { ringColor }, track = ink.copy(alpha = 0.12f),
+                    radius = { if (here) (26.dp + (bite - 52.dp) / 2).toPx() else 0f }, stroke = 3.dp,
+                )
                 .then(Modifier.onPressChange { pressed = it })
-                .bounceClick("Play ${mix.title}", shape = CircleShape, onClick = onPlay)
+                .bounceClick(
+                    if (playingHere) "Pause ${mix.title}" else if (here) "Resume ${mix.title}" else "Play ${mix.title}",
+                    shape = CircleShape,
+                    onClick = { if (here) conn.togglePlay() else onPlay() },
+                )
                 .background(ink, CircleShape),
             contentAlignment = Alignment.Center,
-        ) { LIcon(L.drawable.lucide_ic_play, null, tint = MaterialTheme.colorScheme.background, size = 20.dp) }
+        ) {
+            androidx.compose.animation.Crossfade(playingHere, label = "pickPlay") { p ->
+                LIcon(if (p) L.drawable.lucide_ic_pause else L.drawable.lucide_ic_play, null, tint = MaterialTheme.colorScheme.background, size = 20.dp)
+            }
+        }
     }
 }
 

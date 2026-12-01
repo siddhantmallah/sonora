@@ -265,14 +265,15 @@ fun ReplayScreen(vm: MainViewModel, actions: UiActions) {
                         }
                     }
 
-                    // ---- Top artists as round photos
-                    if (s.topArtists.isNotEmpty()) {
+                    // ---- Top artists as round photos (plays with no artist name are left out: nowhere to open)
+                    val topArtists = s.topArtists.filter { it.first.isNotBlank() }
+                    if (topArtists.isNotEmpty()) {
                         item { SectionHeader("Your top artists") }
                         item {
                             androidx.compose.foundation.lazy.LazyRow(
                                 contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp),
                             ) {
-                                itemsIndexed(s.topArtists, key = { _, a -> "artist-${a.first}" }) { _, (name, mins, art) ->
+                                itemsIndexed(topArtists, key = { _, a -> "artist-${a.first}" }) { _, (name, mins, art) ->
                                     Column(
                                         Modifier.width(96.dp).clip(RoundedCornerShape(12.dp)).clickable { actions.artist(name) },
                                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -335,7 +336,7 @@ private fun ReplayCard(s: ReplayStats, period: String) {
         Spacer(Modifier.height(10.dp))
         Text(nf.format(s.minutes), color = Color.White, fontSize = 64.sp, fontWeight = FontWeight.Bold, lineHeight = 64.sp)
         Text("minutes listened · ${nf.format(s.plays)} plays", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.titleMedium)
-        s.topArtists.firstOrNull()?.let { (name, _, art) ->
+        s.topArtists.firstOrNull { it.first.isNotBlank() }?.let { (name, _, art) ->
             Spacer(Modifier.height(18.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Artwork(art?.let(Uri::parse), Modifier.size(56.dp), CircleShape, L.drawable.lucide_ic_mic_vocal)

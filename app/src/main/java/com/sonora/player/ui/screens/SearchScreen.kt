@@ -521,7 +521,7 @@ private fun SearchResults(vm: MainViewModel, actions: UiActions, query: String) 
     var result by remember { mutableStateOf<Load<YtPage>?>(null) }
     LaunchedEffect(query, filter) {
         result = Load.Loading
-        result = runCatching { vm.yt.search(query, filter) }.fold({ Load.Ready(it) }, { Load.Error(it.message ?: "Search failed") })
+        result = searchOrError(vm, query, filter)
     }
     // When results arrive, build them a section per frame (top result first) instead of the whole page in one go,
     // which used to stall a single frame for ~40 ms. The rest lands within a few frames, below the top result.
@@ -576,6 +576,18 @@ private fun SearchResults(vm: MainViewModel, actions: UiActions, query: String) 
             }
         }
     }
+}
+
+/**
+ * A YouTube Music search as a [Load]. A search that was cancelled (you changed the query or filter while it ran)
+ * rethrows instead of turning into an error, so it can't overwrite the newer search's results.
+ */
+private suspend fun searchOrError(vm: MainViewModel, query: String, filter: YtSearchFilter): Load<YtPage> = try {
+    Load.Ready(vm.yt.search(query, filter))
+} catch (e: kotlin.coroutines.cancellation.CancellationException) {
+    throw e
+} catch (e: Exception) {
+    Load.Error(e.message ?: "Search failed")
 }
 
 /** The best match as a Home-style hero card: its artwork blurred behind, the cover, what it is, and Play. */
@@ -666,7 +678,7 @@ private fun YouTubeSearch(vm: MainViewModel, actions: UiActions, query: String, 
         if (q.length < 2) { result = null; suggestions = emptyList(); return@LaunchedEffect }
         delay(if (submitted > 0) 0 else 450)
         result = Load.Loading
-        result = runCatching { vm.yt.search(q, filter) }.fold({ Load.Ready(it) }, { Load.Error(it.message ?: "Search failed") })
+        result = searchOrError(vm, q, filter)
     }
 
     PillTabs(YtSearchFilter.entries.map { it to it.label }, filter) { filter = it }

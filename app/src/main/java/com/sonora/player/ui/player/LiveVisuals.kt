@@ -233,7 +233,10 @@ fun LiveArtwork(uri: Uri?, playing: Boolean, live: LiveAudio, active: Boolean, m
  * album's base colour, so there's no hard edge anywhere. Motion settles down while paused.
  */
 @Composable
-fun LiveBackdrop(uri: Uri?, playing: Boolean, live: LiveAudio, tiltActive: Boolean, base: () -> Color, modifier: Modifier = Modifier, showCover: Boolean = true) {
+fun LiveBackdrop(
+    uri: Uri?, playing: Boolean, live: LiveAudio, tiltActive: Boolean, base: () -> Color, modifier: Modifier = Modifier, showCover: Boolean = true,
+    overCover: @Composable () -> Unit = {},
+) {
     Box(modifier.fillMaxSize()) {
         // 1) Blurred, oversized copy fills the whole screen with the artwork's colours.
         //    Blurred at 1/8 size and scaled up: it looks the same (it's a blur), but the GPU blurs 64x fewer pixels
@@ -269,6 +272,8 @@ fun LiveBackdrop(uri: Uri?, playing: Boolean, live: LiveAudio, tiltActive: Boole
         ) {
             // Completely still artwork.
             Artwork(uri, Modifier.fillMaxSize(), RectangleShape)
+            // Video artwork, when there is one, fades in over the still cover.
+            overCover()
         }
         // 3) Darken the very top so the status bar and page tabs stay readable.
         Box(Modifier.fillMaxWidth().aspectRatio(2.6f).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent))))

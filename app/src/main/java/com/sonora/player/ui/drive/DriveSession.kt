@@ -128,6 +128,13 @@ object DriveSession {
         last = null
         _location.value = null
         _info.value = DriveInfo()
+        // The road, weather and toll lookups are redone on the first fix next time (the readouts were just cleared,
+        // so keeping these would leave them blank, or the old alerts up, for minutes).
+        limitAt = null; limitTime = 0L
+        weatherAt = null; weatherTime = 0L
+        tollAt = null; tollTime = 0L
+        weatherAlerts = emptyList()
+        firstEta = null
     }
 
     /** Starts over with the current permissions (after you allow precise location). */

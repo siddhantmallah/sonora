@@ -172,6 +172,13 @@ interface ExternalDao {
     @Query("DELETE FROM external_plays WHERE source = :source")
     suspend fun clear(source: String)
 
+    /** Replaces [source]'s listens in one go, so a failed or interrupted import never leaves half a history. */
+    @Transaction
+    suspend fun replace(source: String, rows: List<ExternalPlayEntity>) {
+        clear(source)
+        rows.chunked(2000).forEach { insertAll(it) }
+    }
+
     @Query("SELECT * FROM external_plays WHERE playedAt > :since")
     suspend fun since(since: Long): List<ExternalPlayEntity>
 

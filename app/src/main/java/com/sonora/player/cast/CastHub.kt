@@ -51,17 +51,44 @@ class CastHub(
             val queue = (0 until from.mediaItemCount).map { from.getMediaItemAt(it) }
             phoneQueue = queue
             server.start()
-            val remote = queue.map { toRemoteItem(it) ?: it }
+            // Only songs the TV can actually fetch (an address on the phone's server, with a MIME type). A song it
+            // can't reach (e.g. a file opened from a file manager) is left out instead of breaking the whole queue.
+            val remote = ArrayList<MediaItem>(queue.size)
+            var remoteIndex = 0
+            var startAt = position
+            queue.forEachIndexed { i, item ->
+                val r = toRemoteItem(item)
+                // The playing song can't go: the TV starts the next one from the top.
+                if (i == index) { remoteIndex = remote.size; if (r == null) startAt = 0 }
+                if (r != null) remote += r
+            }
             from.pause()
-            to.setMediaItems(remote, index, position)
+            if (remote.isEmpty()) { Log.d(TAG, "nothing in the queue the TV can play"); phoneQueue = null; return }
+            to.setMediaItems(remote, remoteIndex.coerceAtMost(remote.size - 1), startAt)
             to.playWhenReady = play
             to.prepare()
             CastState.set(CastTarget(castDeviceName() ?: "TV", CastTarget.Kind.GOOGLE_CAST))
         } else {
-            val queue = phoneQueue ?: (0 until from.mediaItemCount).map { from.getMediaItemAt(it) }
-            to.setMediaItems(queue, index.coerceAtMost((queue.size - 1).coerceAtLeast(0)), position)
-            to.playWhenReady = play
-            to.prepare()
+            val saved = phoneQueue
+            // Back on the phone: the TV's queue (by media id) mapped onto the phone's own items, so the index the TV
+            // reports lines up with the queue we restore (songs the TV never got are left out of both).
+            val byId = saved.orEmpty().associateBy { it.mediaId }
+            val queue = ArrayList<MediaItem>()
+            var localIndex = 0
+            for (i in 0 until from.mediaItemCount) {
+                if (i == index) localIndex = queue.size
+                byId[from.getMediaItemAt(i).mediaId]?.let { queue += it }
+            }
+            if (queue.isEmpty()) {
+                // The TV's queue is gone or unknown: put the phone's queue back as it was.
+                queue += saved ?: (0 until from.mediaItemCount).map { from.getMediaItemAt(it) }
+                localIndex = index
+            }
+            if (queue.isNotEmpty()) {
+                to.setMediaItems(queue, localIndex.coerceIn(0, queue.size - 1), position)
+                to.playWhenReady = play
+                to.prepare()
+            }
             phoneQueue = null
             if (dlna == null) { server.stop(); CastState.set(null) }
         }

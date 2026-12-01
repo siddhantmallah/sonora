@@ -10,15 +10,19 @@ import android.os.Build
 import android.provider.Settings
 import android.util.Log
 import com.sonora.player.BuildConfig
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** A newer Sonora on GitHub Releases. */
 data class UpdateInfo(val version: String, val notes: String, val apkUrl: String, val sizeBytes: Long, val pageUrl: String)
@@ -95,10 +99,26 @@ class Updater(private val context: Context, private val http: OkHttpClient) {
         }
     }
 
-    /** Downloads the APK (with progress) and starts the install. */
+    // Downloads run here, not in the calling screen's scope: leaving Settings mid-download must not strand the
+    // update at "Downloading 100%" with the install never started.
+    private val work = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val busy = AtomicBoolean(false)
+
+    /** Downloads the APK (with progress) and starts the install. Only one runs at a time. */
     suspend fun downloadAndInstall(info: UpdateInfo) {
         if (!canInstall()) { _state.value = UpdateState.NeedsPermission(info); return }
+        // Settings and the start-up prompt can both start it (e.g. both on resume).
+        val s = _state.value
+        if (s is UpdateState.Downloading || s is UpdateState.Installing) return
+        if (!busy.compareAndSet(false, true)) return
         _state.value = UpdateState.Downloading(info, 0f)
+        // The caller may stop waiting (screen closed); the download and install carry on regardless.
+        work.launch {
+            try { downloadThenInstall(info) } finally { busy.set(false) }
+        }.join()
+    }
+
+    private suspend fun downloadThenInstall(info: UpdateInfo) {
         val file = withContext(Dispatchers.IO) {
             runCatching {
                 val dir = File(context.cacheDir, "updates").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
@@ -139,14 +159,23 @@ class Updater(private val context: Context, private val http: OkHttpClient) {
             // Remembered so the new version knows it came from here and can say so once it's in.
             prefs.edit().putString(UpdatedReceiver.KEY_UPDATING_TO, info.version).apply()
             val id = installer.createSession(params)
-            installer.openSession(id).use { session ->
-                session.openWrite("sonora.apk", 0, apk.length()).use { out -> apk.inputStream().use { it.copyTo(out) }; session.fsync(out) }
-                val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
-                val pi = PendingIntent.getBroadcast(context, id, Intent(context, InstallResultReceiver::class.java), flags)
-                session.commit(pi.intentSender)
+            try {
+                installer.openSession(id).use { session ->
+                    session.openWrite("sonora.apk", 0, apk.length()).use { out -> apk.inputStream().use { it.copyTo(out) }; session.fsync(out) }
+                    val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
+                    val pi = PendingIntent.getBroadcast(context, id, Intent(context, InstallResultReceiver::class.java), flags)
+                    session.commit(pi.intentSender)
+                }
+            } catch (t: Throwable) {
+                // Never committed: drop the session so its staged copy of the APK doesn't linger in the installer.
+                runCatching { installer.abandonSession(id) }
+                throw t
             }
             _state.value = UpdateState.Installing(info)
-        }.onFailure { _state.value = UpdateState.Failed("Couldn't start the install (${it.message})", info) }
+        }.onFailure {
+            prefs.edit().remove(UpdatedReceiver.KEY_UPDATING_TO).apply()
+            _state.value = UpdateState.Failed("Couldn't start the install (${it.message})", info)
+        }
     }
 
     internal fun onInstallFailed(message: String) {
@@ -178,9 +207,12 @@ class InstallResultReceiver : BroadcastReceiver() {
         when (val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 @Suppress("DEPRECATION")
-                val confirm = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
-                else intent.getParcelableExtra(Intent.EXTRA_INTENT)
-                confirm?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)?.let { runCatching { context.startActivity(it) } }
+                val confirm = (if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
+                else intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT))?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) ?: return
+                // Android blocks activity starts from the background (silently), so when Sonora isn't on screen the
+                // confirm screen waits behind a notification instead.
+                val shown = appOnScreen() && runCatching { context.startActivity(confirm) }.isSuccess
+                if (!shown) UpdatedReceiver.notifyConfirm(context, confirm)
             }
             PackageInstaller.STATUS_SUCCESS -> Log.d("SonoraUpdate", "installed")
             else -> {
@@ -190,6 +222,13 @@ class InstallResultReceiver : BroadcastReceiver() {
             }
         }
     }
+
+    /** Whether one of Sonora's screens is in front (a playback service alone doesn't count). */
+    private fun appOnScreen(): Boolean = runCatching {
+        val info = android.app.ActivityManager.RunningAppProcessInfo()
+        android.app.ActivityManager.getMyMemoryState(info)
+        info.importance <= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+    }.getOrDefault(false)
 }
 
 /**
@@ -205,10 +244,7 @@ class UpdatedReceiver : BroadcastReceiver() {
         if (to != BuildConfig.VERSION_NAME) return
         if (!androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()) return
         val nm = context.getSystemService(android.app.NotificationManager::class.java)
-        nm.createNotificationChannel(
-            android.app.NotificationChannel(CHANNEL, "App updates", android.app.NotificationManager.IMPORTANCE_DEFAULT)
-                .apply { description = "When Sonora has updated itself" },
-        )
+        ensureChannel(nm)
         val open = PendingIntent.getActivity(
             context, 7, Intent(context, com.sonora.player.ui.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
@@ -227,5 +263,29 @@ class UpdatedReceiver : BroadcastReceiver() {
         const val KEY_UPDATING_TO = "updating_to"
         private const val CHANNEL = "sonora_updates"
         private const val NOTIFICATION_ID = 7301
+        private const val CONFIRM_ID = 7302
+
+        private fun ensureChannel(nm: android.app.NotificationManager) {
+            nm.createNotificationChannel(
+                android.app.NotificationChannel(CHANNEL, "App updates", android.app.NotificationManager.IMPORTANCE_DEFAULT)
+                    .apply { description = "When Sonora has updated itself" },
+            )
+        }
+
+        /** The update is ready but Android wants a confirm tap: a notification that opens its confirm screen. */
+        internal fun notifyConfirm(context: Context, confirm: Intent) {
+            if (!androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()) return
+            val nm = context.getSystemService(android.app.NotificationManager::class.java) ?: return
+            ensureChannel(nm)
+            val pi = PendingIntent.getActivity(context, 8, confirm, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val n = androidx.core.app.NotificationCompat.Builder(context, CHANNEL)
+                .setSmallIcon(com.sonora.player.R.drawable.ic_stat_sonora)
+                .setContentTitle("Sonora update ready")
+                .setContentText("Tap to finish installing it")
+                .setContentIntent(pi)
+                .setAutoCancel(true)
+                .build()
+            runCatching { nm.notify(CONFIRM_ID, n) }
+        }
     }
 }

@@ -2,6 +2,7 @@ package com.sonora.player.ui
 
 import com.sonora.player.ui.components.bounceClick
 import com.sonora.player.ui.components.onPressChange
+import com.sonora.player.ui.components.moatRing
 
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -107,6 +108,7 @@ import com.sonora.player.ui.youtube.YouTubeScreen
 import com.sonora.player.ui.youtube.YtBrowseScreen
 import com.sonora.player.ui.youtube.YtLoginScreen
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import com.composables.icons.lucide.R as L
@@ -174,7 +176,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         container.playerConnection.attach(this)
-        handleIntent(intent)
+        // Only a fresh launch carries a request: a recreated activity (dark-mode switch, font size, restore after the
+        // process was killed) gets the same old intent back and must not replay the file or reopen the player.
+        if (savedInstanceState == null) handleIntent(intent)
         vm.syncConnections()
         androidx.core.content.ContextCompat.registerReceiver(
             this, pipReceiver,
@@ -209,6 +213,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         handleIntent(intent)
     }
 
@@ -230,7 +235,10 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIntent(intent: Intent?) {
         intent ?: return
-        if (intent.getBooleanExtra(EXTRA_OPEN_PLAYER, false)) openPlayer.value = true
+        if (intent.getBooleanExtra(EXTRA_OPEN_PLAYER, false)) {
+            openPlayer.value = true
+            intent.removeExtra(EXTRA_OPEN_PLAYER)
+        }
         // From the now-playing pill or a long-press shortcut: where to go.
         intent.getStringExtra(EXTRA_TARGET)?.let { target ->
             if (target == "lyrics" || target == "queue") openPlayer.value = true
@@ -240,10 +248,13 @@ class MainActivity : ComponentActivity() {
         val uri: Uri? = intent.data
         // Spotify sign-in redirect (sonora://spotify-auth?code=…).
         if (uri?.scheme == "sonora" && uri.host == "spotify-auth") {
+            intent.data = null
             vm.finishSpotify(uri)
             return
         }
         if (intent.action == Intent.ACTION_VIEW && uri != null) {
+            // Handled once: the activity keeps this intent, so don't leave the file in it to be played again.
+            intent.data = null
             lifecycleScope.launch {
                 container.playerConnection.state.first { it.connected }
                 container.playerConnection.playUri(uri)
@@ -290,7 +301,11 @@ class UiActions(
     val openPlayer: () -> Unit,
 ) {
     fun album(id: Long) = nav.navigate("album/$id")
-    fun artist(name: String) = nav.navigate("artist/${Uri.encode(name)}")
+    fun artist(name: String) {
+        // A blank name would open "artist/" (no argument), which crashes the navigation.
+        if (name.isBlank()) return
+        nav.navigate("artist/${Uri.encode(name)}")
+    }
     fun genre(name: String) = nav.navigate("genre/${Uri.encode(name)}")
     fun folder(path: String) = nav.navigate("folder/${Uri.encode(path)}")
     fun playlist(id: Long) = nav.navigate("playlist/$id")
@@ -361,6 +376,16 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
     LaunchedEffect(showPlayer, player.hasMedia) {
         sheet.animateTo(if (showPlayer && player.hasMedia) 1f else 0f, sheetSpring)
     }
+    // Once the sheet has gone (dragged all the way down, or closed because the music ran out), the player counts
+    // as closed, so the next tap on the mini player opens it again instead of finding it "already open".
+    LaunchedEffect(Unit) {
+        // drop(1): the first value is just "closed at start", which must not cancel an open request still waiting
+        // for the music to load (opened from the notification on a cold start).
+        androidx.compose.runtime.snapshotFlow { sheet.value > 0.001f }
+            .drop(1)
+            // (Unless it's already heading back up: a tap that just reopened it wins.)
+            .collect { visible -> if (!visible && sheet.targetValue == 0f) showPlayer = false }
+    }
     // Only flips when the sheet appears/disappears, so the shell doesn't recompose every animation frame.
     val sheetVisible by remember { androidx.compose.runtime.derivedStateOf { sheet.value > 0.001f } }
     // Fully open, the player hides everything underneath: skip drawing it and pause its animations.
@@ -398,7 +423,7 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
             onToggleFavorite = { vm.toggleFavorite(it.id) },
             isFavorite = { it.id in vm.favorites.value },
             onGoToAlbum = { nav.navigate("album/${it.albumId}") },
-            onGoToArtist = { nav.navigate("artist/${Uri.encode(it.primaryArtist)}") },
+            onGoToArtist = { if (it.primaryArtist.isNotBlank()) nav.navigate("artist/${Uri.encode(it.primaryArtist)}") },
         )
     }
     val actions = remember(nav, songActions) {
@@ -453,6 +478,27 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
             } else {
                 c.show(androidx.core.view.WindowInsetsCompat.Type.statusBars())
             }
+        }
+    }
+    // The player is always dark: while it covers the top of the screen the system-bar icons go light, and whatever
+    // the page had set (Home's sky, the theme's own) comes back when it slides away.
+    val playerUnderBars by remember { androidx.compose.runtime.derivedStateOf { sheet.value > 0.9f } }
+    val savedBarIcons = remember { arrayOfNulls<Boolean>(2) }
+    LaunchedEffect(playerUnderBars) {
+        val w = (rootView.context as? android.app.Activity)?.window ?: return@LaunchedEffect
+        val c = androidx.core.view.WindowCompat.getInsetsController(w, rootView)
+        if (playerUnderBars) {
+            if (savedBarIcons[0] == null) {
+                savedBarIcons[0] = c.isAppearanceLightStatusBars
+                savedBarIcons[1] = c.isAppearanceLightNavigationBars
+            }
+            c.isAppearanceLightStatusBars = false
+            c.isAppearanceLightNavigationBars = false
+        } else {
+            savedBarIcons[0]?.let { c.isAppearanceLightStatusBars = it }
+            savedBarIcons[1]?.let { c.isAppearanceLightNavigationBars = it }
+            savedBarIcons[0] = null
+            savedBarIcons[1] = null
         }
     }
     val haze = remember { dev.chrisbanes.haze.HazeState() }
@@ -542,8 +588,11 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
                     onCollapse = { showPlayer = false },
                     onDrag = { dy -> scope.launch { sheet.snapTo((sheet.value - dy / h).coerceIn(0f, 1f)) } },
                     onDragEnd = { velocity ->
-                        if (sheet.value < 0.82f || velocity > 1800f) showPlayer = false
-                        else scope.launch { sheet.animateTo(1f, sheetSpring) }
+                        // Sets both the open state and the motion: a drag can start while the sheet is still on its
+                        // way out (or in), so the two must never be left disagreeing.
+                        val close = sheet.value < 0.82f || velocity > 1800f
+                        showPlayer = !close
+                        scope.launch { sheet.animateTo(if (close) 0f else 1f, sheetSpring) }
                     },
                     modifier = Modifier.graphicsLayer {
                         translationY = (1f - sheet.value) * h
@@ -710,7 +759,9 @@ private fun Dock(
             // while you press, then wobbles back like liquid (and ripples when play turns to pause).
             var pressed by remember { mutableStateOf(false) }
             val tension by com.sonora.player.ui.components.rememberSurfaceTension(pressed, state.isPlaying)
-            val bite = (64f - 7f * tension).dp
+            // Paused, the bite settles in a little closer around the button, like liquid at rest.
+            val settle by com.sonora.player.ui.components.rememberSettle(state.isPlaying)
+            val bite = (64f - 7f * tension - 2f * settle).dp
             val dockShape = if (state.hasMedia) com.sonora.player.ui.components.NotchShape(26.dp, (16f + 6f * tension).dp, topEnd = bite to (bite - 2.dp))
                 else shape
             Column(
@@ -728,9 +779,17 @@ private fun Dock(
             }
             if (state.hasMedia) {
                 val fill = MaterialTheme.colorScheme.onSurface
+                val progress by rememberSongProgress(state, connection)
+                val ring by rememberArtAccent(state.artUri)
+                val ringTrack = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
                 Box(
                     Modifier.align(Alignment.TopEnd).padding(top = 5.dp, end = 6.dp).size(52.dp)
                         .graphicsLayer { alpha = miniAlpha() }
+                        // The moat around the button is the song's progress, in the artwork's colour.
+                        .moatRing(
+                            progress = { progress }, color = { ring }, track = ringTrack,
+                            radius = { (26.dp + (bite - 59.dp) / 2).toPx() },
+                        )
                         .shadow(8.dp, CircleShape, ambientColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.4f), spotColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.4f))
                         .onPressChange { pressed = it }
                         .bounceClick("Play or pause", shape = CircleShape) { connection.togglePlay() }
@@ -782,7 +841,13 @@ private fun CollapsedDock(
         // cradle closes in around it while pressed and wobbles back (and ripples when play turns to pause).
         var pressed by remember { mutableStateOf(false) }
         val tension by com.sonora.player.ui.components.rememberSurfaceTension(pressed, state.isPlaying)
-        val cradle = com.sonora.player.ui.components.CradleShape((36f - 5f * tension).dp, (16f + 4f * tension).dp)
+        // Paused, the cradle settles in a little closer around the button, like liquid at rest.
+        val settle by com.sonora.player.ui.components.rememberSettle(state.isPlaying)
+        val cradleR = (36f - 5f * tension - 3f * settle).dp
+        val cradle = com.sonora.player.ui.components.CradleShape(cradleR, (16f + 4f * tension).dp)
+        val progress by rememberSongProgress(state, connection)
+        val ring by rememberArtAccent(state.artUri)
+        val ringTrack = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
         Box(Modifier.weight(1f).height(60.dp)) {
         GlassBubble(Modifier.fillMaxSize().padding(end = 26.dp), cradle, haze, glass, onOpen) {
             Row(Modifier.fillMaxSize().padding(start = 9.dp, end = 38.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -804,6 +869,12 @@ private fun CollapsedDock(
             val fill = MaterialTheme.colorScheme.onSurface
             Box(
                 Modifier.align(Alignment.CenterEnd).size(52.dp)
+                    // The cradle's moat is the song's progress, in the artwork's colour; it sits halfway between the
+                    // button and the glass, so it's squeezed in when the cradle closes around the button.
+                    .moatRing(
+                        progress = { progress }, color = { ring }, track = ringTrack,
+                        radius = { ((26.dp + cradleR.coerceAtLeast(31.dp)) / 2).toPx() },
+                    )
                     .shadow(8.dp, CircleShape, ambientColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.4f), spotColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.4f))
                     .onPressChange { pressed = it }
                     .bounceClick("Play or pause", shape = CircleShape) { connection.togglePlay() }
@@ -868,28 +939,43 @@ private fun DockTabs(nav: NavHostController, actions: UiActions) {
     )
 }
 
+/**
+ * How far through the song you are (0..1). Polled often enough to look continuous, with no animation left running;
+ * under the full player nothing in the dock can be seen, so it stops polling until the player is pulled down again.
+ */
 @Composable
-private fun NowPlayingRow(state: PlayerState, connection: PlayerConnection, onOpen: () -> Unit, inBite: Boolean = false) {
-    // Polled often enough to look continuous, with no animation left running. Under the full player the
-    // line can't be seen, so it stops polling until the player is pulled down again.
+private fun rememberSongProgress(state: PlayerState, connection: PlayerConnection): androidx.compose.runtime.State<Float> {
     val covered = com.sonora.player.ui.components.LocalPlayerCovering.current.value
-    val smooth by produceState(0f, state.mediaId, state.isPlaying, state.durationMs, covered) {
+    return produceState(0f, state.mediaId, state.isPlaying, state.durationMs, covered) {
         while (true) {
             value = if (state.durationMs > 0) (connection.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f) else 0f
             if (!state.isPlaying || covered) break
             delay(250)
         }
     }
+}
+
+/** The artwork's first colourful shade (or Sonora's accent): the progress line and the ring in the dock's moat. */
+@Composable
+private fun rememberArtAccent(uri: android.net.Uri?): androidx.compose.runtime.State<androidx.compose.ui.graphics.Color> {
     val accent = MaterialTheme.colorScheme.primary
-    val palette by com.sonora.player.ui.player.rememberArtPalette(state.artUri, listOf(accent))
-    val barTarget = remember(palette, accent) {
+    val palette by com.sonora.player.ui.player.rememberArtPalette(uri, listOf(accent))
+    val target = remember(palette, accent) {
         val hsv = FloatArray(3)
         palette.firstOrNull { c ->
             android.graphics.Color.colorToHSV(android.graphics.Color.argb((c.alpha * 255).toInt(), (c.red * 255).toInt(), (c.green * 255).toInt(), (c.blue * 255).toInt()), hsv)
             hsv[1] > 0.22f && hsv[2] > 0.18f
         } ?: accent
     }
-    val bar by androidx.compose.animation.animateColorAsState(barTarget, label = "miniBar")
+    return androidx.compose.animation.animateColorAsState(target, label = "artAccent")
+}
+
+@Composable
+private fun NowPlayingRow(state: PlayerState, connection: PlayerConnection, onOpen: () -> Unit, inBite: Boolean = false) {
+    // Polled often enough to look continuous, with no animation left running. Under the full player the
+    // line can't be seen, so it stops polling until the player is pulled down again.
+    val smooth by rememberSongProgress(state, connection)
+    val bar by rememberArtAccent(state.artUri)
     // Swipe left/right to change song, swipe up to open the player.
     var dragX by remember { mutableStateOf(0f) }
     Column(
@@ -932,7 +1018,7 @@ private fun NowPlayingRow(state: PlayerState, connection: PlayerConnection, onOp
                 )
             }
             if (!inBite) Box(Modifier.size(48.dp).bounceClick("Play or pause") { connection.togglePlay() }, contentAlignment = Alignment.Center) {
-                LIcon(if (state.isPlaying) L.drawable.lucide_ic_pause else L.drawable.lucide_ic_play, "Play/pause", size = 24.dp)
+                LIcon(if (state.isPlaying) L.drawable.lucide_ic_pause else L.drawable.lucide_ic_play, if (state.isPlaying) "Pause" else "Play", size = 24.dp)
             }
             Box(Modifier.size(48.dp).bounceClick("Next") { connection.next() }, contentAlignment = Alignment.Center) { LIcon(L.drawable.lucide_ic_skip_forward, "Next", size = 22.dp) }
         }

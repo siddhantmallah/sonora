@@ -93,12 +93,19 @@ fun WaterlineTabs(
     // Geometry from the bar size: one cell per tab, the drop a little inside the cell.
     val padPx = with(density) { 8.dp.toPx() }
     val cell = if (size.width > 0) (size.width - 2 * padPx) / tabs.size else 0f
-    fun centerOf(i: Int) = padPx + cell * (i + 0.5f)
+    // Right-to-left, the row of tabs is mirrored but drawing and touch positions aren't: tab i sits in slot
+    // (last - i) counted from the left.
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+    fun slotOf(i: Int) = if (rtl) tabs.lastIndex - i else i
+    fun centerOf(i: Int) = padPx + cell * (slotOf(i) + 0.5f)
 
     // Dragging along the bar: the drop follows the finger; the tab under it lights up; release opens it.
     var dragX by remember { mutableStateOf<Float?>(null) }
     var snap by remember { androidx.compose.runtime.mutableIntStateOf(0) }
-    fun nearest(x: Float) = ((x - padPx) / cell).toInt().coerceIn(0, tabs.lastIndex)
+    fun nearest(x: Float) = slotOf(((x - padPx) / cell).toInt().coerceIn(0, tabs.lastIndex))
+    // The drag gesture below outlives recompositions: it reads these, not values from when it started.
+    val currentSelected by androidx.compose.runtime.rememberUpdatedState(selected)
+    val currentOnSelect by androidx.compose.runtime.rememberUpdatedState(onSelect)
     val hover = dragX?.let { if (cell > 0f) nearest(it) else null }
     // The page follows the finger: crossing onto a tab opens it right away (the drop stays under the finger).
     LaunchedEffect(hover) {
@@ -109,7 +116,8 @@ fun WaterlineTabs(
     }
     LaunchedEffect(dragX) {
         val x = dragX ?: return@LaunchedEffect
-        water.follow(x.coerceIn(centerOf(0), centerOf(tabs.lastIndex)))
+        val ends = centerOf(0) to centerOf(tabs.lastIndex)
+        water.follow(x.coerceIn(min(ends.first, ends.second), max(ends.first, ends.second)))
         var last = 0L
         while (water.busy()) {
             withFrameNanos { now ->
@@ -144,7 +152,8 @@ fun WaterlineTabs(
 
     Box(
         modifier.onSizeChanged { size = Size(it.width.toFloat(), it.height.toFloat()) }
-            .pointerInput(tabs.size) {
+            // Restarted when the bar's width or direction changes, so it always maps with the current cells.
+            .pointerInput(tabs.size, cell, rtl) {
                 detectHorizontalDragGestures(
                     onDragStart = { dragX = it.x },
                     onHorizontalDrag = { change, dx -> change.consume(); dragX = (dragX ?: change.position.x) + dx },
@@ -153,7 +162,7 @@ fun WaterlineTabs(
                         dragX = null
                         if (x != null && cell > 0f) {
                             val i = nearest(x)
-                            if (i != selected) onSelect(i)
+                            if (i != currentSelected) currentOnSelect(i)
                         }
                         snap++
                     },

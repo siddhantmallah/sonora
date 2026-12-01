@@ -53,6 +53,21 @@ class Downloads(
         if (spec.uri.scheme == "ytm") "yt:${spec.uri.schemeSpecificPart}" else spec.key ?: spec.uri.toString()
     }
 
+    /**
+     * Key the player reads the offline store with. A download that's still running or failed has only part of the
+     * file, and the rest would come from a freshly resolved stream that may be a different encoding: splicing the two
+     * corrupts playback, so those are skipped (the song streams instead). Finished downloads, and songs with no known
+     * download state, use the same key as [keyFactory], so everything already downloaded keeps playing offline.
+     */
+    val playbackKeyFactory = CacheKeyFactory { spec: DataSpec ->
+        val key = keyFactory.buildCacheKey(spec)
+        if (spec.uri.scheme != "ytm") return@CacheKeyFactory key
+        when (_states.value[spec.uri.schemeSpecificPart]) {
+            DlState.QUEUED, DlState.DOWNLOADING, DlState.FAILED -> "$key#incomplete"
+            else -> key
+        }
+    }
+
     private val resolving = ResolvingDataSource.Factory(OkHttpDataSource.Factory(http).setUserAgent(InnerTube.USER_AGENT)) { spec ->
         if (spec.uri.scheme != "ytm") return@Factory spec
         val id = spec.uri.schemeSpecificPart

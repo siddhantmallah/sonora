@@ -3,6 +3,11 @@ package com.sonora.player.ui.screens
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.windowInsetsTopHeight
 import android.net.Uri
@@ -185,18 +190,43 @@ fun StatusBarScrim(visible: Boolean, modifier: Modifier = Modifier) {
 
 /** A thin slider in the app's style (like the volume slider), with whole-number steps. */
 @Composable
-fun ThinSlider(value: Int, range: IntRange, modifier: Modifier = Modifier, onChange: (Int) -> Unit, onDone: (Int) -> Unit) {
+fun ThinSlider(
+    value: Int,
+    range: IntRange,
+    modifier: Modifier = Modifier,
+    /** What TalkBack calls this slider (e.g. "Bass boost"). */
+    label: String? = null,
+    onChange: (Int) -> Unit,
+    onDone: (Int) -> Unit,
+) {
     val accent = MaterialTheme.colorScheme.primary
     val track = MaterialTheme.colorScheme.surfaceContainerHighest
     val span = (range.last - range.first).coerceAtLeast(1)
+    // The gesture handlers below keep running across recompositions, so they read the latest callbacks and value
+    // through these (callers re-create their local slider state whenever the saved value changes).
+    val change by androidx.compose.runtime.rememberUpdatedState(onChange)
+    val done by androidx.compose.runtime.rememberUpdatedState(onDone)
+    val current by androidx.compose.runtime.rememberUpdatedState(value)
     fun at(x: Float, w: Int) = (range.first + Math.round((x / w).coerceIn(0f, 1f) * span))
     androidx.compose.foundation.Canvas(
         modifier.fillMaxWidth().height(32.dp)
-            .pointerInput(range) { detectTapGestures { o -> at(o.x, size.width).let { onChange(it); onDone(it) } } }
+            .semantics {
+                if (label != null) contentDescription = label
+                progressBarRangeInfo = ProgressBarRangeInfo(value.toFloat(), range.first.toFloat()..range.last.toFloat())
+                setProgress { target ->
+                    var v = Math.round(target).coerceIn(range.first, range.last)
+                    // Small ranges: TalkBack's 5% nudge can round back to where it was; always move at least one step.
+                    if (v == current && target != current.toFloat()) v = (current + if (target > current) 1 else -1).coerceIn(range.first, range.last)
+                    if (v == current) return@setProgress false
+                    change(v); done(v)
+                    true
+                }
+            }
+            .pointerInput(range) { detectTapGestures { o -> at(o.x, size.width).let { change(it); done(it) } } }
             .pointerInput(range) {
-                var last = value
-                detectHorizontalDragGestures(onDragEnd = { onDone(last) }) { ch, _ ->
-                    ch.consume(); last = at(ch.position.x, size.width); onChange(last)
+                var last = current
+                detectHorizontalDragGestures(onDragStart = { last = current }, onDragEnd = { done(last) }) { ch, _ ->
+                    ch.consume(); last = at(ch.position.x, size.width); change(last)
                 }
             },
     ) {

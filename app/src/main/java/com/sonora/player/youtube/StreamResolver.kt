@@ -28,14 +28,20 @@ class StreamResolver(http: OkHttpClient) {
         NewPipe.init(NewPipeDownloader(http))
     }
 
-    fun invalidate(videoId: String) { cache.remove(videoId) }
+    /** Forgets every audio stream resolved for [videoId] (all quality / cast variants; video artwork is kept). */
+    fun invalidate(videoId: String) {
+        for (saver in listOf(false, true)) for (cast in listOf(false, true)) cache.remove(audioKey(videoId, saver, cast))
+    }
+
+    /** Data saver and full quality pick different streams, so they are cached apart. */
+    private fun audioKey(videoId: String, dataSaver: Boolean, forCast: Boolean) = "$videoId|$dataSaver|$forCast"
 
     /**
      * Blocking; call from a background / loader thread. [forCast] picks AAC (M4A) when there is one: TVs and DLNA
      * renderers play AAC far more widely than Opus/WebM.
      */
     fun resolve(videoId: String, dataSaver: Boolean, forCast: Boolean = false): ResolvedStream {
-        val key = if (forCast) "cast:$videoId" else videoId
+        val key = audioKey(videoId, dataSaver, forCast)
         cache[key]?.takeIf { it.expiresAt > System.currentTimeMillis() }?.let { return it }
         val extractor = ServiceList.YouTube.getStreamExtractor("https://www.youtube.com/watch?v=$videoId")
         extractor.fetchPage()
@@ -62,6 +68,27 @@ class StreamResolver(http: OkHttpClient) {
         Log.d("SonoraYT", "Resolved $videoId → ${resolved.codec} ${resolved.bitrate / 1000} kbps")
         cache[key] = resolved
         return resolved
+    }
+    /**
+     * Blocking. A video-only stream for video artwork: MP4 (H.264, decoded in hardware everywhere) up to [maxHeight].
+     */
+    fun resolveVideo(videoId: String, maxHeight: Int): String {
+        val key = "video$maxHeight:$videoId"
+        cache[key]?.takeIf { it.expiresAt > System.currentTimeMillis() }?.let { return it.url }
+        val extractor = ServiceList.YouTube.getStreamExtractor("https://www.youtube.com/watch?v=$videoId")
+        extractor.fetchPage()
+        fun fits(st: org.schabi.newpipe.extractor.stream.VideoStream) =
+            st.isUrl && st.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && st.height in 1..maxHeight
+        // Some videos only have muxed streams; the video player switches their audio off.
+        val streams = extractor.videoOnlyStreams.filter(::fits).ifEmpty { extractor.videoStreams.filter(::fits) }
+        val pick = streams.maxWithOrNull(
+            compareBy<org.schabi.newpipe.extractor.stream.VideoStream>({ it.format == org.schabi.newpipe.extractor.MediaFormat.MPEG_4 }, { it.height }),
+        ) ?: throw IOException("No video stream for $videoId")
+        val url = pick.content
+        val expire = Uri.parse(url).getQueryParameter("expire")?.toLongOrNull()?.times(1000)
+            ?: (System.currentTimeMillis() + 5 * 3600_000L)
+        cache[key] = ResolvedStream(url, pick.format?.mimeType, pick.bitrate, pick.codec, expire - 10 * 60_000L)
+        return url
     }
 }
 

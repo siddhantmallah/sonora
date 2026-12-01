@@ -1,7 +1,11 @@
 package com.sonora.player.ui.player
 
 import com.sonora.player.ui.components.onPressChange
+import com.sonora.player.ui.components.moatRing
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.graphics.Brush
 
 import androidx.compose.foundation.border
@@ -237,11 +241,12 @@ fun NowPlayingScreen(
     val colors by rememberArtPalette(state.artUri, fallback)
 
     // Kept as State and only read by the seek bar / lyrics, so ticking doesn't recompose the whole screen.
+    // Paused, it still looks every half second, so a seek while paused (a tapped lyric, the notification, the lock
+    // screen) moves the bar too; the value only changes, and redraws anything, when the position really moved.
     val position = produceState(0L, state.mediaId, state.isPlaying) {
         while (true) {
             value = conn.positionMs
-            if (!state.isPlaying) break
-            delay(200)
+            delay(if (state.isPlaying) 200 else 500)
         }
     }
 
@@ -258,6 +263,10 @@ fun NowPlayingScreen(
     val velocity = remember { androidx.compose.ui.input.pointer.util.VelocityTracker() }
     // The player itself is what glass sheets blur.
     val glass = remember { dev.chrisbanes.haze.HazeState() }
+    // The gesture below runs for as long as the player is up, so it calls the latest handlers (they carry the screen
+    // height, which changes when the phone turns), not the ones from when it started.
+    val currentOnDrag by androidx.compose.runtime.rememberUpdatedState(onDrag)
+    val currentOnDragEnd by androidx.compose.runtime.rememberUpdatedState(onDragEnd)
 
     Box(
         modifier.fillMaxSize()
@@ -270,17 +279,20 @@ fun NowPlayingScreen(
                         change.consume()
                         travelled += dy
                         velocity.addPosition(change.uptimeMillis, androidx.compose.ui.geometry.Offset(0f, travelled))
-                        onDrag(dy)
+                        currentOnDrag(dy)
                     },
-                    onDragEnd = { onDragEnd(velocity.calculateVelocity().y) },
-                    onDragCancel = { onDragEnd(0f) },
+                    onDragEnd = { currentOnDragEnd(velocity.calculateVelocity().y) },
+                    onDragCancel = { currentOnDragEnd(0f) },
                 )
             },
     ) {
       // Recording the player for the glass to blur costs an extra full-screen pass every frame, so it only happens
       // while a glass sheet is actually open.
       Box(Modifier.fillMaxSize().then(if (sheetOpen) Modifier.hazeSource(glass) else Modifier)) {
-        LiveBackdrop(state.artUri, state.isPlaying, live, tiltActive = pager.currentPage == 0, base = { base.value }, showCover = !landscape)
+        LiveBackdrop(
+            state.artUri, state.isPlaying, live, tiltActive = pager.currentPage == 0, base = { base.value }, showCover = !landscape,
+            overCover = { VideoArtLayer(vm, state, active = pager.currentPage == 0 && !sheetOpen) },
+        )
         // Visualizer / lyrics pages dim the artwork progressively as you swipe to them.
         Box(
             Modifier.fillMaxSize()
@@ -519,7 +531,8 @@ fun NowPlayingScreen(
                 }
                 var queuePressed by remember { mutableStateOf(false) }
                 val tension by com.sonora.player.ui.components.rememberSurfaceTension(queuePressed, next?.mediaId)
-                val bite = (60f - 7f * tension).dp
+                val settle by com.sonora.player.ui.components.rememberSettle(state.isPlaying)
+                val bite = (60f - 7f * tension - 2f * settle).dp
                 val panel = if (next != null) com.sonora.player.ui.components.NotchShape(24.dp, (15f + 6f * tension).dp, topEnd = bite to bite)
                     else RoundedCornerShape(26.dp)
                 Box(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 10.dp)) {
@@ -531,7 +544,7 @@ fun NowPlayingScreen(
                             Artwork(next.artUri, Modifier.size(38.dp), RoundedCornerShape(10.dp))
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
-                                Text("Up next", style = MaterialTheme.typography.labelSmall, color = White.copy(alpha = 0.55f))
+                                UpNextIn(position, state.durationMs, state.speed)
                                 Text(
                                     next.title + if (next.artist.isNotBlank()) " · ${next.artist}" else "",
                                     style = MaterialTheme.typography.bodyMedium, color = White, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -555,6 +568,12 @@ fun NowPlayingScreen(
                     }
                     if (next != null) Box(
                         Modifier.align(Alignment.TopEnd).padding(top = 5.dp, end = 5.dp).size(50.dp)
+                            // The moat around the queue button drains as the next song comes closer.
+                            .moatRing(
+                                progress = { if (state.durationMs > 0) 1f - position.value.toFloat() / state.durationMs else 0f },
+                                color = { White.copy(alpha = 0.9f) }, track = White.copy(alpha = 0.14f),
+                                radius = { (25.dp + (bite - 55.dp) / 2).toPx() }, stroke = 2.dp,
+                            )
                             .onPressChange { queuePressed = it }
                             .bounceClick("Queue", Color.Black, bounded = true, shape = CircleShape) { sheet = Sheet.QUEUE }
                             .background(White),
@@ -574,7 +593,11 @@ fun NowPlayingScreen(
             Sheet.STORY -> SongStorySheet(vm, state, glass) { sheet = Sheet.NONE }
             Sheet.MORE -> MoreSheet(vm, actions, state, localSong, ytSong, song != null, glass, onCollapse, onOpen = { sheet = it }) { sheet = Sheet.NONE }
             Sheet.LYRICS_SEARCH -> if (song != null) {
-                LyricsSearchSheet(vm, song, glass) { sheet = Sheet.NONE; scope.launch { pager.quickScrollTo(2) } }
+                // Keyed to the song: if the track changes while you search, the fields, results and any save start
+                // over for the new song instead of filing the old song's lyrics under it.
+                androidx.compose.runtime.key(song.id) {
+                    LyricsSearchSheet(vm, song, glass) { sheet = Sheet.NONE; scope.launch { pager.quickScrollTo(2) } }
+                }
             }
             else -> Unit
         }
@@ -594,12 +617,13 @@ private fun PlayPauseButton(playing: Boolean, buffering: Boolean, onClick: () ->
     val scale by animateFloatAsState(if (playing) 1f else 0.94f, spring(dampingRatio = 0.5f), label = "pp")
     Box(
         Modifier.size(68.dp).graphicsLayer { scaleX = scale; scaleY = scale }
-            .bounceClick("Play or pause", Color.Black, bounded = true, scaleDown = 0.88f, shape = CircleShape, onClick = onClick)
-            .background(White),
+            .bounceClick(if (playing) "Pause" else "Play", Color.Black, bounded = true, scaleDown = 0.88f, shape = CircleShape, onClick = onClick)
+            .background(White)
+            .semantics { contentDescription = if (playing) "Pause" else "Play" },
         contentAlignment = Alignment.Center,
     ) {
         if (buffering) CircularProgressIndicator(Modifier.size(30.dp), color = Color.Black, strokeWidth = 3.dp)
-        else LIcon(if (playing) L.drawable.lucide_ic_pause else L.drawable.lucide_ic_play, "Play/pause", tint = Color.Black, size = 34.dp)
+        else LIcon(if (playing) L.drawable.lucide_ic_pause else L.drawable.lucide_ic_play, null, tint = Color.Black, size = 34.dp)
     }
 }
 
@@ -633,9 +657,11 @@ fun SeekBar(
         seek.hold(ms)
         currentOnSeek(ms)
     }
-    // Feed the clock with real positions as they arrive.
+    // Feed the clock with real positions as they arrive. Paused, a new position (a seek from elsewhere) is shown
+    // straight away, since no frame loop is running to glide there.
+    val playingNow by androidx.compose.runtime.rememberUpdatedState(playing)
     LaunchedEffect(seek) {
-        androidx.compose.runtime.snapshotFlow { positionState.value }.collect { seek.report(it) }
+        androidx.compose.runtime.snapshotFlow { positionState.value }.collect { seek.report(it, playingNow) }
     }
     // Frame loop: runs while playing, or until the wave has settled after a pause. Rests while [frozen]; on resuming,
     // the clock picks up from the real position.
@@ -671,9 +697,20 @@ fun SeekBar(
             drag ?: if (duration > 0) (seek.shownMs / duration).coerceIn(0f, 1f) else 0f
         }
     }
+    // Whole seconds shown under the bar; also what TalkBack reads (it changes once a second, not every frame).
+    val shownSec by remember(duration) { androidx.compose.runtime.derivedStateOf { (fraction * duration / 1000).toLong() } }
     Column {
         Box(
             Modifier.fillMaxWidth().height(36.dp)
+                // TalkBack: a slider it can read and move (swipe up/down or the volume keys while focused).
+                .semantics {
+                    contentDescription = "Song position"
+                    stateDescription = "${formatDuration(shownSec * 1000)} of ${formatDuration(duration)}"
+                    progressBarRangeInfo = androidx.compose.ui.semantics.ProgressBarRangeInfo(
+                        if (duration > 0) (shownSec * 1000f / duration).coerceIn(0f, 1f) else 0f, 0f..1f,
+                    )
+                    if (duration > 0) setProgress { v -> commit(v.coerceIn(0f, 1f)); true }
+                }
                 .pointerInput(duration) {
                     detectTapGestures { o -> if (duration > 0) commit((o.x / size.width).coerceIn(0f, 1f)) }
                 }
@@ -725,7 +762,6 @@ fun SeekBar(
                 drawRoundRect(White, Offset(x - tw / 2, y - th / 2), androidx.compose.ui.geometry.Size(tw, th), androidx.compose.ui.geometry.CornerRadius(tw / 2))
             }
         }
-        val shownSec by remember(duration) { androidx.compose.runtime.derivedStateOf { (fraction * duration / 1000).toLong() } }
         Row(Modifier.fillMaxWidth()) {
             Text(formatDuration(shownSec * 1000), style = MaterialTheme.typography.labelSmall, color = White.copy(alpha = 0.65f))
             Spacer(Modifier.weight(1f))
@@ -757,8 +793,8 @@ private class SeekMotion {
     private var heldAtNs = 0L
     private var initialised = false
 
-    /** A real position from the player. */
-    fun report(ms: Long) {
+    /** A real position from the player. Paused, it's shown as is (nothing is gliding toward it). */
+    fun report(ms: Long, playing: Boolean = true) {
         val now = System.nanoTime()
         if (heldMs >= 0) {
             // Ignore stale positions until the player has caught up with the seek (or 2.5 s pass).
@@ -767,7 +803,7 @@ private class SeekMotion {
         }
         anchorMs = ms
         anchorNs = now
-        if (!initialised || kotlin.math.abs(shownMs - ms) > 1500f) {
+        if (!initialised || !playing || kotlin.math.abs(shownMs - ms) > 1500f) {
             shownMs = ms.toFloat()
             initialised = true
         }
@@ -902,7 +938,8 @@ private fun LyricsPanel(vm: MainViewModel, song: Song, positionState: androidx.c
                     val pos = conn.positionMs
                     val idx = lyrics.indexAt(pos)
                     value = idx
-                    if (!playing) break
+                    // Paused: check twice a second, so a tapped line or a seek from elsewhere still moves the highlight.
+                    if (!playing) { delay(500); continue }
                     // Sleep until the next line starts (a touch early so the scroll lands as it's sung), but never
                     // longer than 250 ms, so seeks and timing changes are picked up quickly.
                     val nextAt = lyrics.lines.getOrNull(idx + 1)?.let { it.timeMs - lyrics.offsetMs - LINE_LEAD_MS }
@@ -1247,6 +1284,9 @@ private fun KaraokeLine(line: com.sonora.player.lyrics.LyricLine, offsetMs: Long
                     lay.getPathForRange(a, if (b > a) b else starts[i] + w.text.length)
                 }.also { wordPaths[i] = it }
                 val box = fx.bounds[i] ?: path.getBounds().also { fx.bounds[i] = it }
+                // A word with no glyphs (only spaces, e.g. from a double space in the line) has nothing to draw, and
+                // its empty box would give the glow a zero radius, which crashes the gradient.
+                if (box.width <= 0f || box.height <= 0f) return@forEachIndexed
                 // Grows mostly upward: full lift in height, only about a third of it in width, so a loud word
                 // stands out without closing the gaps to its neighbours.
                 val sy = fx.scale[i]
@@ -1428,7 +1468,9 @@ private fun androidx.compose.foundation.layout.BoxScope.QueueSheet(vm: MainViewM
     val earlier = if (currentPos > 0) queue.subList(0, currentPos).toList().asReversed() else emptyList()
     val upcoming = if (currentPos >= 0) queue.size - currentPos - 1 else queue.size
 
-    GlassSheet(haze, onDismiss, scrollable = false) {
+    // Scrollable: sideways (or with large text) the header alone can be taller than the screen, which left the
+    // up-next list no room at all. The list keeps its own bounded height inside.
+    GlassSheet(haze, onDismiss) {
         // ---- Hero: the song that's playing, big, like Home's cards.
         Row(verticalAlignment = Alignment.CenterVertically) {
             Artwork(
@@ -2051,4 +2093,12 @@ private fun StageTab(icon: Int, label: String, selected: Boolean, onClick: () ->
         Spacer(Modifier.width(6.dp))
         Text(label, color = tint, style = MaterialTheme.typography.labelLarge)
     }
+}
+
+/** "Up next · in 2:14": how long until the next song, at the current speed. Ticks on its own, not the whole panel. */
+@Composable
+private fun UpNextIn(position: androidx.compose.runtime.State<Long>, durationMs: Long, speed: Float) {
+    val left = ((durationMs - position.value).coerceAtLeast(0L) / speed.coerceAtLeast(0.25f)).toLong() / 1000
+    val text = if (durationMs > 0) "Up next · in %d:%02d".format(left / 60, left % 60) else "Up next"
+    Text(text, style = MaterialTheme.typography.labelSmall, color = White.copy(alpha = 0.55f))
 }
