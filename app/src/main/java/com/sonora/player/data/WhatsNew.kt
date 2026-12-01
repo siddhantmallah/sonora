@@ -15,6 +15,21 @@ object WhatsNew {
 
     val releases: List<Release> = listOf(
         Release(
+            "1.6.3", "1 Dec 2026", "Sharper video artwork, and a round of fixes",
+            new = listOf(
+                Item("Video artwork picks better", "It only shows a song's own official video: no lyric videos, and no other song by the same artist when this one has none."),
+            ),
+            fixed = listOf(
+                Item("Video artwork", "Shows up after a quick skip, picks up again after you seek to the end and back, and never mixes Wi-Fi and mobile-data copies."),
+                Item("Battery", "The seek bar, lyrics and the rings in the dock stop updating while Sonora is in the background."),
+                Item("Top picks", "A card only becomes your play/pause when you actually started that mix."),
+                Item("Casting", "A song you add while casting stays in your queue when you stop, a queue changed on a TV comes back right, and the heart doesn't flip back."),
+                Item("Location", "Closing the permission dialog the first time no longer sends you to Android's settings."),
+                Item("Your data", "Song details and likes can't be lost at startup, backups no longer try to include downloaded songs, and the play queue isn't restored onto another phone."),
+                Item("Updates", "An update that can't ask you to confirm now says so, instead of staying on Installing."),
+            ),
+        ),
+        Release(
             "1.6.2", "1 Dec 2026", "Video artwork, and cut-outs that tell you things",
             new = listOf(
                 Item("Video artwork", "The song's official music video plays silently in place of its cover, in step with the song. Pause and the cover comes back. It's on for Wi-Fi; turn it on for mobile data in Settings."),

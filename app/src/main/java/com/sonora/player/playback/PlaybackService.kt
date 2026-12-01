@@ -271,7 +271,8 @@ class PlaybackService : MediaLibraryService() {
         }
         scope.launch {
             c.stats.favorites.collect { favs ->
-                val id = YtIds.statsId(player.currentMediaItem?.mediaId)
+                // The same song the heart button toggles (the TV's while casting), or a tap would flip straight back.
+                val id = YtIds.statsId(activePlayer.currentMediaItem?.mediaId)
                 setFavoriteState(id != null && id in favs)
             }
         }
@@ -306,7 +307,11 @@ class PlaybackService : MediaLibraryService() {
             ytStreams[videoId] = stream
             // The cache key names the exact stream (itag): data saver and full quality are different files, and
             // splicing cached bytes of one onto the network bytes of the other corrupts playback.
-            val variant = Uri.parse(stream.url).getQueryParameter("itag") ?: "${stream.mimeType}-${stream.bitrate}"
+            // clen (the file's exact size) too: the same itag can come as different files (e.g. a loudness-normalised
+            // "drc" variant), and those must not share cached bytes either.
+            val streamUri = Uri.parse(stream.url)
+            val variant = (streamUri.getQueryParameter("itag") ?: "${stream.mimeType}-${stream.bitrate}") +
+                (streamUri.getQueryParameter("clen")?.let { "-$it" } ?: "")
             spec.buildUpon().setUri(Uri.parse(stream.url)).setKey("yt:$videoId:$variant").build()
         }
         // Downloaded songs are read straight from the offline store (no network, no URL resolution);
@@ -762,8 +767,11 @@ class PlaybackService : MediaLibraryService() {
 
     private fun saveQueue() {
         if (player.mediaItemCount == 0) return
-        val ids = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }
-        val q = SavedQueue(ids, player.currentMediaItemIndex, player.currentPosition, player.shuffleModeEnabled, player.repeatMode)
+        val queued = (0 until player.mediaItemCount).map { player.getMediaItemAt(it) }
+        val q = SavedQueue(
+            queued.map { it.mediaId }, player.currentMediaItemIndex, player.currentPosition, player.shuffleModeEnabled, player.repeatMode,
+            titles = queued.map { it.mediaMetadata.title?.toString().orEmpty() },
+        )
         // Stamped on the main thread (monotonic for the whole process, even across service restarts), so a slower
         // older save can't overwrite a newer one.
         val seq = System.nanoTime()
@@ -779,6 +787,11 @@ class PlaybackService : MediaLibraryService() {
         var current = false
         q.mediaIds.forEachIndexed { i, id ->
             val item = resolve(MediaItem.Builder().setMediaId(id).build()).takeIf { it.localConfiguration != null }
+                // A local song id that now belongs to a different song (MediaStore re-numbered it) counts as gone.
+                ?.takeUnless { r ->
+                    val saved = q.titles.getOrNull(i)
+                    id.toLongOrNull() != null && !saved.isNullOrEmpty() && r.mediaMetadata.title?.toString() != saved
+                }
             if (i == q.index) { index = items.size; current = item != null }
             if (item != null) items += item
         }

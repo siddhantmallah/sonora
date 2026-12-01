@@ -208,19 +208,28 @@ class InstallResultReceiver : BroadcastReceiver() {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 @Suppress("DEPRECATION")
                 val confirm = (if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
-                else intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT))?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) ?: return
+                else intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT))?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    ?: return failed(context, "Install didn't finish (no confirm screen)")
                 // Android blocks activity starts from the background (silently), so when Sonora isn't on screen the
                 // confirm screen waits behind a notification instead.
                 val shown = appOnScreen() && runCatching { context.startActivity(confirm) }.isSuccess
-                if (!shown) UpdatedReceiver.notifyConfirm(context, confirm)
+                // With notifications off too, nothing would ever ask: let Settings offer "Try again" instead of
+                // sitting at "Installing…" for good.
+                if (!shown && !UpdatedReceiver.notifyConfirm(context, confirm)) {
+                    failed(context, "The update is ready: tap Try again to install it")
+                }
             }
             PackageInstaller.STATUS_SUCCESS -> Log.d("SonoraUpdate", "installed")
             else -> {
                 val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "status $status"
                 Log.d("SonoraUpdate", "install failed: $msg")
-                runCatching { (context.applicationContext as com.sonora.player.SonoraApp).container.updater.onInstallFailed("Install didn't finish ($msg)") }
+                failed(context, "Install didn't finish ($msg)")
             }
         }
+    }
+
+    private fun failed(context: Context, message: String) {
+        runCatching { (context.applicationContext as com.sonora.player.SonoraApp).container.updater.onInstallFailed(message) }
     }
 
     /** Whether one of Sonora's screens is in front (a playback service alone doesn't count). */
@@ -272,10 +281,13 @@ class UpdatedReceiver : BroadcastReceiver() {
             )
         }
 
-        /** The update is ready but Android wants a confirm tap: a notification that opens its confirm screen. */
-        internal fun notifyConfirm(context: Context, confirm: Intent) {
-            if (!androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()) return
-            val nm = context.getSystemService(android.app.NotificationManager::class.java) ?: return
+        /**
+         * The update is ready but Android wants a confirm tap: a notification that opens its confirm screen.
+         * Returns false when it couldn't be shown (notifications off).
+         */
+        internal fun notifyConfirm(context: Context, confirm: Intent): Boolean {
+            if (!androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
+            val nm = context.getSystemService(android.app.NotificationManager::class.java) ?: return false
             ensureChannel(nm)
             val pi = PendingIntent.getActivity(context, 8, confirm, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             val n = androidx.core.app.NotificationCompat.Builder(context, CHANNEL)
@@ -285,7 +297,7 @@ class UpdatedReceiver : BroadcastReceiver() {
                 .setContentIntent(pi)
                 .setAutoCancel(true)
                 .build()
-            runCatching { nm.notify(CONFIRM_ID, n) }
+            return runCatching { nm.notify(CONFIRM_ID, n) }.isSuccess
         }
     }
 }

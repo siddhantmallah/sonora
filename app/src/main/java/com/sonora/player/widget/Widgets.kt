@@ -117,7 +117,10 @@ object WidgetBridge {
                 if (mine != pushSeq.get()) return@withLock
                 val prev = _state.value
                 val look = if (artUri == prev.artUri && prev.art != null) Look(artUri, prev.art, prev.backdrop, prev.accent)
-                else lastLook?.takeIf { it.uri == artUri && it.art != null } ?: loadLook(app, artUri)
+                // A cover that just failed (or timed out) is taken as missing for a little while, so the pushes queued
+                // behind it don't each wait out the same slow load before the new song's title shows.
+                else lastLook?.takeIf { it.uri == artUri && (it.art != null || android.os.SystemClock.elapsedRealtime() - it.at < FAILED_ART_REUSE_MS) }
+                    ?: loadLook(app, artUri)
                 if (mine != pushSeq.get()) return@withLock // a newer push came in meanwhile; it reuses the artwork
                 val next = WidgetData(title, artist, artUri, look.art, isPlaying, upNext, later, album, liked, look.backdrop, look.accent, queue)
                 if (next == prev) return@withLock
@@ -127,7 +130,12 @@ object WidgetBridge {
         }
     }
 
-    private data class Look(val uri: Uri?, val art: Bitmap?, val backdrop: Bitmap?, val accent: Int)
+    private data class Look(
+        val uri: Uri?, val art: Bitmap?, val backdrop: Bitmap?, val accent: Int,
+        val at: Long = android.os.SystemClock.elapsedRealtime(),
+    )
+
+    private const val FAILED_ART_REUSE_MS = 15_000L
 
     private val pushLock = Mutex()
     private val pushSeq = AtomicLong()
@@ -142,7 +150,7 @@ object WidgetBridge {
             scope.async(Dispatchers.IO) { runCatching { crisp(Artwork.load(app, uri, ART_PX)) }.getOrNull() }.await()
         }
         val (backdrop, accent) = colours(art)
-        return Look(uri, art, backdrop, accent).also { if (art != null) lastLook = it }
+        return Look(uri, art, backdrop, accent).also { lastLook = it }
     }
 
     private const val ART_TIMEOUT_MS = 12_000L

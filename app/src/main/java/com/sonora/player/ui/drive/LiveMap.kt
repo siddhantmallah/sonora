@@ -81,9 +81,15 @@ fun hasLocation(context: Context): Boolean =
  */
 fun locationBlocked(context: Context): Boolean {
     val activity = context.findActivity() ?: return false
-    return listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION).none {
+    val noRationale = listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION).none {
         androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(activity, it)
     }
+    // "No rationale" also reads true after the very first answer when the dialog was just dismissed (tapped outside,
+    // Back) or approximate was picked over precise: only treat it as blocked once you've been asked before.
+    val prefs = context.getSharedPreferences("sonora_permissions", Context.MODE_PRIVATE)
+    val askedBefore = prefs.getBoolean("location_denied_once", false)
+    if (!askedBefore) prefs.edit().putBoolean("location_denied_once", true).apply()
+    return noRationale && askedBefore
 }
 
 /** Sonora's page in Android's settings (permissions), for when the permission dialog won't show any more. */

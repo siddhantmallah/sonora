@@ -494,14 +494,24 @@ private fun TopPickCard(label: String, mix: SmartMix, vm: MainViewModel, onPlay:
     // Is this mix what's playing? Then the button in the bite is its play/pause, and the bite's moat shows how far
     // through the mix you are.
     val player by vm.player.collectAsStateWithLifecycle()
-    val order = remember(mix) { mix.tracks.mapIndexed { i, t -> t.mediaItem().mediaId to i }.toMap() }
-    val at = player.mediaId?.let(order::get)
+    val ids = remember(mix) { mix.tracks.mapTo(HashSet()) { it.mediaItem().mediaId } }
+    // Only when the queue IS this mix (its opening songs are the mix's songs), not any queue that happens to hold the
+    // current song: mixes are made from your own library, so a song played from elsewhere is often in one, and
+    // the same song can sit in two mixes. Kept in play order, so the ring is right with shuffle on too.
+    val queue = player.queue
+    val mine = remember(ids, queue) {
+        val head = queue.filter { it.index < ids.size }
+        val inMix = head.filter { it.mediaId in ids }
+        if (inMix.isNotEmpty() && inMix.size * 4 >= head.size * 3) inMix else emptyList()
+    }
+    val at = mine.indexOfFirst { it.index == player.currentIndex }.takeIf { it >= 0 }
+    val total = mine.size
     val here = at != null
     val conn = vm.c.playerConnection
-    val mixProgress = androidx.compose.runtime.produceState(0f, at, player.isPlaying, player.durationMs) {
+    val mixProgress = androidx.compose.runtime.produceState(0f, at, total, player.isPlaying, player.durationMs) {
         while (at != null) {
             val song = if (player.durationMs > 0) (conn.positionMs.toFloat() / player.durationMs).coerceIn(0f, 1f) else 0f
-            value = (at + song) / mix.tracks.size.coerceAtLeast(1)
+            value = (at + song) / total.coerceAtLeast(1)
             if (!player.isPlaying) break
             kotlinx.coroutines.delay(1000)
         }

@@ -117,6 +117,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.media3.common.Player
 import com.sonora.player.data.Song
 import com.sonora.player.data.formatDuration
@@ -243,9 +244,13 @@ fun NowPlayingScreen(
     // Kept as State and only read by the seek bar / lyrics, so ticking doesn't recompose the whole screen.
     // Paused, it still looks every half second, so a seek while paused (a tapped lyric, the notification, the lock
     // screen) moves the bar too; the value only changes, and redraws anything, when the position really moved.
-    val position = produceState(0L, state.mediaId, state.isPlaying) {
+    // In the background nothing shows it, so it stops (and picks up the real position again on return).
+    val onScreen = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateAsState().value
+        .isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+    val position = produceState(0L, state.mediaId, state.isPlaying, onScreen) {
         while (true) {
             value = conn.positionMs
+            if (!onScreen) break
             delay(if (state.isPlaying) 200 else 500)
         }
     }
@@ -933,13 +938,16 @@ private fun LyricsPanel(vm: MainViewModel, song: Song, positionState: androidx.c
         }
         else -> {
             val conn = vm.c.playerConnection
-            val current by produceState(lyrics.indexAt(conn.positionMs), lyrics, playing) {
+            val onScreen = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateAsState().value
+                .isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+            val current by produceState(lyrics.indexAt(conn.positionMs), lyrics, playing, onScreen) {
                 while (true) {
                     val pos = conn.positionMs
                     val idx = lyrics.indexAt(pos)
                     value = idx
-                    // Paused: check twice a second, so a tapped line or a seek from elsewhere still moves the highlight.
-                    if (!playing) { delay(500); continue }
+                    // Paused: check twice a second, so a tapped line or a seek from elsewhere still moves the highlight
+                    // (not in the background, where nothing shows it).
+                    if (!playing) { if (!onScreen) break; delay(500); continue }
                     // Sleep until the next line starts (a touch early so the scroll lands as it's sung), but never
                     // longer than 250 ms, so seeks and timing changes are picked up quickly.
                     val nextAt = lyrics.lines.getOrNull(idx + 1)?.let { it.timeMs - lyrics.offsetMs - LINE_LEAD_MS }

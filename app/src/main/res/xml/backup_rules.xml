@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and older. Settings, playlists and history are backed up; downloaded songs (gigabytes, and useless
+     without the download index) and the play queue (tied to this phone's media ids) are not. -->
+<full-backup-content>
+    <exclude domain="file" path="downloads/" />
+    <exclude domain="file" path="queue.json" />
+    <exclude domain="database" path="exoplayer_internal.db" />
+</full-backup-content>

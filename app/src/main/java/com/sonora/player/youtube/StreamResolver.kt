@@ -29,7 +29,9 @@ class StreamResolver(http: OkHttpClient) {
     }
 
     /** Forgets every audio stream resolved for [videoId] (all quality / cast variants; video artwork is kept). */
+    /** Forgets a song's resolved streams; also takes an exact cache key (e.g. a video artwork stream's). */
     fun invalidate(videoId: String) {
+        cache.remove(videoId)
         for (saver in listOf(false, true)) for (cast in listOf(false, true)) cache.remove(audioKey(videoId, saver, cast))
     }
 

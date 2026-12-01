@@ -74,6 +74,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -946,10 +947,13 @@ private fun DockTabs(nav: NavHostController, actions: UiActions) {
 @Composable
 private fun rememberSongProgress(state: PlayerState, connection: PlayerConnection): androidx.compose.runtime.State<Float> {
     val covered = com.sonora.player.ui.components.LocalPlayerCovering.current.value
-    return produceState(0f, state.mediaId, state.isPlaying, state.durationMs, covered) {
+    // Nor in the background (music playing with the app closed): nothing is drawn, so it rests until you're back.
+    val onScreen = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateAsState().value
+        .isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+    return produceState(0f, state.mediaId, state.isPlaying, state.durationMs, covered, onScreen) {
         while (true) {
             value = if (state.durationMs > 0) (connection.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f) else 0f
-            if (!state.isPlaying || covered) break
+            if (!state.isPlaying || covered || !onScreen) break
             delay(250)
         }
     }

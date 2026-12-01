@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -157,7 +158,8 @@ class YouTubeRepository(private val context: Context, http: OkHttpClient, privat
      * Throws when the search itself fails, so a network error isn't remembered as "no video".
      */
     suspend fun videoArt(title: String, artist: String, durationSec: Int): VideoArt? {
-        val key = "${title.lowercase()}|${artist.lowercase()}"
+        // The length is part of it: a radio edit and the album cut share a title, but only one can follow the video.
+        val key = "${title.lowercase()}|${artist.lowercase()}|$durationSec"
         synchronized(videoArt) { videoArt[key] }?.let { return it as? VideoArt }
         val root = api.search("$title $artist", YtSearchFilter.VIDEOS.params)
         val art = withContext(Dispatchers.Default) {
@@ -232,7 +234,11 @@ class YouTubeRepository(private val context: Context, http: OkHttpClient, privat
         val list = all.filter { !it.isVideo || it.title.isNotBlank() }.distinctBy { it.videoId }
         // Empty is believed only from a page that really is the Liked music playlist (it has its header) and has
         // nothing more to load; anything else (a layout we can't read) keeps the stored list.
-        val reallyEmpty = first.title != null && first.continuation == null
+        // A header that itself counts songs ("1,234 songs") while we read none means the list's layout changed.
+        val headerCount = first.subtitle
+            ?.let { Regex("(\\d[\\d,.]*)\\s*(songs?|tracks?)\\b", RegexOption.IGNORE_CASE).find(it) }
+            ?.groupValues?.get(1)?.filter(Char::isDigit)?.toLongOrNull() ?: 0L
+        val reallyEmpty = all.isEmpty() && first.title != null && first.continuation == null && headerCount == 0L
         if (list.isEmpty() && _liked.value.isNotEmpty() && !reallyEmpty) return null
         // Signed out while this was loading: don't bring the account's likes back.
         if (!auth.signedIn.value) return null
@@ -264,7 +270,9 @@ class YouTubeRepository(private val context: Context, http: OkHttpClient, privat
 
     private fun loadLiked() {
         val arr = readJsonArray(likedAtomic) ?: return
-        _liked.value = (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let(::fromJson) }
+        val stored = (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let(::fromJson) }
+        // A sync or a heart that landed while the file was being read is newer: don't put the old list back over it.
+        _liked.compareAndSet(emptyList(), stored)
     }
 
     private fun saveLiked(list: List<YtSong>) {
@@ -278,6 +286,9 @@ class YouTubeRepository(private val context: Context, http: OkHttpClient, privat
     }
 
     private suspend fun saveMeta() = withContext(Dispatchers.IO) {
+        // Never before the stored songs are read back in: saving early would replace the file with just the few
+        // songs seen so far, losing the rest if the app then closes.
+        _metaLoaded.first { it }
         // Copy the list under the lock and build the JSON outside it, so screens asking for a song don't wait.
         val songs = synchronized(meta) { meta.values.toList() }
         val arr = JSONArray()

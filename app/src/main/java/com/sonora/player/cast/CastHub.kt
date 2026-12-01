@@ -88,19 +88,30 @@ class CastHub(
             // Back on the phone: the TV's queue (by media id) mapped onto the phone's own items, so the index the TV
             // reports lines up with the queue we restore (songs the TV never got are left out of both).
             val byId = saved.orEmpty().associateBy { it.mediaId }
+            val base = server.base
             val queue = ArrayList<MediaItem>()
             var localIndex = 0
+            var startAt = position
             for (i in 0 until from.mediaItemCount) {
-                if (i == index) localIndex = queue.size
-                byId[from.getMediaItemAt(i).mediaId]?.let { queue += it }
+                val m = from.getMediaItemAt(i)
+                // Songs added while casting: CastPlayer hands back the phone's own item it was given (not the
+                // converted one), so they come home too instead of shifting the queue onto the wrong song.
+                val local = byId[m.mediaId] ?: m.takeIf { item ->
+                    val uri = item.localConfiguration?.uri?.toString()
+                    uri != null && (base == null || !uri.startsWith(base))
+                }
+                // The TV's song can't come back: start the next one from the top, not at the TV's position.
+                if (i == index) { localIndex = queue.size; if (local == null) startAt = 0 }
+                if (local != null) queue += local
             }
             if (queue.isEmpty()) {
                 // The TV's queue is gone or unknown: put the phone's queue back as it was.
                 queue += saved ?: (0 until from.mediaItemCount).map { from.getMediaItemAt(it) }
                 localIndex = index
+                startAt = position
             }
             if (queue.isNotEmpty()) {
-                to.setMediaItems(queue, localIndex.coerceIn(0, queue.size - 1), position)
+                to.setMediaItems(queue, localIndex.coerceIn(0, queue.size - 1), startAt)
                 to.playWhenReady = play
                 to.prepare()
             }
@@ -131,11 +142,21 @@ class CastHub(
         val index = p.currentMediaItemIndex.coerceAtLeast(0)
         val position = p.currentPosition.coerceAtLeast(0)
         val play = p.playWhenReady
+        // The queue as the TV had it: songs added, removed or moved while casting only changed the DLNA player's.
+        val queue = (0 until p.mediaItemCount).map { p.getMediaItemAt(it) }
         session.player = sessionPlayer ?: local
         p.release()
         dlna = null
         phoneQueue = null
-        if (index < local.mediaItemCount) local.seekTo(index, position)
+        val unchanged = queue.size == local.mediaItemCount &&
+            queue.indices.all { queue[it].mediaId == local.getMediaItemAt(it).mediaId }
+        if (unchanged) {
+            if (index < local.mediaItemCount) local.seekTo(index, position)
+        } else if (queue.isNotEmpty()) {
+            // Otherwise the TV's index would land on a different song in the phone's old queue.
+            local.setMediaItems(queue, index.coerceIn(0, queue.size - 1), position)
+            if (local.playbackState == Player.STATE_IDLE) local.prepare()
+        }
         local.playWhenReady = play
         server.stop()
         CastState.set(null)

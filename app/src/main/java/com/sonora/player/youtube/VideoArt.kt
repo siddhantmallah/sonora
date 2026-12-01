@@ -17,7 +17,31 @@ internal object VideoArtMatcher {
     private val notTheVideo = listOf(
         "lyric", "lyrics", "audio", "visualizer", "visualiser", "live", "cover", "remix", "sped up", "slowed",
         "reverb", "karaoke", "8d", "nightcore", "instrumental", "teaser", "trailer", "reaction", "shorts", "dance",
+        "lyrical",
     )
+
+    // Where a video title splits into parts ("Artist - Song | Film", "Artist 'Song' M/V"). An apostrophe only counts
+    // when it isn't inside a word (so "Don't" stays whole).
+    private val titleParts = Regex("\\s[-\u2013\u2014~]\\s|[|\u2022:/\uFF5C\u300C\u300D\u300E\u300F\"\u201C\u201D]|(?<![\\p{L}\\p{N}])['\u2018\u2019]|['\u2018\u2019](?![\\p{L}\\p{N}])")
+
+    // Words a video's title may carry beside the song and its artists.
+    private val titleFiller = setOf(
+        "official", "oficial", "officiel", "music", "video", "videoclip", "clip", "mv", "m", "v", "hd", "hq", "4k", "uhd",
+        "full", "song", "explicit", "clean", "remastered", "remaster", "vevo", "x", "and", "with", "by",
+    )
+
+    /**
+     * Whether the video is this song and not another one whose title merely contains it ("Love" vs "Love Story"):
+     * some part of its title is the song, with nothing left over but artist names and words like "official video".
+     */
+    private fun titleIsSong(rawTitle: String, song: String, artistWords: Set<String>): Boolean {
+        val bare = rawTitle.lowercase().replace(Regex("\\(.*?\\)|\\[.*?]"), " ")
+        return (bare.split(titleParts) + bare).any { part ->
+            val p = " ${norm(part)} "
+            p.contains(" $song ") &&
+                p.replaceFirst(" $song ", " ").split(' ').all { it.isBlank() || it in artistWords || it in titleFiller }
+        }
+    }
 
     fun norm(s: String): String = s.lowercase()
         .replace(Regex("\\(.*?\\)|\\[.*?]"), " ")
@@ -58,16 +82,24 @@ internal object VideoArtMatcher {
     fun pick(cands: List<Candidate>, title: String, artist: String, durationSec: Int): VideoArt? {
         val song = norm(title).ifBlank { return null }
         val artists = artist.split(",", "&", " x ", " X ", " and ", "·", "/").map(::norm).filter { it.length >= 2 }
+        // Without an artist to check, a common title ("Hello") would match whoever's video comes first.
+        if (artists.isEmpty()) return null
+        val artistWords = artists.flatMap { it.split(' ') }.toSet()
+        val songRaw = " " + title.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ") + " "
+        val artistRaw = " " + artist.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ") + " "
         return cands.take(8).firstNotNullOfOrNull { c ->
             if (c.type != "MUSIC_VIDEO_TYPE_OMV") return@firstNotNullOfOrNull null
             val t = norm(c.title)
-            if (!" $t ".contains(" $song ")) return@firstNotNullOfOrNull null
-            val by = norm(c.byline)
-            if (artists.isNotEmpty() && artists.none { by.contains(it) || t.contains(it) }) return@firstNotNullOfOrNull null
-            // Words like "lyrics" or "live" only count against it when the song's own title doesn't have them.
+            if (!titleIsSong(c.title, song, artistWords)) return@firstNotNullOfOrNull null
+            // Whole words only: "Ava" isn't "Lava".
+            val by = " ${norm(c.byline)} "
+            if (artists.none { by.contains(" $it ") || " $t ".contains(" $it ") }) return@firstNotNullOfOrNull null
+            // Words like "lyrics" or "live" only count against it when the song's own title (or the artist's name,
+            // e.g. "Dance Gavin Dance") doesn't have them.
             val raw = " " + c.title.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ") + " "
-            val songRaw = " " + title.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ") + " "
-            if (notTheVideo.any { raw.contains(" $it ") && !songRaw.contains(" $it ") }) return@firstNotNullOfOrNull null
+            if (notTheVideo.any { raw.contains(" $it ") && !songRaw.contains(" $it ") && !artistRaw.contains(" $it ") }) {
+                return@firstNotNullOfOrNull null
+            }
             // Videos run a little longer than the song (intros, outros), never shorter.
             if (durationSec > 0 && c.durationSec > 0 && c.durationSec !in (durationSec - 10)..(durationSec + 150)) {
                 return@firstNotNullOfOrNull null

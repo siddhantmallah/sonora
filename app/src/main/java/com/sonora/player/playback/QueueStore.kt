@@ -15,11 +15,17 @@ data class SavedQueue(
     val positionMs: Long,
     val shuffle: Boolean,
     val repeatMode: Int,
+    /** Each song's title when it was saved (parallel to [mediaIds]; empty for older saves), to spot a reused id. */
+    val titles: List<String> = emptyList(),
 )
 
 /** Remembers the queue between launches so playback resumes exactly where it stopped. */
 class QueueStore(context: Context) {
-    private val file = File(context.filesDir, "queue.json")
+    // Kept out of Auto Backup: a reinstall would otherwise bring back a days-old queue, and its MediaStore song ids
+    // can point at different songs on a new / reset phone.
+    private val file = File(context.noBackupFilesDir, "queue.json")
+    /** Where older versions kept it (backed up); read once if there's nothing newer, then removed. */
+    private val legacy = File(context.filesDir, "queue.json")
     /** Saves run one at a time: two at once would both write the same temp file and could corrupt it. */
     private val lock = Mutex()
 
@@ -44,20 +50,24 @@ class QueueStore(context: Context) {
             .put("position", q.positionMs)
             .put("shuffle", q.shuffle)
             .put("repeat", q.repeatMode)
+            .put("titles", JSONArray(q.titles))
         runCatching {
+            file.parentFile?.mkdirs()
             val tmp = File(file.parentFile, "queue.json.tmp")
             tmp.writeText(json.toString())
-            tmp.renameTo(file)
+            if (tmp.renameTo(file)) legacy.delete()
         }
     }
 
     suspend fun load(): SavedQueue? = withContext(Dispatchers.IO) {
         runCatching {
-            if (!file.exists()) return@runCatching null
-            val o = JSONObject(file.readText())
+            val f = file.takeIf { it.exists() } ?: legacy.takeIf { it.exists() } ?: return@runCatching null
+            val o = JSONObject(f.readText())
             val ids = o.getJSONArray("ids").let { a -> (0 until a.length()).map { a.getString(it) } }
+            val titles = o.optJSONArray("titles")?.let { a -> (0 until a.length()).map { a.optString(it) } }
+                ?.takeIf { it.size == ids.size }.orEmpty()
             if (ids.isEmpty()) null
-            else SavedQueue(ids, o.optInt("index"), o.optLong("position"), o.optBoolean("shuffle"), o.optInt("repeat"))
+            else SavedQueue(ids, o.optInt("index"), o.optLong("position"), o.optBoolean("shuffle"), o.optInt("repeat"), titles)
         }.getOrNull()
     }
 }

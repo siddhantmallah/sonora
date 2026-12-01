@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+. Same as backup_rules.xml: no downloaded songs, play queue or download index in backups or transfers. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="downloads/" />
+        <exclude domain="file" path="queue.json" />
+        <exclude domain="database" path="exoplayer_internal.db" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="downloads/" />
+        <exclude domain="file" path="queue.json" />
+        <exclude domain="database" path="exoplayer_internal.db" />
+    </device-transfer>
+</data-extraction-rules>

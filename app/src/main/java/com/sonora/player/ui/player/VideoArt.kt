@@ -72,12 +72,15 @@ fun VideoArtLayer(vm: MainViewModel, state: PlayerState, active: Boolean, modifi
     val art by produceState<VideoArt?>(null, state.mediaId, allowed, durationSec > 0) {
         value = null
         if (!allowed || state.title.isBlank()) return@produceState
-        value = when {
+        val found = when {
             // Playing a video already: it's its own video, frame for frame.
             ytSong?.isVideo == true -> VideoArt(ytSong.videoId, durationSec, synced = true)
             durationSec <= 0 -> null
             else -> runCatching { vm.yt.videoArt(state.title, state.artist, durationSec) }.getOrNull()
         }
+        // runCatching also swallows the cancellation when the song changed meanwhile; the state is shared with the
+        // new song's lookup, so a cancelled one must not write its (null) result over it.
+        if (isActive) value = found
     }
     val maxHeight = if (metered) 360 else 480
     val url by produceState<String?>(null, art?.videoId, maxHeight) {
@@ -121,7 +124,10 @@ fun VideoArtLayer(vm: MainViewModel, state: PlayerState, active: Boolean, modifi
         shown = false
         val u = url
         if (u == null) { player.stop(); player.clearMediaItems(); return@LaunchedEffect }
-        player.setMediaItem(MediaItem.Builder().setUri(u).setCustomCacheKey("va:${art?.videoId}").build())
+        // Keyed by format too: Wi-Fi (480p) and mobile data (360p) are different files, and sharing one key would
+        // splice cached bytes of one into the other.
+        val format = android.net.Uri.parse(u).getQueryParameter("itag") ?: "h$maxHeight"
+        player.setMediaItem(MediaItem.Builder().setUri(u).setCustomCacheKey("va:${art?.videoId}:$format").build())
         player.repeatMode = if (synced) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE
         if (synced) player.seekTo(vm.c.playerConnection.positionMs)
         player.prepare()
@@ -137,7 +143,10 @@ fun VideoArtLayer(vm: MainViewModel, state: PlayerState, active: Boolean, modifi
         if (!running) { player.seekTo(vm.c.playerConnection.positionMs); return@LaunchedEffect }
         while (isActive) {
             val song = vm.c.playerConnection.positionMs
-            if (player.playbackState == Player.STATE_READY && abs(player.currentPosition - song) > 350) {
+            // (Ended counts too: after a seek to the very end and back, the video must start again.)
+            val settled = player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_ENDED
+            val inside = player.duration == C.TIME_UNSET || song + 120 < player.duration
+            if (settled && inside && abs(player.currentPosition - song) > 350) {
                 // Seeking a video takes a moment; aim a little ahead so it lands in step.
                 player.seekTo(song + 120)
             }
@@ -153,7 +162,8 @@ fun VideoArtLayer(vm: MainViewModel, state: PlayerState, active: Boolean, modifi
         val density = LocalDensity.current
         val vw = videoSize.width * videoSize.pixelWidthHeightRatio
         val vh = videoSize.height.toFloat()
-        val aspect = if (vw > 0f && vh > 0f) vw / vh else 16f / 9f
+        // Clamped: a bogus reported size must not ask for a view too big to measure (that throws).
+        val aspect = (if (vw > 0f && vh > 0f) vw / vh else 16f / 9f).coerceIn(0.25f, 4f)
         val boxW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         val boxH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
         val (w, h) = if (aspect > boxW / boxH) boxH * aspect to boxH else boxW to boxW / aspect

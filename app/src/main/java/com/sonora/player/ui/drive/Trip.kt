@@ -272,7 +272,12 @@ object Trip {
     suspend fun go(dest: Place, bike: Boolean, fromLat: Double, fromLon: Double): String? {
         // A new trip: any reroute still on its way for the old one is dropped when it lands.
         val mine = ++generation
-        val t = route(dest, bike, fromLat, fromLon) ?: return "Couldn't find a route there"
+        val t = route(dest, bike, fromLat, fromLon) ?: run {
+            // The trip you're still on keeps going, but a reroute of it that was on its way has just been dropped:
+            // clear its "rerouting" so it can reroute again (it would otherwise stay stuck on for good).
+            if (mine == generation) _state.value = _state.value?.copy(rerouting = false)
+            return "Couldn't find a route there"
+        }
         if (mine != generation) return null
         _state.value = t
         lastRoute = System.currentTimeMillis()
