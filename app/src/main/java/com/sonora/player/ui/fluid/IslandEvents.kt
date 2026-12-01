@@ -53,7 +53,8 @@ fun IslandEvents(vm: MainViewModel) {
         if (before < 0 || ends == before) return@LaunchedEffect
         when {
             player.sleepEndOfTrack -> Island.show("Sleep after this song", L.drawable.lucide_ic_moon)
-            ends > 0 && before == 0L -> {
+            // A new end time: set from nothing, switched from "after this song", or extended.
+            ends > 0 -> {
                 val t = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(ends))
                 Island.show("Sleep timer · music stops at $t", L.drawable.lucide_ic_moon)
             }

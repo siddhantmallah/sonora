@@ -15,6 +15,22 @@ object WhatsNew {
 
     val releases: List<Release> = listOf(
         Release(
+            "1.6.5", "1 Dec 2026", "Smoother, lighter, and fixes for Fluid",
+            new = listOf(
+                Item("Smoother everywhere", "Changing songs no longer makes the whole app redraw: the colours switch once the swipe has settled, and the tab drop flows into the new colour on its own."),
+            ),
+            fixed = listOf(
+                Item("Battery", "Nothing you can't see keeps moving: the sky, Top picks, the Right now card and the playing bars rest on other tabs, and the hidden player stops its seek bar, title and video lookups."),
+                Item("Back button", "With the player open, Back closes the player first, then the queue or Search, then goes Home."),
+                Item("Swiping songs", "Works with the same song twice in a row, wraps round with repeat on, and never skips the wrong way."),
+                Item("Search", "The keyboard closes when you swipe away, and mood tiles load only when you open Search."),
+                Item("Covers", "Always fly from the card you tapped, and the player grows from the right spot in landscape."),
+                Item("Right now", "No more cards for untagged songs, and your habits follow your own time zone."),
+                Item("Readability", "Blue and violet accents are lighter in dark mode."),
+                Item("Shortcuts", "Opening Sonora from a launcher shortcut no longer crashes on a cold start."),
+            ),
+        ),
+        Release(
             "1.6.4", "1 Dec 2026", "Fluid: an app that moves like liquid",
             new = listOf(
                 Item("The player grows out of the dock", "Drag the mini player up and its glass grows into the full player under your finger, the little cover flying up and swelling into the big one. Drag down and it all flows back into the dock."),

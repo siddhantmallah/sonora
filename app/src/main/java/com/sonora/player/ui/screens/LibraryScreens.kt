@@ -89,6 +89,8 @@ private val libraryTabs = listOf("Insights", "Playlists", "Songs", "Albums", "Ar
 fun LibraryScreen(vm: MainViewModel, actions: UiActions) {
     val pager = rememberPagerState(initialPage = 1) { libraryTabs.size }
     val scope = rememberCoroutineScope()
+    // Library itself stays built beside Search in the app's tabs pager; off-screen there, nothing in it is showing.
+    val tabActive = androidx.compose.runtime.rememberUpdatedState(com.sonora.player.ui.fluid.LocalTabActive.current)
     Column(Modifier.fillMaxSize()) {
         AmbientHeader(vm, actions, "Library") {
             PillTabs(libraryTabs.mapIndexed { i, l -> i to l }, pager.currentPage) { i -> scope.launch { pager.quickScrollTo(i) } }
@@ -97,7 +99,7 @@ fun LibraryScreen(vm: MainViewModel, actions: UiActions) {
             // Neighbouring tabs are built ahead of time; tell them whether they're actually showing so their
             // animations only run when you can see them.
             val onScreen = remember(page) {
-                androidx.compose.runtime.derivedStateOf { kotlin.math.abs(pager.currentPage - page + pager.currentPageOffsetFraction) < 1f }
+                androidx.compose.runtime.derivedStateOf { tabActive.value && kotlin.math.abs(pager.currentPage - page + pager.currentPageOffsetFraction) < 1f }
             }
             androidx.compose.runtime.CompositionLocalProvider(com.sonora.player.ui.components.LocalOnScreen provides onScreen) {
             when (page) {

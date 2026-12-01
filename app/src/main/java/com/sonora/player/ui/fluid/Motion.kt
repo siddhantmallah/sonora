@@ -113,6 +113,8 @@ fun PourIn(key: String, enabled: Boolean, content: @Composable () -> Unit) {
                 val p = t.value
                 if (p >= 0.999f) { clip = false; return@graphicsLayer }
                 val w = size.width; val h = size.height
+                // Not laid out yet: c / w below would make a NaN pivot.
+                if (w <= 0f || h <= 0f) return@graphicsLayer
                 val c = origin?.let { Offset(it.x - windowPos[0], it.y - windowPos[1]) } ?: Offset(w / 2, h * 0.6f)
                 val far = listOf(Offset.Zero, Offset(w, 0f), Offset(0f, h), Offset(w, h)).maxOf { hypot(it.x - c.x, it.y - c.y) }
                 clip = true

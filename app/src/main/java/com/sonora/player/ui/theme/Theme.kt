@@ -171,20 +171,41 @@ fun isDark(settings: AppSettings): Boolean = when (settings.themeMode) {
 fun SonoraTheme(settings: AppSettings, accent: Color? = null, content: @Composable () -> Unit) {
     val dark = isDark(settings)
     val context = LocalContext.current
-    var scheme: ColorScheme = when {
-        settings.dynamicColor && Build.VERSION.SDK_INT >= 31 ->
-            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        dark -> DarkScheme
-        else -> LightScheme
+    // MaterialTheme hands its colours down a *static* local, and ColorScheme has no equals: a new scheme object
+    // recomposes the entire app. So the scheme is only ever rebuilt when its colours really change (this theme
+    // recomposes on every player update; it must not drag the whole app with it).
+    val base = androidx.compose.runtime.remember(dark, settings.dynamicColor, settings.amoled, context) {
+        var b: ColorScheme = when {
+            settings.dynamicColor && Build.VERSION.SDK_INT >= 31 ->
+                if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            dark -> DarkScheme
+            else -> LightScheme
+        }
+        // "Pure black" only matters for Material You; the Sonora dark theme is already true black.
+        if (dark && settings.amoled && settings.dynamicColor) {
+            b = b.copy(background = Color.Black, surface = Color.Black, surfaceContainerLowest = Color.Black)
+        }
+        b
     }
-    // "Pure black" only matters for Material You; the Sonora dark theme is already true black.
-    if (dark && settings.amoled && settings.dynamicColor) {
-        scheme = scheme.copy(background = Color.Black, surface = Color.Black, surfaceContainerLowest = Color.Black)
+    // The music tints the app: the accent, the selected tab's drop, toggles and rings take on the colours of the
+    // song that's playing (Sonora's own volt when nothing is).
+    val useTint = accent != null && !settings.dynamicColor
+    val target = androidx.compose.runtime.remember(base, if (useTint) accent else null, dark) {
+        val t = if (useTint) tintScheme(base, accent!!, dark) else base
+        listOf(t.primary, t.onPrimary, t.primaryContainer, t.onPrimaryContainer)
     }
-    // The music tints the app: the accent, the selected tab's drop, toggles and rings flow to the colours of the
-    // song that's playing (Sonora's own volt when nothing is), over a second and a half.
-    if (accent != null && !settings.dynamicColor) scheme = tintScheme(scheme, accent, dark)
-    scheme = animateScheme(scheme)
+    // Switched in one go, a moment after the song changes (once a swipe or the cover's flight has settled), so the
+    // one whole-app redraw it costs never lands in the middle of a gesture. The parts that carry the colour (the
+    // tab drop, the dock's rings) blend smoothly on their own.
+    val shown = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(target) }
+    androidx.compose.runtime.LaunchedEffect(target) {
+        if (shown.value != target) { kotlinx.coroutines.delay(700); shown.value = target }
+    }
+    val scheme = androidx.compose.runtime.remember(base, shown.value) {
+        val c = shown.value
+        if (c == listOf(base.primary, base.onPrimary, base.primaryContainer, base.onPrimaryContainer)) base
+        else base.copy(primary = c[0], onPrimary = c[1], primaryContainer = c[2], onPrimaryContainer = c[3])
+    }
     val family = androidx.compose.runtime.remember(settings.fontStyle) { appFontFamily(settings.fontStyle) }
     val typography = androidx.compose.runtime.remember(family) {
         if (settings.fontStyle == "system") AppTypography else AppTypography.withFont(family)
@@ -205,7 +226,11 @@ fun tintScheme(base: ColorScheme, accent: Color, dark: Boolean): ColorScheme {
     val sat = hsv[1].coerceIn(0.5f, 0.88f)
     fun tone(s: Float, v: Float) = Color(android.graphics.Color.HSVToColor(floatArrayOf(hsv[0], s, v)))
     fun ink(c: Color) = if (c.luminance() > 0.45f) Color.Black else Color.White
-    val container = tone(sat * 0.92f, 1f)
+    var cs = sat * 0.92f
+    // Blues and violets at full brightness are still dark (pure blue is ~3:1 on black): on the dark theme, where
+    // this is also the text/icon colour, wash them toward white until they read.
+    if (dark) while (cs > 0.25f && tone(cs, 1f).luminance() < 0.32f) cs -= 0.05f
+    val container = tone(cs, 1f)
     val primary = if (dark) container else tone(sat, 0.46f)
     return base.copy(
         primary = primary, onPrimary = ink(primary),
@@ -213,12 +238,3 @@ fun tintScheme(base: ColorScheme, accent: Color, dark: Boolean): ColorScheme {
     )
 }
 
-@Composable
-private fun animateScheme(s: ColorScheme): ColorScheme {
-    val spec = androidx.compose.animation.core.tween<Color>(1500)
-    @Composable fun a(c: Color) = androidx.compose.animation.animateColorAsState(c, spec, label = "scheme").value
-    return s.copy(
-        primary = a(s.primary), onPrimary = a(s.onPrimary),
-        primaryContainer = a(s.primaryContainer), onPrimaryContainer = a(s.onPrimaryContainer),
-    )
-}

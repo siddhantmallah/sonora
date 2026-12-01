@@ -173,8 +173,11 @@ fun SearchScreen(vm: MainViewModel, actions: UiActions) {
             )
         }
         val typing = query.isNotBlank() && query.trim() != submitted
+        val tabActive = com.sonora.player.ui.fluid.LocalTabActive.current
+        // Swiped away to Home or Library while typing: let go of the field so the keyboard doesn't stay up over them.
+        LaunchedEffect(tabActive, focused) { if (!tabActive && focused) focusManager.clearFocus() }
         // Back steps out of a search (results → start screen) instead of leaving the Search tab.
-        androidx.activity.compose.BackHandler(enabled = query.isNotBlank() && com.sonora.player.ui.fluid.LocalTabActive.current) {
+        androidx.activity.compose.BackHandler(enabled = query.isNotBlank() && tabActive) {
             query = ""
             submitted = ""
             focusManager.clearFocus()
@@ -184,6 +187,9 @@ fun SearchScreen(vm: MainViewModel, actions: UiActions) {
             typing -> 1
             else -> 2
         }
+        // Search stays built beside Home and Library: off-screen, the playing bars on its results rest.
+        val onScreen = androidx.compose.runtime.rememberUpdatedState(tabActive)
+        androidx.compose.runtime.CompositionLocalProvider(com.sonora.player.ui.components.LocalOnScreen provides onScreen) {
         androidx.compose.animation.AnimatedContent(
             mode, label = "search",
             transitionSpec = {
@@ -199,6 +205,7 @@ fun SearchScreen(vm: MainViewModel, actions: UiActions) {
                 1 -> Suggestions(vm, actions, query, ::submit) { query = it }
                 else -> SearchResults(vm, actions, submitted)
             }
+        }
         }
     }
 }
@@ -372,7 +379,10 @@ private fun SearchHome(vm: MainViewModel, actions: UiActions, history: SearchHis
 
         item {
             SectionHeader("Moods & genres")
-            LaunchedEffect(Unit) { vm.loadMoods(moods.map { Triple(it.name, it.query, it.personal) }) }
+            // Only once you're on Search: it's built beside Home at launch, and two dozen searches then would crowd
+            // Home's own loading (and tune the moods before your taste profile has loaded).
+            val tabActive = com.sonora.player.ui.fluid.LocalTabActive.current
+            LaunchedEffect(tabActive) { if (tabActive) vm.loadMoods(moods.map { Triple(it.name, it.query, it.personal) }) }
         }
         items(moods.chunked(moodCols)) { row ->
             Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

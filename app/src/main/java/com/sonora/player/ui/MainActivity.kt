@@ -117,6 +117,7 @@ import com.sonora.player.ui.youtube.YtBrowseScreen
 import com.sonora.player.ui.youtube.YtLoginScreen
 import kotlinx.coroutines.delay
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -469,8 +470,11 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
     val appContext = androidx.compose.ui.platform.LocalContext.current
     // Recent searches are read in the background now, so the Search tab doesn't read them on the main thread.
     LaunchedEffect(Unit) { com.sonora.player.ui.screens.preloadSearchHistory(appContext) }
-    LaunchedEffect(deepLink, player.hasMedia) {
+    LaunchedEffect(deepLink, player.hasMedia, currentRoute == null) {
         val target = deepLink ?: return@LaunchedEffect
+        // Pages need the navigation graph, which isn't set until the NavHost is first laid out (and not at all
+        // before music access is allowed): navigating sooner throws. Wait for it; this runs again once it's there.
+        if (currentRoute == null && target in setOf("album", "foryou", "search", "liked")) return@LaunchedEffect
         when (target) {
             // The player handles these itself once it's open.
             "lyrics", "queue" -> if (player.hasMedia) return@LaunchedEffect
@@ -556,7 +560,10 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
         }
     }
     val routeNow by nav.currentBackStackEntryAsState()
-    LaunchedEffect(routeNow?.destination?.route, tabPager.currentPage) { dockCollapsed.value = false }
+    // Watched in an effect rather than read here, so a swipe between tabs doesn't recompose the whole shell mid-swipe.
+    LaunchedEffect(routeNow?.destination?.route) {
+        androidx.compose.runtime.snapshotFlow { tabPager.currentPage }.collect { dockCollapsed.value = false }
+    }
     // Dragging the mini player grows it into the player under your finger; letting go finishes the move whichever
     // way it was heading (a flick up opens it even from a short drag).
     val screenHpx = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height.toFloat().coerceAtLeast(1f)
@@ -621,15 +628,18 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
         var playerWarm by remember { mutableStateOf(false) }
         LaunchedEffect(player.hasMedia) { if (player.hasMedia && !playerWarm) { delay(1200); playerWarm = true } }
         if (sheetVisible || (playerWarm && player.hasMedia)) {
-            // Added when the player appears, so it's the newest Back handler and wins over the page underneath
-            // (Search clearing its query, going back a page); glass sheets inside the player still come first.
-            BackHandler(enabled = showPlayer) { showPlayer = false }
+            // Added when the player appears (not when it's built ahead, asleep), so it's the newest Back handler and
+            // wins over the page underneath (Search clearing its query, the tab strip going Home, going back a page);
+            // glass sheets inside the player still come first.
+            if (sheetVisible) BackHandler(enabled = showPlayer) { showPlayer = false }
             androidx.compose.foundation.layout.BoxWithConstraints(
                 Modifier.fillMaxSize().layout { m, c ->
                     val p = m.measure(c)
                     // Hidden: measured (so it's ready) but not placed, so it's neither drawn nor touchable.
                     layout(p.width, p.height) { if (sheetVisible) p.place(0, 0) }
-                },
+                }
+                    // ...nor reachable by TalkBack while it's asleep off screen.
+                    .then(if (sheetVisible) Modifier else Modifier.clearAndSetSemantics { }),
             ) {
               androidx.compose.runtime.CompositionLocalProvider(com.sonora.player.ui.player.LocalPlayerAwake provides sheetVisible) {
                 val h = constraints.maxHeight.toFloat().coerceAtLeast(1f)
@@ -799,6 +809,8 @@ private fun Dock(
         Box(Modifier.fillMaxWidth().navigationBarsPadding().displayCutoutPadding().padding(bottom = 8.dp), contentAlignment = Alignment.Center) {
             Row(
                 Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(horizontal = 12.dp)
+                    // The player grows out of this bar sideways too (else it'd grow from where the portrait dock was).
+                    .morphDock(with(androidx.compose.ui.platform.LocalDensity.current) { 26.dp.toPx() })
                     .shadow(12.dp, shape, ambientColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f), spotColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f))
                     .clip(shape)
                     .hazeBlur(dev.chrisbanes.haze.HazeInput.Sources(haze), glass)

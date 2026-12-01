@@ -64,7 +64,10 @@ fun VideoArtLayer(vm: MainViewModel, state: PlayerState, active: Boolean, modifi
     val metered = remember(online, state.mediaId) {
         runCatching { context.getSystemService(android.net.ConnectivityManager::class.java).isActiveNetworkMetered }.getOrDefault(true)
     }
-    val allowed = settings.videoArt && online && (!metered || settings.videoArtMobile)
+    // Not while the player is built ahead but hidden: no video search, stream lookup or buffering for every song
+    // that plays while it's closed (opening it looks the video up again, from the caches).
+    val awake = LocalPlayerAwake.current
+    val allowed = awake && settings.videoArt && online && (!metered || settings.videoArtMobile)
 
     val ytSong = state.youtubeId?.let { vm.yt.song(it) }
     val durationSec = ytSong?.durationSec?.takeIf { it > 0 } ?: (state.durationMs / 1000).toInt()

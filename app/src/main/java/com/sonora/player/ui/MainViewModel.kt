@@ -528,7 +528,8 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
 
     /** Your own listening over the last six weeks, for the context engine (refreshed after every listen). */
     private val nowHistory = MutableStateFlow<List<com.sonora.player.data.db.PlayEventEntity>>(emptyList())
-    @Volatile private var outputSince = System.currentTimeMillis()
+    /** When the audio output last changed type (headphones in/out). A flow, so the cards are made again once it's set. */
+    private val outputSince = MutableStateFlow(System.currentTimeMillis())
     private val nowTick = kotlinx.coroutines.flow.flow { while (true) { emit(System.currentTimeMillis()); kotlinx.coroutines.delay(60_000) } }
 
     init {
@@ -538,7 +539,7 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
             }
         }
         viewModelScope.launch {
-            c.output.state.map { it.type }.distinctUntilChanged().collect { outputSince = System.currentTimeMillis() }
+            c.output.state.map { it.type }.distinctUntilChanged().collect { outputSince.value = System.currentTimeMillis() }
         }
     }
 
@@ -549,15 +550,17 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
             player.distinctUntilChanged { a, b -> a.mediaId == b.mediaId && a.isPlaying == b.isPlaying && a.title == b.title },
             c.output.state, online, weather,
         ) { now, p, out, on, w -> listOf(now, p, out, on, w) },
-        nowHistory, songs,
-    ) { a, history, lib ->
+        // outputSince is an input (not read on the side): the headphones' arrival and its timestamp are set by
+        // different collectors, and reading it on the side could see the old time and miss "Headphones connected".
+        nowHistory, songs, outputSince,
+    ) { a, history, lib, since ->
         val now = System.currentTimeMillis()
         com.sonora.player.data.ContextEngine.generate(
             com.sonora.player.data.NowInput(
                 now = now,
                 player = a[1] as com.sonora.player.playback.PlayerState,
                 output = a[2] as com.sonora.player.playback.OutputInfo,
-                outputSince = outputSince,
+                outputSince = since,
                 online = a[3] as Boolean,
                 weather = a[4] as com.sonora.player.data.Weather?,
                 history = history,

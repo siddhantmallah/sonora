@@ -197,6 +197,11 @@ fun NowPlayingScreen(
     val conn = vm.c.playerConnection
     // Swipe the title (or the mini player) to push the songs along like a deck: the cover slides with your finger.
     val trackSwipe = com.sonora.player.ui.fluid.rememberTrackSwipe(state, conn)
+    // The push belongs to the song it was made on. When the swiped-to song becomes current, the deck only recentres
+    // a frame later (in an effect); until then this frame would draw the song *after* it in the middle, and the
+    // new title off to the side. So a push left over from the previous song counts as none.
+    val deckFor = state.mediaId
+    val deckShift = { if (trackSwipe.current == deckFor) trackSwipe.offset.value else 0f }
     val localSong: Song? = vm.song(state.songId)
     val ytSong = state.youtubeId?.let { vm.yt.song(it) }
     // YouTube tracks get a Song stand-in so lyrics, favorites and stats work the same way.
@@ -205,6 +210,12 @@ fun NowPlayingScreen(
 
     var sheet by remember { mutableStateOf(Sheet.NONE) }
     var menu by remember { mutableStateOf(false) }
+    val awake = LocalPlayerAwake.current
+    // The player stays composed after it closes, so a glass sheet left open (closed by auto-drive, a notification
+    // action…) would stay up while hidden: its Back handler would swallow Back in the app, the cast sheet would keep
+    // scanning the network, and it would still be there next time. Closing the player closes its sheets, as before.
+    // (Declared before the deep-link effect below, so a "queue" link taken while asleep still opens the queue.)
+    LaunchedEffect(awake) { if (!awake) { sheet = Sheet.NONE; menu = false } }
     // The visualizer style you picked is remembered across launches. Getting the preferences only starts loading
     // them; the first read waits for the disk, so it happens off the main thread (null until it's back).
     val playerPrefs = run {
@@ -238,7 +249,10 @@ fun NowPlayingScreen(
 
     // Opened from the now-playing pill or a shortcut: straight to the lyrics or the queue.
     val deepLink by com.sonora.player.ui.DeepLink.target.collectAsStateWithLifecycle()
-    LaunchedEffect(deepLink) {
+    // Only once the player is actually showing: handled while it's still hidden, the queue sheet would open
+    // underneath and Back would close the whole player instead of the sheet.
+    LaunchedEffect(deepLink, awake) {
+        if (!awake) return@LaunchedEffect
         when (deepLink) {
             "lyrics" -> { if (landscape) stageLyrics = true else pager.scrollToPage(2); com.sonora.player.ui.DeepLink.target.value = null }
             "queue" -> { sheet = Sheet.QUEUE; com.sonora.player.ui.DeepLink.target.value = null }
@@ -247,7 +261,6 @@ fun NowPlayingScreen(
     // A glass sheet blurs the player and would have to re-blur every frame it moves, so the live visuals rest
     // while one is open. On the cover only the seek wave listens, and it needs just the bass and beat.
     val sheetOpen = sheet != Sheet.NONE
-    val awake = LocalPlayerAwake.current
     val live = rememberLiveAudio(state.isPlaying && !sheetOpen && awake) {
         landscape || pager.currentPage + pager.currentPageOffsetFraction > 0.01f
     }
@@ -310,8 +323,9 @@ fun NowPlayingScreen(
         LiveBackdrop(
             state.artUri, state.isPlaying, live, tiltActive = awake && pager.currentPage == 0, base = { base.value }, showCover = !landscape,
             coverAlpha = coverAlpha,
-            coverShift = { trackSwipe.offset.value },
-            prevArt = trackSwipe.prevEntry?.artUri, nextArt = trackSwipe.nextEntry?.artUri,
+            coverShift = deckShift,
+            // Hidden, nobody can push the deck: don't load the neighbours' covers on every song change.
+            prevArt = if (awake) trackSwipe.prevEntry?.artUri else null, nextArt = if (awake) trackSwipe.nextEntry?.artUri else null,
             overCover = { VideoArtLayer(vm, state, active = awake && pager.currentPage == 0 && !sheetOpen) },
         )
         // Visualizer / lyrics pages dim the artwork progressively as you swipe to them.
@@ -491,14 +505,16 @@ fun NowPlayingScreen(
                         Modifier.weight(1f)
                             .trackSwipe(trackSwipe, androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.toFloat())
                             .graphicsLayer {
-                                val o = trackSwipe.offset.value
+                                val o = deckShift()
                                 translationX = o * 0.6f
                                 alpha = 1f - (kotlin.math.abs(o) / trackSwipe.width).coerceIn(0f, 0.85f)
                             },
                     ) {
                         Text(
                             state.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
-                            color = White, maxLines = 1, modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2500),
+                            color = White, maxLines = 1,
+                            // The marquee animates every frame while it scrolls, placed or not: only while awake.
+                            modifier = if (awake) Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2500) else Modifier,
                         )
                         Text(
                             state.artist, style = MaterialTheme.typography.titleMedium, color = White.copy(alpha = 0.72f), maxLines = 1,
@@ -654,7 +670,8 @@ private fun PlayPauseButton(playing: Boolean, buffering: Boolean, onClick: () ->
             .semantics { contentDescription = if (playing) "Pause" else "Play" },
         contentAlignment = Alignment.Center,
     ) {
-        if (buffering) CircularProgressIndicator(Modifier.size(30.dp), color = Color.Black, strokeWidth = 3.dp)
+        // (The spinner animates every frame: not while the player is hidden.)
+        if (buffering && LocalPlayerAwake.current) CircularProgressIndicator(Modifier.size(30.dp), color = Color.Black, strokeWidth = 3.dp)
         else LIcon(if (playing) L.drawable.lucide_ic_pause else L.drawable.lucide_ic_play, null, tint = Color.Black, size = 34.dp)
     }
 }
@@ -697,8 +714,10 @@ fun SeekBar(
     }
     // Frame loop: runs while playing, or until the wave has settled after a pause. Rests while [frozen]; on resuming,
     // the clock picks up from the real position.
-    LaunchedEffect(seek, playing, duration, frozen) {
-        if (frozen) return@LaunchedEffect
+    // Also rests while the player is built ahead but hidden (nothing shows it; it would tick every frame for nothing).
+    val awake = LocalPlayerAwake.current
+    LaunchedEffect(seek, playing, duration, frozen, awake) {
+        if (frozen || !awake) return@LaunchedEffect
         var last = 0L
         while (true) {
             val settled = androidx.compose.runtime.withFrameNanos { now ->
@@ -1134,8 +1153,8 @@ private fun LyricsSkeleton() {
 /** "• • •" for instrumental breaks; breathes while it's the current line. */
 @Composable
 private fun InstrumentalDots(active: Boolean, modifier: Modifier) {
-    if (!active) {
-        // Not the current line: still dots, no animation running.
+    if (!active || !LocalPlayerAwake.current) {
+        // Not the current line (or the player is hidden): still dots, no animation running.
         Row(modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             repeat(3) { Box(Modifier.size(10.dp).graphicsLayer { scaleX = 0.905f; scaleY = 0.905f }.clip(CircleShape).background(White.copy(alpha = 0.35f))) }
         }
@@ -2028,7 +2047,8 @@ private fun LandscapeStage(
                 Column(Modifier.weight(1f)) {
                     Text(
                         state.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = White,
-                        maxLines = 1, modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2500),
+                        maxLines = 1,
+                        modifier = if (LocalPlayerAwake.current) Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2500) else Modifier,
                     )
                     Text(state.artist, style = MaterialTheme.typography.bodyMedium, color = White.copy(alpha = 0.72f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }

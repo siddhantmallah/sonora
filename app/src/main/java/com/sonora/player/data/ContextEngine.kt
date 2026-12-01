@@ -83,13 +83,17 @@ object ContextEngine {
         // ---- Your habit at this hour: the artist you keep coming back to around now.
         run {
             val recent = listens.filter { i.now - it.playedAt < 28 * DAY }
+            val ec = Calendar.getInstance()
             val near = recent.filter { e ->
-                val h = Calendar.getInstance().apply { timeInMillis = e.playedAt }.get(Calendar.HOUR_OF_DAY)
+                ec.timeInMillis = e.playedAt
+                val h = ec.get(Calendar.HOUR_OF_DAY)
                 val d = abs(h - hour)
                 minOf(d, 24 - d) <= 1
             }
-            val byArtist = near.filter { it.artist.isNotBlank() }.groupBy { primaryArtist(it.artist) }
-            val best = byArtist.mapValues { (_, es) -> es.map { it.playedAt / DAY }.toSet().size }
+            val byArtist = near.groupBy { primaryArtist(it.artist) }.filterKeys { knownArtist(it) }
+            // Days as the phone's calendar counts them (UTC days would split one evening in two in the Americas).
+            val tz = cal.timeZone
+            val best = byArtist.mapValues { (_, es) -> es.map { (it.playedAt + tz.getOffset(it.playedAt)) / DAY }.toSet().size }
                 .filter { it.value >= 3 }.maxByOrNull { it.value } ?: return@run
             val (artist, days) = best
             val theirs = recent.filter { primaryArtist(it.artist) == artist }.distinctBy { it.mediaId }
@@ -109,8 +113,8 @@ object ContextEngine {
         run {
             val before = listens.filter { i.now - it.playedAt in 14 * DAY..45 * DAY }
             val lately = listens.filter { i.now - it.playedAt < 10 * DAY }.map { primaryArtist(it.artist) }.toSet()
-            val (artist, plays) = before.filter { it.artist.isNotBlank() }.groupingBy { primaryArtist(it.artist) }.eachCount()
-                .filter { it.value >= 6 && it.key !in lately }.maxByOrNull { it.value }?.toPair() ?: return@run
+            val (artist, plays) = before.groupingBy { primaryArtist(it.artist) }.eachCount()
+                .filter { it.value >= 6 && it.key !in lately && knownArtist(it.key) }.maxByOrNull { it.value }?.toPair() ?: return@run
             val theirs = before.filter { primaryArtist(it.artist) == artist }.distinctBy { it.mediaId }
             cards += NowCard(
                 id = "again:$artist", score = 0.5f + plays.coerceAtMost(30) / 100f,
@@ -186,4 +190,7 @@ object ContextEngine {
 
     /** "Pritam, Arijit Singh" → "Pritam": habits are about the lead artist. */
     private fun primaryArtist(a: String) = a.split(",", "&", " feat", " ft.", " x ", " X ").first().trim()
+
+    /** A real name to build a card around: not blank, and not MediaStore's "<unknown>" for untagged files. */
+    private fun knownArtist(a: String) = a.isNotBlank() && !a.equals("<unknown>", ignoreCase = true) && !a.equals("Unknown artist", ignoreCase = true)
 }

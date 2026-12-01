@@ -30,7 +30,10 @@ class TrackSwipe internal constructor(private val scope: CoroutineScope, private
     var width = 1f
     internal var prev: QueueEntry? = null
     internal var next: QueueEntry? = null
+    /** The playing song's mediaId, once the deck has caught up with it (the offset belongs to this song). */
     internal var current: String? = null
+    /** The playing song's place in the queue (timeline index): tells two copies of the same song apart. */
+    internal var currentIndex: Int = -1
 
     val prevEntry: QueueEntry? get() = prev
     val nextEntry: QueueEntry? get() = next
@@ -44,9 +47,11 @@ class TrackSwipe internal constructor(private val scope: CoroutineScope, private
 
     fun end(velocity: Float) {
         val o = offset.value
+        // Only toward the side the deck is actually pushed: a flick left while it's pulled right (e.g. rubber at the
+        // start of the queue) must not send it sliding across the current song to the next one.
         val target = when {
-            next != null && (o < -width * 0.3f || velocity < -900f) -> next
-            prev != null && (o > width * 0.3f || velocity > 900f) -> prev
+            next != null && o < 0f && (o < -width * 0.3f || velocity < -900f) -> next
+            prev != null && o > 0f && (o > width * 0.3f || velocity > 900f) -> prev
             else -> null
         }
         scope.launch {
@@ -54,14 +59,17 @@ class TrackSwipe internal constructor(private val scope: CoroutineScope, private
                 offset.animateTo(0f, spring(dampingRatio = 0.55f, stiffness = 420f))
                 return@launch
             }
-            val dir = if (target === next) -1f else 1f
-            val from = current
+            // From the side it's pushed (a target is only ever on that side), not `target === next`: with repeat all
+            // and two songs, prev and next are the same entry.
+            val dir = if (o < 0f) -1f else 1f
+            // By place in the queue, not mediaId: the same song twice in a row is still a move.
+            val from = currentIndex
             offset.animateTo(dir * width, spring(dampingRatio = 1f, stiffness = 520f), initialVelocity = velocity)
             conn.skipTo(target.index)
             // The new song takes the middle as soon as it's current (see rememberTrackSwipe); if it never becomes
             // current (an error), come back.
             delay(900)
-            if (current == from) offset.animateTo(0f, spring(dampingRatio = 0.7f, stiffness = 380f))
+            if (currentIndex == from) offset.animateTo(0f, spring(dampingRatio = 0.7f, stiffness = 380f))
         }
     }
 }
@@ -71,10 +79,13 @@ fun rememberTrackSwipe(state: PlayerState, conn: PlayerConnection): TrackSwipe {
     val scope = rememberCoroutineScope()
     val swipe = remember(conn) { TrackSwipe(scope, conn) }
     val pos = state.queue.indexOfFirst { it.index == state.currentIndex }
-    swipe.prev = if (pos > 0) state.queue[pos - 1] else null
-    swipe.next = if (pos >= 0) state.queue.getOrNull(pos + 1) else null
-    LaunchedEffect(state.mediaId) {
+    // Repeat all: like the Next/Previous buttons, the ends of the queue wrap round instead of giving like rubber.
+    val wrap = state.repeatMode == androidx.media3.common.Player.REPEAT_MODE_ALL && state.queue.size > 1
+    swipe.prev = if (pos < 0) null else state.queue.getOrNull(pos - 1) ?: state.queue.lastOrNull()?.takeIf { wrap }
+    swipe.next = if (pos < 0) null else state.queue.getOrNull(pos + 1) ?: state.queue.firstOrNull()?.takeIf { wrap }
+    LaunchedEffect(state.mediaId, state.currentIndex) {
         swipe.current = state.mediaId
+        swipe.currentIndex = state.currentIndex
         // The song that slid in is now the current one, sitting exactly where the drag left it: recentre seamlessly.
         if (swipe.offset.value != 0f) swipe.offset.snapTo(0f)
     }

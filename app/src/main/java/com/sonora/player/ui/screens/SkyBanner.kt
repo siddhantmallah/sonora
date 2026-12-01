@@ -308,10 +308,13 @@ private fun sunPoint(w: Float, h: Float, p: Float, alt: Float) =
 private fun rememberSkyClock(fast: Boolean): androidx.compose.runtime.State<Float> {
     // Rests while the player is open or sliding over it (the sky barely moves; the slide gets the whole frame).
     val covered = com.sonora.player.ui.components.LocalPlayerShowing.current
+    // Home stays built beside Search in the tabs pager: off-screen there, the sky doesn't need to move either.
+    val tabActive = com.sonora.player.ui.fluid.LocalTabActive.current
     val time = remember { mutableFloatStateOf(0f) }
     // Clouds drift a pixel or two a second, so 15 updates a second look the same as 60 and cost a quarter.
     val step = if (fast) 15_000_000L else 66_000_000L
-    LaunchedEffect(covered, step) {
+    LaunchedEffect(covered, step, tabActive) {
+        if (!tabActive) return@LaunchedEffect
         androidx.compose.runtime.snapshotFlow { covered.value }.collectLatest { hidden ->
             if (hidden) return@collectLatest
             var last = 0L

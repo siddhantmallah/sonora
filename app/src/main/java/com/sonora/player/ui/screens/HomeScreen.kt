@@ -163,6 +163,9 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
     val refreshState = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
     val refreshing = feed.loadingMixes && feed.ytHome != null
     val jelly = com.sonora.player.ui.fluid.rememberJelly()
+    // Home stays built beside Search in the tabs pager: off-screen, its playing bars rest.
+    val onScreen = androidx.compose.runtime.rememberUpdatedState(tabActive)
+    androidx.compose.runtime.CompositionLocalProvider(com.sonora.player.ui.components.LocalOnScreen provides onScreen) {
     PullToRefreshBox(
         isRefreshing = refreshing,
         onRefresh = { vm.loadFeed(force = true) },
@@ -263,9 +266,11 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
                     val pager = androidx.compose.foundation.pager.rememberPagerState { picks.size }
                     val dragging by pager.interactionSource.collectIsDraggedAsState()
                     val covered = com.sonora.player.ui.components.LocalPlayerCovering.current.value
+                    // Home stays built beside Search: no rotating while it's off-screen.
+                    val tabActive = com.sonora.player.ui.fluid.LocalTabActive.current
                     // Gently rotates through your picks; pauses while you're touching it or the player covers it.
-                    LaunchedEffect(pager, dragging, picks.size, covered) {
-                        if (dragging || covered || picks.size < 2) return@LaunchedEffect
+                    LaunchedEffect(pager, dragging, picks.size, covered, tabActive) {
+                        if (dragging || covered || !tabActive || picks.size < 2) return@LaunchedEffect
                         while (true) {
                             kotlinx.coroutines.delay(7_000)
                             pager.animateScrollToPage((pager.currentPage + 1) % picks.size, animationSpec = androidx.compose.animation.core.tween(700))
@@ -450,6 +455,7 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
                 .windowInsetsTopHeight(androidx.compose.foundation.layout.WindowInsets.statusBars)
                 .drawBehind { drawRect(scrimColor.copy(alpha = scrim)) },
         )
+    }
     }
 }
 
@@ -661,8 +667,11 @@ fun AlbumRow(albums: List<Album>, actions: UiActions) {
 
 @Composable
 fun AlbumCard(album: Album, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    // Only the tab on screen offers its covers to fly: Home's "Recently added" and Library's grid are built side by
+    // side in the tabs pager, and two live covers with one key make the page fly from (and back to) the wrong one.
+    val coverKey = "album:${album.id}".takeIf { com.sonora.player.ui.fluid.LocalTabActive.current }
     Column(modifier.flowing().liquidPress().clickable(onClick = onClick)) {
-        Artwork(album.artUri, Modifier.fillMaxWidth().aspectRatio(1f).sharedCover("album:${album.id}"), RoundedCornerShape(12.dp), L.drawable.lucide_ic_disc_3)
+        Artwork(album.artUri, Modifier.fillMaxWidth().aspectRatio(1f).sharedCover(coverKey), RoundedCornerShape(12.dp), L.drawable.lucide_ic_disc_3)
         Spacer(Modifier.height(6.dp))
         Text(album.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
         Text(

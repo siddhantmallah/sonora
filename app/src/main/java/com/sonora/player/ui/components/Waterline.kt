@@ -84,7 +84,10 @@ fun WaterlineTabs(
     var size by remember { mutableStateOf(Size.Zero) }
     var frame by remember { mutableLongStateOf(0L) }
     // The drop is volt liquid; the icon sitting in it is black.
-    val accent = MaterialTheme.colorScheme.primaryContainer
+    // The drop's colour flows to a new accent (the music's) on its own, without redrawing the rest of the app.
+    val accent = androidx.compose.animation.animateColorAsState(
+        MaterialTheme.colorScheme.primaryContainer, androidx.compose.animation.core.tween(900), label = "dropColour",
+    ).value
     val onAccent = MaterialTheme.colorScheme.onPrimaryContainer
     val scope = rememberCoroutineScope()
     // Real liquid on Android 13+: a GPU shader (metaball body, light, ripples, caustics). Older phones draw shapes.
@@ -133,9 +136,12 @@ fun WaterlineTabs(
     }
 
     // A swipe between pages pulls the drop along with it; when the swipe settles, the selected tab takes over.
+    // The effect outlives recompositions: read the latest lambda (it changes with the page you're on), not the
+    // one from when the effect started.
+    val currentFollow by androidx.compose.runtime.rememberUpdatedState(follow)
     if (follow != null) LaunchedEffect(size, cell) {
         if (cell <= 0f) return@LaunchedEffect
-        androidx.compose.runtime.snapshotFlow { follow() }.collect { pos ->
+        androidx.compose.runtime.snapshotFlow { currentFollow?.invoke() ?: Float.NaN }.collect { pos ->
             if (pos.isNaN() || dragX != null) return@collect
             val f = pos - kotlin.math.floor(pos)
             if (f < 0.004f || f > 0.996f) return@collect

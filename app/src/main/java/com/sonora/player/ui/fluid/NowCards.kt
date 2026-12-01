@@ -3,10 +3,6 @@ package com.sonora.player.ui.fluid
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -38,11 +34,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -109,9 +110,29 @@ private fun NowHero(card: NowCard, onPlay: () -> Unit) {
     val palette by com.sonora.player.ui.player.rememberArtPalette(card.art.firstOrNull(), fallback)
     val colors = palette.ifEmpty { fallback }
     // Generated surface: the card's own colours as liquid fields that drift slowly, swelling with the music.
-    val drift by rememberInfiniteTransition(label = "nowDrift").animateFloat(
-        0f, (2 * PI).toFloat(), infiniteRepeatable(tween(22_000, easing = LinearEasing)), label = "nowPhase",
-    )
+    // The drift asks for frames only while the card can be seen: Home stays built beside Search/Library and under
+    // the player, and an endless transition there would redraw the card every frame for nothing.
+    val drift = remember { mutableFloatStateOf(0f) }
+    val tabActive = LocalTabActive.current
+    val playerShowing = com.sonora.player.ui.components.LocalPlayerShowing.current
+    LaunchedEffect(tabActive, pulse.enabled) {
+        if (!tabActive || !pulse.enabled) return@LaunchedEffect
+        snapshotFlow { playerShowing.value }.collectLatest { hidden ->
+            if (hidden) return@collectLatest
+            var last = 0L
+            while (true) {
+                withFrameNanos { now ->
+                    if (last == 0L) last = now
+                    // A slow drift: ~30 updates a second look the same as 60.
+                    if (now - last >= 33_000_000L) {
+                        // One turn every 22 s; wraps at 20π, where every field's cycle lines up (no jump).
+                        drift.floatValue = (drift.floatValue + (now - last) / 22e9f * (2 * PI).toFloat()) % (20 * PI).toFloat()
+                        last = now
+                    }
+                }
+            }
+        }
+    }
     var pressed by remember { mutableStateOf(false) }
     val tension by rememberSurfaceTension(pressed, card.id)
     val bite = (60f - 7f * tension).dp
@@ -125,9 +146,10 @@ private fun NowHero(card: NowCard, onPlay: () -> Unit) {
         ) {
             Canvas(Modifier.matchParentSize()) {
                 val level = pulse.level.floatValue
+                val phase = drift.floatValue
                 val w = size.width; val h = size.height
                 colors.take(3).forEachIndexed { i, c ->
-                    val a = drift + i * 2.1f
+                    val a = phase + i * 2.1f
                     val center = Offset(w * (0.5f + 0.38f * cos(a * (1 + i * 0.5f))), h * (0.5f + 0.42f * sin(a * (1.3f + i * 0.4f))))
                     val r = w * (0.55f - i * 0.08f) * (1f + 0.12f * level)
                     drawCircle(Brush.radialGradient(listOf(c.copy(alpha = 0.75f), Color.Transparent), center, r), r, center)

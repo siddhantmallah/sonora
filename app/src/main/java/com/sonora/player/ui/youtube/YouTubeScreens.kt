@@ -194,6 +194,7 @@ fun YtCard(item: YtItem, vm: MainViewModel, actions: UiActions, modifier: Modifi
     val round = item is YtCollection && item.kind == YtKind.ARTIST
     val wide = item is YtSong && item.isVideo
     val width = if (wide) 220.dp else 150.dp
+    val tabActive = com.sonora.player.ui.fluid.LocalTabActive.current
     Column(
         (if (fill) modifier else modifier.width(width)).flowing().liquidPress().clickable {
             when (item) {
@@ -206,7 +207,8 @@ fun YtCard(item: YtItem, vm: MainViewModel, actions: UiActions, modifier: Modifi
         Artwork(
             hiResThumb(item.thumbnail)?.let(Uri::parse),
             Modifier.fillMaxWidth().aspectRatio(if (wide) 16f / 9f else 1f)
-                .sharedCover((item as? YtCollection)?.browseId?.let { "yt:$it" }),
+                // Only the tab on screen: Home and Search are built side by side and can show the same album.
+                .sharedCover((item as? YtCollection)?.browseId?.takeIf { tabActive }?.let { "yt:$it" }),
             if (round) CircleShape else RoundedCornerShape(12.dp),
             if (round) L.drawable.lucide_ic_mic_vocal else L.drawable.lucide_ic_disc_3,
         )
