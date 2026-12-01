@@ -124,7 +124,13 @@ class MixEngine(
     }
 
     private suspend fun radio(videoId: String): List<YtSong> =
-        radioCache[videoId] ?: runCatching { yt.radio(videoId) }.getOrDefault(emptyList()).also { if (it.isNotEmpty()) radioCache[videoId] = it }
+        radioCache[videoId] ?: runCatching { yt.radio(videoId) }.getOrDefault(emptyList()).also {
+            if (it.isNotEmpty()) {
+                // Autoplay seeds a new radio every few songs: hours of it must not keep every list ever fetched.
+                if (radioCache.size >= 100) radioCache.clear()
+                radioCache[videoId] = it
+            }
+        }
 
     private fun localByArtist(name: String): List<Song> =
         library.artists.value.firstOrNull { it.name.equals(name, ignoreCase = true) }?.songs.orEmpty()

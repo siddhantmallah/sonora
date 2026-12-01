@@ -153,8 +153,15 @@ class SmartMixer(
         job = scope.launch {
             while (isActive) {
                 runCatching { tick() }.onFailure { android.util.Log.w(TAG, "mixer tick failed", it) }
-                // Tight timing while locking / handing over, relaxed otherwise.
-                delay(if (phase == Phase.LOCKING || phase == Phase.SWAP) 15 else 40)
+                // Tight timing while locking / handing over, relaxed otherwise, and slow while nothing plays (the
+                // service can sit paused for hours: no need to wake the main thread 25 times a second for that).
+                delay(
+                    when {
+                        phase == Phase.LOCKING || phase == Phase.SWAP -> 15
+                        phase == Phase.IDLE && !main.isPlaying -> 500
+                        else -> 40
+                    },
+                )
             }
         }
     }

@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -127,6 +126,9 @@ private fun IslandDrop(msg: Island.Msg, modifier: Modifier) {
     val drop = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     val accent = MaterialTheme.colorScheme.primaryContainer
+    // With TalkBack (or a longer "time to take action" set), messages stay up as long as Android recommends, so
+    // there's time to hear one and reach its button.
+    val a11y = androidx.compose.ui.platform.LocalAccessibilityManager.current
     suspend fun close() {
         open.animateTo(0f, spring(dampingRatio = 0.9f, stiffness = 500f))
         drop.animateTo(0f, tween(160))
@@ -136,7 +138,7 @@ private fun IslandDrop(msg: Island.Msg, modifier: Modifier) {
         // A drop falls from the top edge, then pours out sideways with a little overshoot.
         drop.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 500f))
         open.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = 260f))
-        delay(msg.ms)
+        delay(a11y?.calculateRecommendedTimeoutMillis(msg.ms, containsIcons = msg.icon != null || msg.art != null, containsText = true, containsControls = msg.action != null) ?: msg.ms)
         close()
     }
     val ink = Color(0xFF0D0D0F)
@@ -189,7 +191,8 @@ private fun IslandDrop(msg: Island.Msg, modifier: Modifier) {
             )
             msg.action?.let { (label, run) ->
                 Box(
-                    Modifier.height(28.dp).clip(RoundedCornerShape(50)).background(accent)
+                    // At least 28 dp; taller with large text rather than clipping the label.
+                    Modifier.heightIn(min = 28.dp).clip(RoundedCornerShape(50)).background(accent)
                         .clickable(onClickLabel = label, role = androidx.compose.ui.semantics.Role.Button) { run(); scope.launch { close() } }
                         .padding(horizontal = 12.dp),
                     contentAlignment = Alignment.Center,

@@ -46,7 +46,9 @@ fun IslandEvents(vm: MainViewModel) {
     }
 
     val lastSleep = remember { longArrayOf(-1L) }
-    LaunchedEffect(player.sleepEndsAt, player.sleepEndOfTrack) {
+    LaunchedEffect(player.sleepEndsAt, player.sleepEndOfTrack, player.connected) {
+        // Before the player connects its state is a blank default: a timer already running would look newly set.
+        if (!player.connected) return@LaunchedEffect
         val ends = if (player.sleepEndOfTrack) Long.MAX_VALUE else player.sleepEndsAt
         val before = lastSleep[0]
         lastSleep[0] = ends

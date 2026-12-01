@@ -2,6 +2,7 @@ package com.sonora.player.ui
 
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.emitAll
 import android.net.Uri
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
@@ -169,30 +170,40 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
 
     fun play(list: List<Song>, index: Int = 0) = c.playerConnection.play(list, index)
     fun shuffle(list: List<Song>) = c.playerConnection.play(list, shuffle = true)
-    fun shuffleAll() = shuffle(songs.value)
+    /** The "Shuffle all" shortcut. On a cold start the library is still being read: wait for it, or it shuffles nothing. */
+    fun shuffleAll() = viewModelScope.launch {
+        c.library.ensureLoaded()
+        songs.value.takeIf { it.isNotEmpty() }?.let { shuffle(it) }
+    }
     fun playNext(song: Song) = c.playerConnection.playNext(listOf(song))
     fun playNext(list: List<Song>) = c.playerConnection.playNext(list)
     fun addToQueue(song: Song) = c.playerConnection.addToQueue(listOf(song))
     fun addToQueue(list: List<Song>) = c.playerConnection.addToQueue(list)
 
-    fun toggleFavorite(songId: Long) = viewModelScope.launch { c.stats.toggleFavorite(songId) }
+    /** A library write that fails (e.g. the phone's storage is full) says so instead of crashing the app. */
+    private val storageGuard = kotlinx.coroutines.CoroutineExceptionHandler { _, e ->
+        android.util.Log.w("Sonora", "Couldn't save", e)
+        com.sonora.player.ui.fluid.Island.say(c.app, "Couldn't save that. Your phone's storage may be full.")
+    }
+
+    fun toggleFavorite(songId: Long) = viewModelScope.launch(storageGuard) { c.stats.toggleFavorite(songId) }
 
     /**
      * Likes/unlikes any track (local or YouTube) straight in the database, so every heart in the app updates
      * instantly; the service sees the same change and refreshes the notification button.
      */
-    fun toggleFavoriteMedia(mediaId: String?) = viewModelScope.launch {
+    fun toggleFavoriteMedia(mediaId: String?) = viewModelScope.launch(storageGuard) {
         val id = YtIds.statsId(mediaId) ?: return@launch
         val fav = c.stats.toggleFavorite(id)
         YtIds.videoId(mediaId)?.let { yt.setLiked(it, fav) }
     }
 
-    fun createPlaylist(name: String, songs: List<Long> = emptyList()) = viewModelScope.launch { c.playlists.create(name, songs) }
-    fun addToPlaylist(playlistId: Long, songs: List<Long>) = viewModelScope.launch { c.playlists.add(playlistId, songs) }
-    fun removeFromPlaylist(entryId: Long) = viewModelScope.launch { c.playlists.remove(entryId) }
-    fun renamePlaylist(id: Long, name: String) = viewModelScope.launch { c.playlists.rename(id, name) }
-    fun deletePlaylist(id: Long) = viewModelScope.launch { c.playlists.delete(id) }
-    fun reorderPlaylist(entries: List<PlaylistSongEntity>) = viewModelScope.launch { c.playlists.reorder(entries) }
+    fun createPlaylist(name: String, songs: List<Long> = emptyList()) = viewModelScope.launch(storageGuard) { c.playlists.create(name, songs) }
+    fun addToPlaylist(playlistId: Long, songs: List<Long>) = viewModelScope.launch(storageGuard) { c.playlists.add(playlistId, songs) }
+    fun removeFromPlaylist(entryId: Long) = viewModelScope.launch(storageGuard) { c.playlists.remove(entryId) }
+    fun renamePlaylist(id: Long, name: String) = viewModelScope.launch(storageGuard) { c.playlists.rename(id, name) }
+    fun deletePlaylist(id: Long) = viewModelScope.launch(storageGuard) { c.playlists.delete(id) }
+    fun reorderPlaylist(entries: List<PlaylistSongEntity>) = viewModelScope.launch(storageGuard) { c.playlists.reorder(entries) }
 
     fun song(id: Long?): Song? = id?.let { c.library.song(it) }
 
@@ -284,7 +295,7 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
                         _feed.update { it.copy(ytPlaylists = lists) }
                     }
                 },
-                launch { if (!p.isEmpty) c.mixes.dailyMixes(p).let { m -> _feed.update { it.copy(dailyMixes = m) } } },
+                launch { if (!p.isEmpty) runCatching { c.mixes.dailyMixes(p) }.getOrNull()?.let { m -> _feed.update { it.copy(dailyMixes = m) } } },
                 launch { if (!p.isEmpty) runCatching { c.mixes.becauseYouListened(p) }.getOrNull().let { b -> _feed.update { it.copy(because = b) } } },
                 launch { if (!p.isEmpty) runCatching { c.mixes.discover(p) }.getOrNull().let { d -> _feed.update { it.copy(discover = d) } } },
                 launch { if (!p.isEmpty) runCatching { c.mixes.tasteShelves(p) }.getOrDefault(emptyList()).let { t -> _feed.update { it.copy(tasteShelves = t) } } },
@@ -516,7 +527,7 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
                 com.sonora.player.data.db.PlayEventEntity(
                     mediaId = s.mediaId, title = s.title, artist = s.artistNames, album = s.album?.name, artUri = s.thumbnail,
                     durationMs = s.durationSec * 1000L, playedAt = now - daysAgo * 86_400_000L - (order++) * 120_000L,
-                    listenedMs = maxOf(s.durationSec * 1000L, 120_000L), skipped = false,
+                    listenedMs = (s.durationSec * 1000L).coerceIn(120_000L, 600_000L), skipped = false, // played, length unknown: at most 10 min
                 )
             }
         }
@@ -543,8 +554,11 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
         }
     }
 
-    /** Home's "Right now": a few cards generated for this moment by [com.sonora.player.data.ContextEngine]. */
-    val nowCards: StateFlow<List<com.sonora.player.data.NowCard>> = kotlinx.coroutines.flow.combine(
+    /**
+     * This moment as Sonora sees it (time, weather, where the sound goes, connection, your habits, your library),
+     * worked out once and shared by every part of the app that adapts to it.
+     */
+    private val nowInput: StateFlow<com.sonora.player.data.NowInput?> = kotlinx.coroutines.flow.combine(
         kotlinx.coroutines.flow.combine(
             nowTick,
             player.distinctUntilChanged { a, b -> a.mediaId == b.mediaId && a.isPlaying == b.isPlaying && a.title == b.title },
@@ -553,25 +567,44 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
         // outputSince is an input (not read on the side): the headphones' arrival and its timestamp are set by
         // different collectors, and reading it on the side could see the old time and miss "Headphones connected".
         nowHistory, songs, outputSince,
-    ) { a, history, lib, since ->
+        // Deferred: the liked and downloaded lists are declared further down this class.
+        kotlinx.coroutines.flow.flow { emitAll(kotlinx.coroutines.flow.combine(likedKeys, downloadedKeys) { l, d -> l to d }) },
+    ) { a, history, lib, since, keys ->
         val now = System.currentTimeMillis()
-        com.sonora.player.data.ContextEngine.generate(
-            com.sonora.player.data.NowInput(
-                now = now,
-                player = a[1] as com.sonora.player.playback.PlayerState,
-                output = a[2] as com.sonora.player.playback.OutputInfo,
-                outputSince = since,
-                online = a[3] as Boolean,
-                weather = a[4] as com.sonora.player.data.Weather?,
-                history = history,
-                newSongs = lib.filter { now / 1000 - it.dateAddedSec < 3 * 86_400 }.sortedByDescending { it.dateAddedSec }.take(30),
-            ),
+        com.sonora.player.data.NowInput(
+            now = now,
+            player = a[1] as com.sonora.player.playback.PlayerState,
+            output = a[2] as com.sonora.player.playback.OutputInfo,
+            outputSince = since,
+            online = a[3] as Boolean,
+            weather = a[4] as com.sonora.player.data.Weather?,
+            history = history,
+            newSongs = lib.filter { now / 1000 - it.dateAddedSec < 3 * 86_400 }.sortedByDescending { it.dateAddedSec }.take(30),
+            library = lib,
+            liked = keys.first,
+            downloaded = keys.second,
         )
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000), emptyList())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000), null)
 
-    /** Does what a "Right now" card offers. */
-    fun runNow(card: com.sonora.player.data.NowCard) {
+    private fun <T> fromMoment(empty: T, make: (com.sonora.player.data.NowInput) -> T): StateFlow<T> =
+        nowInput.map { i -> i?.let { runCatching { make(it) }.getOrDefault(empty) } ?: empty }
+            .flowOn(Dispatchers.Default).stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000), empty)
+
+    /** Home's "Right now": a few cards generated for this moment by [com.sonora.player.data.ContextEngine]. */
+    val nowCards: StateFlow<List<com.sonora.player.data.NowCard>> = fromMoment(emptyList(), com.sonora.player.data.ContextEngine::generate)
+    /** What Sonora noticed about this moment (the chips over "Right now"). */
+    val nowSignals: StateFlow<List<com.sonora.player.data.Signal>> = fromMoment(emptyList(), com.sonora.player.data.ContextEngine::signals)
+    /** Searches that fit this moment, for the top of Search. */
+    val searchIdeas: StateFlow<List<com.sonora.player.data.SearchIdea>> = fromMoment(emptyList(), com.sonora.player.data.ContextEngine::searchIdeas)
+    /** Each part of the app's card for this moment (Library, Liked songs, Downloads). */
+    val libraryHint: StateFlow<com.sonora.player.data.NowCard?> = fromMoment(null) { com.sonora.player.data.ContextEngine.hint(com.sonora.player.data.Section.LIBRARY, it) }
+    val likedHint: StateFlow<com.sonora.player.data.NowCard?> = fromMoment(null) { com.sonora.player.data.ContextEngine.hint(com.sonora.player.data.Section.LIKED, it) }
+    val downloadsHint: StateFlow<com.sonora.player.data.NowCard?> = fromMoment(null) { com.sonora.player.data.ContextEngine.hint(com.sonora.player.data.Section.DOWNLOADS, it) }
+
+    /** Does what a "Right now" card offers; [onRecap] opens the yearly Recap (the card only ever offers it). */
+    fun runNow(card: com.sonora.player.data.NowCard, onRecap: () -> Unit = {}) {
         when (val a = card.action) {
+            com.sonora.player.data.NowAction.YearRecap -> onRecap()
             com.sonora.player.data.NowAction.Resume -> c.playerConnection.togglePlay()
             is com.sonora.player.data.NowAction.Songs -> play(a.songs)
             is com.sonora.player.data.NowAction.Events -> viewModelScope.launch {
@@ -583,6 +616,13 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
                 a.sleepMinutes?.let { c.playerConnection.setSleepTimer(it) }
             }
         }
+    }
+
+    private val likedKeys: kotlinx.coroutines.flow.Flow<Set<String>> by lazy {
+        likedTracks.map { l -> l.mapTo(HashSet()) { it.key } }.distinctUntilChanged()
+    }
+    private val downloadedKeys: kotlinx.coroutines.flow.Flow<Set<String>> by lazy {
+        downloadedTracks.map { l -> l.mapTo(HashSet()) { it.key } }.distinctUntilChanged()
     }
 
     fun trackOf(e: com.sonora.player.data.db.PlayEventEntity): com.sonora.player.data.Track? {
@@ -739,6 +779,58 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
             activeDays = dayKeys.size,
             skipRate = if (events.isEmpty()) 0 else events.count { it.skipped } * 100 / events.size,
         )
+    }
+
+    /**
+     * The yearly Recap: this year's listening from Sonora, imported apps and the YouTube Music account history the
+     * home feed already read. Worked out once, off the main thread, when the Recap opens (nothing runs before that).
+     */
+    @Volatile private var recapHistoryPage: com.sonora.player.youtube.YtPage? = null
+
+    suspend fun yearRecap(): com.sonora.player.data.Recap = kotlinx.coroutines.withContext(Dispatchers.Default) {
+        val own = runCatching { c.history.since(0) }.getOrDefault(emptyList())
+        val ext = runCatching { c.external.since(0) }.getOrDefault(emptyList())
+        com.sonora.player.data.RecapEngine.compute(own, ext, recapAccountHistory())
+    }
+
+    /**
+     * The YouTube Music account history for the Recap, read fresh (briefly) so each shelf ("Today", "Last week",
+     * "October"…) can date its songs; without the internet, the history the home feed already read, roughly dated.
+     */
+    private suspend fun recapAccountHistory(): List<com.sonora.player.data.AccountListen> {
+        // The last page read is kept, so a slow or failed read the next time gives the same Recap, not a rougher one.
+        val page = (if (ytSignedIn.value && online.value) {
+            kotlinx.coroutines.withTimeoutOrNull(6_000) { runCatching { yt.browse(com.sonora.player.youtube.YtBrowse.HISTORY) }.getOrNull() }
+        } else null)?.also { recapHistoryPage = it } ?: recapHistoryPage
+        if (page == null) {
+            val roughly = System.currentTimeMillis() - 35L * 86_400_000
+            return ytHistory.map { com.sonora.player.data.AccountListen(it, com.sonora.player.data.Dated.ROUGH, roughly) }
+        }
+        val shelves = page.shelves.map { shelf ->
+            shelf.title to shelf.songs.map { s ->
+                com.sonora.player.data.db.PlayEventEntity(
+                    mediaId = s.mediaId, title = s.title, artist = s.artistNames, album = s.album?.name, artUri = s.thumbnail,
+                    durationMs = s.durationSec * 1000L, playedAt = 0L,
+                    listenedMs = (s.durationSec * 1000L).coerceIn(120_000L, 600_000L), skipped = false, // played, length unknown: at most 10 min
+                )
+            }
+        }
+        return com.sonora.player.data.RecapEngine.datedHistory(shelves)
+    }
+
+    /**
+     * The Recap's soundtrack: plays [track] from [startMs] in (so a story starts on a part you'd recognise), with
+     * [then] queued after it so the music carries on. Quietly does nothing when it can't play right now (offline and
+     * not downloaded) rather than saying so on every story. Returns whether it started.
+     */
+    fun playRecapSong(track: com.sonora.player.data.Track, startMs: Long, then: List<com.sonora.player.data.Track>): Boolean {
+        val on = online.value
+        if (!on && !playableOffline(track)) return false
+        val queue = listOf(track) + then.filter { it.key != track.key && (on || playableOffline(it)) }.distinctBy { it.key }
+        yt.remember(queue.filterIsInstance<com.sonora.player.data.Track.Online>().map { it.song })
+        c.playerConnection.playItems(queue.map { it.mediaItem() }, 0, false)
+        if (startMs > 0) c.playerConnection.seekTo(startMs)
+        return true
     }
 
     /** Liked songs from both sources: phone favourites and liked YouTube tracks. */

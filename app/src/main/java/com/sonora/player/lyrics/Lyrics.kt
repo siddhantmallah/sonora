@@ -185,6 +185,9 @@ class LyricsRepository(private val dao: LyricsDao, private val settings: Setting
 
     fun putEmbedded(songId: Long, text: String) {
         if (text.isBlank() || embedded[songId] == text) return
+        // Re-read from the tags whenever a song plays, so only recent songs need keeping (hours of a big library
+        // would otherwise keep every song's lyrics in memory).
+        if (embedded.size >= 200) embedded.clear()
         embedded[songId] = text
         _version.update { it + 1 }
     }

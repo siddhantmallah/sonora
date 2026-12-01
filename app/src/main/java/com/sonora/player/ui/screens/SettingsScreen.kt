@@ -219,6 +219,9 @@ fun SettingsScreen(vm: MainViewModel, actions: UiActions) {
                 IosToggleRow("Glass moves with the music", L.drawable.lucide_ic_audio_waveform, IosColors.Purple, s.breathe, subtitle = "Buttons, rings and cards breathe with the beat while music plays") {
                     set.set(Keys.breathe, it)
                 }
+                IosToggleRow("Wave to control", L.drawable.lucide_ic_hand, IosColors.Teal, s.waveControl, subtitle = "Wave a hand over the top of the phone to skip; hold it there to pause or play. Uses the proximity sensor, only while Sonora is open") {
+                    set.set(Keys.waveControl, it)
+                }
             }
         }
 

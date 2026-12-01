@@ -60,6 +60,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.guava.future
 import kotlinx.coroutines.launch
@@ -304,6 +305,8 @@ class PlaybackService : MediaLibraryService() {
             } catch (e: Exception) {
                 throw IOException("Couldn't load YouTube stream: ${e.message}", e)
             }
+            // Only needed for the songs around the one playing: don't let hours of radio pile up every stream seen.
+            if (ytStreams.size > 64) ytStreams.clear()
             ytStreams[videoId] = stream
             // The cache key names the exact stream (itag): data saver and full quality are different files, and
             // splicing cached bytes of one onto the network bytes of the other corrupts playback.
@@ -374,6 +377,17 @@ class PlaybackService : MediaLibraryService() {
     private fun recoverFromError(error: PlaybackException) {
         val item = player.currentMediaItem ?: return
         val videoId = YtIds.videoId(item.mediaId)
+        // Lost the connection mid-stream: every streamed song after this one would fail the same way, and skipping
+        // through them all would throw away your place in the queue. Stay on this song and carry on once the phone
+        // is back online.
+        if (videoId != null && !c.network.online.value && isNetworkDown(error) && !c.downloads.isDownloaded(videoId)) {
+            if (networkWait?.isActive != true) networkWait = scope.launch {
+                delay(2000)
+                c.network.online.first { it }
+                if (player.playerError != null && YtIds.videoId(player.currentMediaItem?.mediaId) == videoId) player.prepare()
+            }
+            return
+        }
         if (videoId != null && retried.add(videoId)) {
             c.youtube.resolver.invalidate(videoId)
             player.prepare()
@@ -390,6 +404,19 @@ class PlaybackService : MediaLibraryService() {
             player.prepare()
             player.play()
         }
+    }
+
+    private var networkWait: Job? = null
+
+    /** The failure is the phone having no way to reach the server (no route / DNS / connection refused). */
+    private fun isNetworkDown(error: Throwable): Boolean {
+        var e: Throwable? = error
+        var depth = 0
+        while (e != null && depth++ < 12) {
+            if (e is java.net.UnknownHostException || e is java.net.ConnectException || e is java.net.NoRouteToHostException) return true
+            e = e.cause
+        }
+        return false
     }
 
     /** Keeps YouTube queues going forever with "song radio" when you near the end. */
@@ -457,11 +484,16 @@ class PlaybackService : MediaLibraryService() {
         if (historyTicker?.isActive == true) return
         historyTicker = scope.launch {
             var sinceFlush = 0L
+            var sinceSave = 0L
             while (true) {
                 delay(1000)
                 if (!player.isPlaying) continue
                 listenedMs += 1000
                 sinceFlush += 1000
+                // The queue is otherwise saved on song changes and pauses: if the process dies mid-song (an update
+                // installing, low memory), resume close to where it was instead of from the top of the song.
+                sinceSave += 1000
+                if (sinceSave >= 30_000) { sinceSave = 0; saveQueue() }
                 val item = historyItem ?: continue
                 // Save the listen the moment it counts, so a killed app or a crash never loses it…
                 if (historyRowId == null && historyRowPending.not() && listenedMs >= thresholdFor(item)) {
@@ -574,7 +606,8 @@ class PlaybackService : MediaLibraryService() {
                     delay(1000)
                     if (player.isPlaying) heard += 1000
                 }
-                c.stats.recordPlay(statsId)
+                // A failed write (e.g. storage full) must not take playback down with it.
+                runCatching { c.stats.recordPlay(statsId) }.onFailure { android.util.Log.w("SonoraStats", "play count not saved", it) }
             }
             if (song != null) probeSource(song)
         }
@@ -781,6 +814,9 @@ class PlaybackService : MediaLibraryService() {
     private suspend fun savedItems(): Pair<List<MediaItem>, SavedQueue>? {
         c.library.ensureLoaded()
         val q = c.queueStore.load() ?: return null
+        // On a cold start (process death, then play from the notification / headphones) the stored YouTube song details
+        // are still being read in: without them, restored YouTube songs would have no title, artist or cover.
+        if (q.mediaIds.any { YtIds.isYouTube(it) }) kotlinx.coroutines.withTimeoutOrNull(3000) { c.youtube.metaLoaded.first { it } }
         // Songs that no longer resolve (deleted files) drop out, so the saved index is re-mapped onto what's left.
         val items = ArrayList<MediaItem>(q.mediaIds.size)
         var index = -1
@@ -886,7 +922,8 @@ class PlaybackService : MediaLibraryService() {
                     val mediaId = activePlayer.currentMediaItem?.mediaId
                     val id = YtIds.statsId(mediaId)
                     if (id != null) scope.launch {
-                        val fav = c.stats.toggleFavorite(id)
+                        val fav = runCatching { c.stats.toggleFavorite(id) }
+                            .onFailure { android.util.Log.w("SonoraStats", "favourite not saved", it) }.getOrNull() ?: return@launch
                         setFavoriteState(fav)
                         // Mirror the heart to a YouTube Music "like" when signed in.
                         YtIds.videoId(mediaId)?.let { c.youtube.setLiked(it, fav) }

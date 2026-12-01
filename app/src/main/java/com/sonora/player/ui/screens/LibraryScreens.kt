@@ -1,5 +1,6 @@
 package com.sonora.player.ui.screens
 
+import com.sonora.player.ui.fluid.gooPiece
 import com.sonora.player.ui.fluid.liquidPress
 import com.sonora.player.ui.fluid.flowing
 import androidx.compose.foundation.layout.offset
@@ -95,6 +96,9 @@ fun LibraryScreen(vm: MainViewModel, actions: UiActions) {
         AmbientHeader(vm, actions, "Library") {
             PillTabs(libraryTabs.mapIndexed { i, l -> i to l }, pager.currentPage) { i -> scope.launch { pager.quickScrollTo(i) } }
         }
+        // This moment's card for the library ("Your evening songs", "You're offline…"), over every tab.
+        val libHint by vm.libraryHint.collectAsStateWithLifecycle()
+        com.sonora.player.ui.fluid.ContextHint(libHint, { vm.runNow(it) }, Modifier.padding(horizontal = 16.dp))
         HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
             // Neighbouring tabs are built ahead of time; tell them whether they're actually showing so their
             // animations only run when you can see them.
@@ -425,14 +429,33 @@ private fun PlaylistsTab(vm: MainViewModel, actions: UiActions) {
             // Same quick-access tiles as Home.
             val dls by vm.downloadedTracks.collectAsStateWithLifecycle()
             val tiles = listOf(
-                ShortcutItem(if (liked.isEmpty()) "Liked songs" else "Liked songs · ${liked.size}", null, liked = true) { actions.liked() },
-                ShortcutItem(if (dls.isEmpty()) "Downloads" else "Downloads · ${dls.size}", null, icon = L.drawable.lucide_ic_circle_arrow_down) { actions.downloads() },
-                ShortcutItem("Your Replay", null, replay = true) { actions.replay() },
-                ShortcutItem("New playlist", null, icon = L.drawable.lucide_ic_plus) { creating = true },
+                ShortcutItem("Liked songs", null, liked = true, sub = if (liked.isEmpty()) "Tap ♥ on a song" else songCount(liked.size)) { actions.liked() },
+                ShortcutItem("Downloads", null, icon = L.drawable.lucide_ic_circle_arrow_down, sub = if (dls.isEmpty()) "Play without signal" else songCount(dls.size)) { actions.downloads() },
+                ShortcutItem("Your Replay", null, replay = true, sub = "Your listening, looked back") { actions.replay() },
+                ShortcutItem("New playlist", null, icon = L.drawable.lucide_ic_plus, sub = if (playlists.isEmpty()) "Make your own mix" else "${playlists.size} so far") { creating = true },
             )
-            Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                tiles.chunked(2).forEach { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { row.forEach { ShortcutTile(it, Modifier.weight(1f)) } }
+            // The four cards are one liquid: they split out of Liked songs when Library opens, and a pressed card
+            // swells and runs into its neighbours before springing back.
+            val goo = com.sonora.player.ui.fluid.rememberGoo()
+            com.sonora.player.ui.fluid.GooGroup(
+                goo, MaterialTheme.colorScheme.surfaceContainerHigh, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp), softness = 6.dp, rim = 0.35f,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    tiles.chunked(2).forEachIndexed { r, row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            row.forEachIndexed { c, item ->
+                                val i = r * 2 + c
+                                val from = when (i) { 0 -> null; 1, 2 -> 0; else -> 1 }
+                                GooTile(
+                                    item,
+                                    Modifier.weight(1f).gooPiece(
+                                        goo, i, 20.dp, pourFrom = from, delayMs = 90L * i,
+                                        fill = tileColours(item),
+                                    ),
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -938,6 +961,18 @@ fun TabHero(
 /** Three little bars bouncing out of step, like a level meter: "this is playing". */
 @Composable
 private fun LiveBars(color: Color) {
+    // Songs sits built beside the Library page you're on (and Library beside Search): off-screen or under the full
+    // player, still bars instead of an animation ticking every frame.
+    if (!com.sonora.player.ui.components.LocalOnScreen.current.value || com.sonora.player.ui.components.LocalPlayerCovering.current.value) {
+        androidx.compose.foundation.Canvas(Modifier.size(14.dp)) {
+            val w = size.width / 5
+            for (i in 0 until 3) {
+                val h = size.height * 0.5f
+                drawRoundRect(color, androidx.compose.ui.geometry.Offset(i * 2 * w, size.height - h), androidx.compose.ui.geometry.Size(w, h), androidx.compose.ui.geometry.CornerRadius(w / 2))
+            }
+        }
+        return
+    }
     val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "bars")
     val phase by t.animateFloat(
         0f, (2 * Math.PI).toFloat(),
@@ -954,3 +989,49 @@ private fun LiveBars(color: Color) {
 }
 
 private fun songCount(n: Int) = if (n == 1) "1 song" else "$n songs"
+
+/** A card's own colours (a diagonal gradient), painted as part of the liquid (see gooPiece's fill). */
+private fun tileColours(item: ShortcutItem): List<Color> = when {
+    item.liked -> listOf(Color(0xFFFF5E7E), Color(0xFFE0123F))
+    item.replay -> listOf(Color(0xFF9D7BFF), Color(0xFF5B2EE0))
+    item.icon == L.drawable.lucide_ic_circle_arrow_down -> listOf(Color(0xFF2FD3B4), Color(0xFF0B8C7E))
+    else -> listOf(Color(0xFFFFB054), Color(0xFFF2672E))
+}
+
+/**
+ * A Library card: a slab of coloured liquid (painted by its group, see GooGroup) with a live icon on it, the name and
+ * what's inside, and a large faint copy of the icon sinking off its corner.
+ */
+@Composable
+private fun GooTile(item: ShortcutItem, modifier: Modifier) {
+    val shape = RoundedCornerShape(20.dp)
+    val icon = when {
+        item.liked -> L.drawable.lucide_ic_heart
+        item.replay -> L.drawable.lucide_ic_rotate_ccw
+        else -> item.icon ?: L.drawable.lucide_ic_music
+    }
+    Box(
+        // No grey press highlight: the card's liquid swelling is the feedback.
+        modifier.height(92.dp).clip(shape).clickable(
+            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null,
+            onClickLabel = item.title, onClick = item.onClick,
+        ),
+    ) {
+        // The big faint icon, cut off by the card's corner.
+        LIcon(
+            icon, null, tint = Color.White.copy(alpha = 0.16f), size = 78.dp,
+            modifier = Modifier.align(Alignment.BottomEnd).graphicsLayer { translationX = 18.dp.toPx(); translationY = 20.dp.toPx(); rotationZ = -12f },
+        )
+        Column(Modifier.fillMaxSize().padding(start = 14.dp, end = 12.dp, top = 12.dp, bottom = 12.dp)) {
+            when {
+                item.liked -> com.sonora.player.ui.fluid.BeatingHeart(32.dp, color = Color.White, rings = true)
+                item.replay -> com.sonora.player.ui.fluid.TurningReplay(22.dp)
+                icon == L.drawable.lucide_ic_circle_arrow_down -> com.sonora.player.ui.fluid.LandingArrow(24.dp)
+                else -> LIcon(icon, null, tint = Color.White, size = 22.dp)
+            }
+            Spacer(Modifier.weight(1f))
+            Text(item.title, color = Color.White, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            item.sub?.let { Text(it, color = Color.White.copy(alpha = 0.82f), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        }
+    }
+}

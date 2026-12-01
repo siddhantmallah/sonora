@@ -136,28 +136,28 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
         }
     }
     val tabActive = com.sonora.player.ui.fluid.LocalTabActive.current
+    // The open (dark) player owns the status bar: Home leaves the icons alone under it, and sets them again once it
+    // has gone (after an activity recreation with the player open, Home is built after it and would win otherwise).
+    val playerShowing = com.sonora.player.ui.components.LocalPlayerShowing.current
     LaunchedEffect(list, darkTheme, tabActive) {
+        fun setLight(light: Boolean) {
+            (view.context as? android.app.Activity)?.window?.let { w ->
+                androidx.core.view.WindowCompat.getInsetsController(w, view).isAppearanceLightStatusBars = light
+            }
+        }
         // Swiped away to Search or Library (Home stays built beside them): the theme's icons, not the sky's.
         if (!tabActive) {
-            (view.context as? android.app.Activity)?.window?.let { w ->
-                androidx.core.view.WindowCompat.getInsetsController(w, view).isAppearanceLightStatusBars = !darkTheme
-            }
+            androidx.compose.runtime.snapshotFlow { playerShowing.value }.collect { if (!it) setLight(!darkTheme) }
             return@LaunchedEffect
         }
         // Re-apply after the page transition: the screen we came from resets the icons when it closes.
         launch {
             kotlinx.coroutines.delay(700)
             val overSky = list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset < 600
-            (view.context as? android.app.Activity)?.window?.let { w ->
-                androidx.core.view.WindowCompat.getInsetsController(w, view).isAppearanceLightStatusBars = !overSky && !darkTheme
-            }
+            if (!playerShowing.value) setLight(!overSky && !darkTheme)
         }
-        androidx.compose.runtime.snapshotFlow { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset < 600 }
-            .collect { overSky ->
-                (view.context as? android.app.Activity)?.window?.let { w ->
-                    androidx.core.view.WindowCompat.getInsetsController(w, view).isAppearanceLightStatusBars = !overSky && !darkTheme
-                }
-            }
+        androidx.compose.runtime.snapshotFlow { (list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset < 600) to playerShowing.value }
+            .collect { (overSky, showing) -> if (!showing) setLight(!overSky && !darkTheme) }
     }
 
     val refreshState = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
@@ -229,7 +229,7 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
             }
 
             // ---- Right now: cards generated for this moment (your habits, the hour, the weather, your headphones).
-            flowItem(list, jelly, key = "now") { com.sonora.player.ui.fluid.NowStack(vm) }
+            flowItem(list, jelly, key = "now") { com.sonora.player.ui.fluid.NowStack(vm, onRecap = actions::recap) }
 
             // ---- Music for where you are: home, office, the beach, the gym…
             if (!online) {
@@ -372,7 +372,8 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
                 flowItem(list, jelly, key = "taste-${shelf.title}") { SectionHeader(shelf.title) }
                 flowItem(list, jelly, key = "taste-row-${shelf.title}") {
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(shelf.playlists, key = { it.browseId }) { p -> YtCard(p, vm, actions) }
+                        // Search results can repeat a playlist; a repeated key would crash the row (and Home with it).
+                        items(shelf.playlists.distinctBy { it.browseId }, key = { it.browseId }) { p -> YtCard(p, vm, actions) }
                     }
                 }
             }
@@ -466,7 +467,7 @@ private fun greeting(): String = when (Calendar.getInstance().get(Calendar.HOUR_
     else -> "Good evening"
 }
 
-internal class ShortcutItem(val title: String, val art: Uri?, val liked: Boolean = false, val replay: Boolean = false, val icon: Int? = null, val onClick: () -> Unit)
+internal class ShortcutItem(val title: String, val art: Uri?, val liked: Boolean = false, val replay: Boolean = false, val icon: Int? = null, val sub: String? = null, val onClick: () -> Unit)
 
 @Composable
 internal fun ShortcutTile(item: ShortcutItem, modifier: Modifier) {

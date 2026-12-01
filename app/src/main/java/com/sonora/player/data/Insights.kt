@@ -15,6 +15,8 @@ data class Listen(
     val ms: Long,
     val skipped: Boolean,
     val source: String,
+    /** The album, when the source knows it (the yearly Recap picks a top album from it). */
+    val album: String? = null,
 )
 
 enum class Metric(val label: String) { TIME("Listening time"), PLAYS("Plays"), SONGS("Songs"), ARTISTS("Artists") }
@@ -63,9 +65,9 @@ object InsightsEngine {
     fun listens(own: List<PlayEventEntity>, external: List<ExternalPlayEntity>): List<Listen> =
         own.map {
             Listen(it.mediaId, it.title, it.artist, it.artUri, it.playedAt, it.listenedMs, it.skipped,
-                if (it.mediaId.startsWith("yt:")) "YouTube Music" else "On this phone")
+                if (it.mediaId.startsWith("yt:")) "YouTube Music" else "On this phone", it.album)
         } + external.map {
-            Listen("ext:${it.title.lowercase()}|${it.artist.lowercase()}", it.title, it.artist, null, it.playedAt, it.msPlayed, false, it.source)
+            Listen("ext:${it.title.lowercase()}|${it.artist.lowercase()}", it.title, it.artist, null, it.playedAt, it.msPlayed, false, it.source, it.album)
         }
 
     fun compute(all: List<Listen>, days: Int?, now: Long = System.currentTimeMillis()): Insights {

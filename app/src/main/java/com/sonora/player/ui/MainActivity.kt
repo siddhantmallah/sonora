@@ -189,6 +189,12 @@ class MainActivity : ComponentActivity() {
         // Only a fresh launch carries a request: a recreated activity (dark-mode switch, font size, restore after the
         // process was killed) gets the same old intent back and must not replay the file or reopen the player.
         if (savedInstanceState == null) handleIntent(intent)
+        // Recreated with the player up (dark mode switching at sunset, a font-size change): it comes back open instead
+        // of dropping you on the page underneath. Only while the music is still loaded (the process survived); after
+        // the process was killed there may be nothing to open, and a lingering "open" would spring it up later.
+        if (savedInstanceState?.getBoolean(STATE_PLAYER_OPEN) == true && container.playerConnection.state.value.hasMedia) {
+            openPlayer.value = true
+        }
         vm.syncConnections()
         androidx.core.content.ContextCompat.registerReceiver(
             this, pipReceiver,
@@ -217,7 +223,22 @@ class MainActivity : ComponentActivity() {
               androidx.compose.runtime.CompositionLocalProvider(com.sonora.player.ui.fluid.LocalPulse provides pulse) {
                 // The app stays composed under the floating Map-mode window, so expanding it brings you straight
                 // back to where you were (Driving mode), not to Home.
-                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
+                // Air gestures: a wave over the sensor skips, a hand held there pauses or plays; the liquid answers
+                // from the screen edge the sensor is on.
+                com.sonora.player.ui.fluid.AirGestureHost(
+                    enabled = settings.waveControl && !inMapMode.value,
+                    onGesture = { g ->
+                        val p = vm.player.value
+                        when (g) {
+                            com.sonora.player.ui.fluid.AirGesture.WAVE ->
+                                if (com.sonora.player.ui.fluid.AirGestures.waveOwner == null && p.hasMedia) vm.c.playerConnection.next()
+                            com.sonora.player.ui.fluid.AirGesture.HOLD -> if (p.hasMedia) vm.c.playerConnection.togglePlay()
+                        }
+                        window.decorView.performHapticFeedback(
+                            if (android.os.Build.VERSION.SDK_INT >= 30) android.view.HapticFeedbackConstants.CONFIRM else android.view.HapticFeedbackConstants.LONG_PRESS,
+                        )
+                    },
+                ) {
                     SonoraAppUi(vm, openPlayer)
                     if (inMapMode.value) com.sonora.player.ui.drive.MapModeWindow(vm)
                     // Offers a newer release from GitHub (checked quietly, at most every few hours).
@@ -233,6 +254,11 @@ class MainActivity : ComponentActivity() {
               }
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_PLAYER_OPEN, openPlayer.value)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -290,6 +316,7 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val EXTRA_OPEN_PLAYER = "open_player"
         const val EXTRA_TARGET = "target"
+        private const val STATE_PLAYER_OPEN = "player_open"
         private const val PIP_PREV = "sonora.pip.PREV"
         private const val PIP_TOGGLE = "sonora.pip.TOGGLE"
         private const val PIP_NEXT = "sonora.pip.NEXT"
@@ -309,6 +336,7 @@ object Routes {
     const val REPLAY = "replay"
     const val CONNECTIONS = "connections"
     const val DRIVE = "drive"
+    const val RECAP = "recap"
 }
 
 /** A place to open, from the now-playing pill or a launcher shortcut: lyrics, queue, album, foryou, search, liked, aod, shuffle. */
@@ -350,6 +378,8 @@ class UiActions(
     fun replay() = nav.navigate(Routes.REPLAY)
     fun connections() = nav.navigate(Routes.CONNECTIONS)
     fun drive() = nav.navigate(Routes.DRIVE)
+    /** The yearly Recap (offered in December); single-top so a double tap doesn't stack two. */
+    fun recap() = nav.navigate(Routes.RECAP) { launchSingleTop = true }
     fun libraryTab() = tab(Routes.LIBRARY)
 
     /**
@@ -367,6 +397,9 @@ class UiActions(
 
     /** Moves the tab strip to a tab (set by the app shell). */
     internal var tabPage: ((Int) -> Unit)? = null
+
+    /** True while Back belongs to the player (it's up and open); read in composition, so callers follow it. */
+    internal var playerBack: () -> Boolean = { false }
 }
 
 private data class Tab(val route: String, val label: String, val icon: Int)
@@ -390,7 +423,7 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
     val autoDriveOn = vm.settings.collectAsStateWithLifecycle().value.autoDrive
     val playingNow = vm.player.collectAsStateWithLifecycle().value.isPlaying
     // Home's sky runs up behind the status bar.
-    val edgeToEdge = immersive || currentRoute == Routes.HOME || currentRoute == Routes.SEARCH || currentRoute == Routes.LIBRARY || currentRoute == Routes.SETTINGS || currentRoute == Routes.EQUALIZER || currentRoute == Routes.CONNECTIONS || currentRoute == Routes.LIKED || currentRoute == Routes.DOWNLOADS || currentRoute == Routes.REPLAY || currentRoute in heroRoutes
+    val edgeToEdge = immersive || currentRoute == Routes.HOME || currentRoute == Routes.SEARCH || currentRoute == Routes.LIBRARY || currentRoute == Routes.SETTINGS || currentRoute == Routes.EQUALIZER || currentRoute == Routes.CONNECTIONS || currentRoute == Routes.LIKED || currentRoute == Routes.DOWNLOADS || currentRoute == Routes.REPLAY || currentRoute == Routes.RECAP || currentRoute in heroRoutes
     val player by vm.player.collectAsStateWithLifecycle()
     val hasPermission by vm.hasPermission.collectAsStateWithLifecycle()
     val favorites by vm.favorites.collectAsStateWithLifecycle()
@@ -462,6 +495,9 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
             tabPager.animateScrollToPage(i, animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.86f, stiffness = 300f))
         }
     }
+    // Same condition as the player's own Back handler below.
+    val playerHasBack = remember { androidx.compose.runtime.derivedStateOf { showPlayer && sheet.value > 0.001f } }
+    actions.playerBack = { playerHasBack.value }
     com.sonora.player.ui.drive.AutoDriveWatcher(active = autoDriveOn && playingNow, inDrive = immersive) {
         showPlayer = false
         actions.drive()
@@ -476,8 +512,10 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
         // before music access is allowed): navigating sooner throws. Wait for it; this runs again once it's there.
         if (currentRoute == null && target in setOf("album", "foryou", "search", "liked")) return@LaunchedEffect
         when (target) {
-            // The player handles these itself once it's open.
-            "lyrics", "queue" -> if (player.hasMedia) return@LaunchedEffect
+            // The player handles these itself once it's open. On a cold start the music is still being restored
+            // (nothing loaded yet): give it a moment (this runs again, and returns above, once it's there) before
+            // dropping the link, or the Lyrics / Queue shortcut would open the player on the cover.
+            "lyrics", "queue" -> if (player.hasMedia) return@LaunchedEffect else delay(5000)
             "album" -> {
                 showPlayer = false
                 val local = vm.song(player.songId)
@@ -587,7 +625,8 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
             containerColor = bg,
             bottomBar = {
                 // One floating glass dock (now playing + tabs); content scrolls underneath and shows through blurred.
-                if (!immersive) androidx.compose.runtime.CompositionLocalProvider(com.sonora.player.ui.fluid.LocalSheetDrag provides sheetDrag, com.sonora.player.ui.fluid.LocalTabPager provides tabPager) { Dock(
+                // (The yearly Recap is full-screen stories too: no dock over it.)
+                if (!immersive && currentRoute != Routes.RECAP) androidx.compose.runtime.CompositionLocalProvider(com.sonora.player.ui.fluid.LocalSheetDrag provides sheetDrag, com.sonora.player.ui.fluid.LocalTabPager provides tabPager) { Dock(
                     nav, actions, player, vm.c.playerConnection, haze, glass, miniAlpha = { 1f - sheet.value },
                     collapsed = dockCollapsed.value && player.hasMedia, onExpand = { dockCollapsed.value = false },
                 ) { showPlayer = true } }
@@ -670,9 +709,13 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
                         alpha = (p / 0.3f).coerceIn(0f, 1f)
                     },
                 )
-                // The cover flies from the mini player up into place (and back down when closing).
+                // The cover flies from the mini player up into place (and back down when closing). Portrait only:
+                // sideways the player has no full-width cover at the top (its cover sits beside the stage), and a
+                // cover flown to the full width would sweep across the whole screen while the player opens.
                 val coverW = constraints.maxWidth.toFloat()
-                com.sonora.player.ui.fluid.FlyingCover(player.artUri, { sheet.value }) {
+                val playerLandscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
+                    android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                if (!playerLandscape) com.sonora.player.ui.fluid.FlyingCover(player.artUri, { sheet.value }) {
                     androidx.compose.ui.geometry.Rect(0f, 0f, coverW, coverW / 0.92f)
                 }
               }
@@ -742,6 +785,7 @@ private fun AppNavHost(nav: NavHostController, actions: UiActions, modifier: Mod
         page(Routes.REPLAY) { com.sonora.player.ui.screens.ReplayScreen(vm, actions) }
         page(Routes.CONNECTIONS) { com.sonora.player.ui.screens.ConnectionsScreen(vm, actions) }
         page(Routes.DRIVE) { com.sonora.player.ui.drive.DriveScreen(vm, actions) }
+        page(Routes.RECAP) { com.sonora.player.ui.recap.RecapScreen(vm, actions) }
         page("yt/{id}") { YtBrowseScreen(vm, it.arguments?.getString("id").orEmpty(), actions) }
         page("album/{id}", listOf(navArgument("id") { type = NavType.LongType })) {
             AlbumScreen(vm, it.arguments?.getLong("id") ?: 0, actions)
@@ -1168,8 +1212,10 @@ private fun NowPlayingRow(state: PlayerState, connection: PlayerConnection, onOp
 private fun TabsPager(vm: MainViewModel, actions: UiActions) {
     val pager = com.sonora.player.ui.fluid.LocalTabPager.current ?: run { HomeScreen(vm, actions); return }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    // Back on Search or Library goes to Home first.
-    BackHandler(enabled = pager.currentPage != 0) { scope.launch { pager.animateScrollToPage(0) } }
+    // Back on Search or Library goes to Home first. Not while the player is up: Back closes the player. (The player's
+    // handler is usually newer and wins anyway, but not when the strip is built after it: the activity recreated with
+    // the player open, a notification opening it as the app starts.)
+    BackHandler(enabled = pager.currentPage != 0 && !actions.playerBack()) { scope.launch { pager.animateScrollToPage(0) } }
     // The neighbouring tabs stay built, so a swipe never waits for a page to be made.
     androidx.compose.foundation.pager.HorizontalPager(pager, Modifier.fillMaxSize(), key = { it }, beyondViewportPageCount = 1) { page ->
         androidx.compose.runtime.CompositionLocalProvider(com.sonora.player.ui.fluid.LocalTabActive provides (pager.currentPage == page)) {

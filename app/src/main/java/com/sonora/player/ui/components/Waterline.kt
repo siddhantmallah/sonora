@@ -5,6 +5,8 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -85,9 +87,10 @@ fun WaterlineTabs(
     var frame by remember { mutableLongStateOf(0L) }
     // The drop is volt liquid; the icon sitting in it is black.
     // The drop's colour flows to a new accent (the music's) on its own, without redrawing the rest of the app.
-    val accent = androidx.compose.animation.animateColorAsState(
+    // Read only while drawing (below), so the blend redraws the drop without recomposing the bar every frame.
+    val accentState = androidx.compose.animation.animateColorAsState(
         MaterialTheme.colorScheme.primaryContainer, androidx.compose.animation.core.tween(900), label = "dropColour",
-    ).value
+    )
     val onAccent = MaterialTheme.colorScheme.onPrimaryContainer
     val scope = rememberCoroutineScope()
     // Real liquid on Android 13+: a GPU shader (metaball body, light, ripples, caustics). Older phones draw shapes.
@@ -196,19 +199,25 @@ fun WaterlineTabs(
         Canvas(Modifier.fillMaxSize()) {
             @Suppress("UNUSED_EXPRESSION") frame
             val sh = shader
+            val accent = accentState.value
             if (sh != null && android.os.Build.VERSION.SDK_INT >= 33) sh.draw(this, water, accent, dark, clock[0])
             else water.draw(this, dark, accent)
         }
         Row(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
             tabs.forEachIndexed { i, tab ->
                 val isSel = i == (hover ?: selected)
+                val isOpen = i == selected
                 // Unselected tabs sit on clear glass over busy pages, so they get a stronger tone than usual.
                 val tint = if (isSel) onAccent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
                 // The tap effect's progress is read only in the layer below, so the bar doesn't recompose every frame.
                 val p = fx[i]
                 Column(
-                    Modifier.weight(1f).fillMaxHeight().clickable(
+                    // For TalkBack: a tab, said once by its label, and which one is open.
+                    Modifier.weight(1f).fillMaxHeight()
+                        .semantics { this.selected = isOpen }
+                        .clickable(
                         interactionSource = remember { MutableInteractionSource() }, indication = null,
+                        role = androidx.compose.ui.semantics.Role.Tab,
                     ) {
                         if (i != selected) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         water.ripple(centerOf(i), size.height / 2, if (i == selected) 0.6f else 0.9f)
@@ -245,7 +254,7 @@ fun WaterlineTabs(
                             }
                             if (isSel) { scaleX *= 1.06f; scaleY *= 1.06f }
                         },
-                    ) { LIcon(tab.icon, tab.label, tint = tint, size = 22.dp) }
+                    ) { LIcon(tab.icon, null, tint = tint, size = 22.dp) }
                     Spacer(Modifier.height(3.dp))
                     Text(
                         tab.label, color = tint, style = MaterialTheme.typography.labelSmall,

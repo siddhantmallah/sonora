@@ -33,7 +33,8 @@ class TrackSwipe internal constructor(private val scope: CoroutineScope, private
     /** The playing song's mediaId, once the deck has caught up with it (the offset belongs to this song). */
     internal var current: String? = null
     /** The playing song's place in the queue (timeline index): tells two copies of the same song apart. */
-    internal var currentIndex: Int = -1
+    /** The queue position the deck is drawn for (a leftover push from the song before counts as none). */
+    var currentIndex: Int = -1
 
     val prevEntry: QueueEntry? get() = prev
     val nextEntry: QueueEntry? get() = next

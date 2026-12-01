@@ -200,8 +200,9 @@ fun NowPlayingScreen(
     // The push belongs to the song it was made on. When the swiped-to song becomes current, the deck only recentres
     // a frame later (in an effect); until then this frame would draw the song *after* it in the middle, and the
     // new title off to the side. So a push left over from the previous song counts as none.
-    val deckFor = state.mediaId
-    val deckShift = { if (trackSwipe.current == deckFor) trackSwipe.offset.value else 0f }
+    // By queue position, not song id: the same song twice in a row must still count as a new place in the deck.
+    val deckFor = state.currentIndex
+    val deckShift = { if (trackSwipe.currentIndex == deckFor) trackSwipe.offset.value else 0f }
     val localSong: Song? = vm.song(state.songId)
     val ytSong = state.youtubeId?.let { vm.yt.song(it) }
     // YouTube tracks get a Song stand-in so lyrics, favorites and stats work the same way.
@@ -1428,7 +1429,7 @@ private fun androidx.compose.foundation.layout.BoxScope.LyricsSearchSheet(
             Text("Find lyrics", style = MaterialTheme.typography.titleLarge, color = White, modifier = Modifier.weight(1f))
             Text(
                 "Clear saved", color = White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.clip(RoundedCornerShape(50)).clickable { scope.launch { vm.c.lyrics.clear(song.id); onDone() } }
+                modifier = Modifier.clip(RoundedCornerShape(50)).clickable { scope.launch { runCatching { vm.c.lyrics.clear(song.id) }; onDone() } }
                     .padding(horizontal = 10.dp, vertical = 6.dp),
             )
         }

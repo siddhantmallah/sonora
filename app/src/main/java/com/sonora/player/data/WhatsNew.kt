@@ -15,6 +15,20 @@ object WhatsNew {
 
     val releases: List<Release> = listOf(
         Release(
+            "1.6.6", "1 Dec 2026", "Your 2026 Recap, wave to play, and an app that knows the moment",
+            new = listOf(
+                Item("Your yearly Recap", "All December, Home has your 2026 in music: top songs, artists and albums, your on-repeat day, your week, a song for every season, where your music came from and your listener type, from Sonora and your YouTube Music history. Tap “Play with sound” and each story plays its own song; share any story, or the summary card, as an image."),
+                Item("Wave to control", "Wave a hand over the top of the phone to skip, hold it there to pause or play. A drop of liquid reaches out of the screen right under the sensor (the top, or the side in landscape) to answer your hand. In the Recap a wave turns the story. Turn it off in Settings › Appearance."),
+                Item("Context everywhere", "Home shows what Sonora noticed (the time, the weather, your headphones, the connection). Search suggests searches for right now, and Library, Liked songs and Downloads each get a card for this moment, like your evening songs or what plays offline."),
+                Item("A livelier sky", "Weather, air quality and Sky Mix are lit liquid glass: the weather is a little moving picture, the air quality a filling gauge, the heart beats and the car drives."),
+                Item("New Library cards", "Liked songs, Downloads, Your Replay and New playlist are bright cards of liquid colour with moving icons and what's inside."),
+            ),
+            fixed = listOf(
+                Item("Recap music", "Closing the Recap stops the music it played (unless you chose “Play your top songs”)."),
+                Item("Saving", "If your phone's storage is full, liking a song or editing a playlist tells you instead of failing silently."),
+            ),
+        ),
+        Release(
             "1.6.5", "1 Dec 2026", "Smoother, lighter, and fixes for Fluid",
             new = listOf(
                 Item("Smoother everywhere", "Changing songs no longer makes the whole app redraw: the colours switch once the swipe has settled, and the tab drop flows into the new colour on its own."),

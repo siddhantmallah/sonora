@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -226,7 +227,8 @@ private fun TopChips(release: WhatsNew.Release, latest: Boolean, onNext: () -> U
     Row(Modifier.fillMaxWidth().fluidEnter(0), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
         // Solid white pill: which version this is.
         Column(
-            Modifier.height(60.dp).background(Color.White, RoundedCornerShape(50)).padding(horizontal = 20.dp),
+            // At least 60 dp, taller with large text instead of clipping its two lines.
+            Modifier.heightIn(min = 60.dp).background(Color.White, RoundedCornerShape(50)).padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.Center,
         ) {
             Text(if (latest) "Updated to" else "Earlier update", color = Color.Black.copy(alpha = 0.55f), fontSize = 12.sp)
@@ -234,7 +236,7 @@ private fun TopChips(release: WhatsNew.Release, latest: Boolean, onNext: () -> U
         }
         // Glass pill: how much changed, and the way to earlier updates.
         Row(
-            Modifier.weight(1f).height(60.dp).clip50().background(Color.White.copy(alpha = 0.16f))
+            Modifier.weight(1f).heightIn(min = 60.dp).clip50().background(Color.White.copy(alpha = 0.16f))
                 .border(0.8.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(50))
                 .clickable(onClickLabel = if (latest) "Earlier updates" else "Next update", role = Role.Button, onClick = onNext)
                 .padding(start = 18.dp, end = 8.dp),

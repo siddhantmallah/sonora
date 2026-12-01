@@ -61,7 +61,9 @@ object Artwork {
         uri ?: return null
         if (uri.scheme == "http" || uri.scheme == "https") {
             return runCatching {
-                java.net.URL(uri.toString()).openStream().use { BitmapFactory.decodeStream(it) }?.let { bmp ->
+                // Timeouts: with none, a stalled server would hang the widget's art load for good.
+                (java.net.URL(uri.toString()).openConnection().apply { connectTimeout = 10_000; readTimeout = 15_000 }).getInputStream()
+                    .use { BitmapFactory.decodeStream(it) }?.let { bmp ->
                     if (bmp.width > maxPx * 1.5) Bitmap.createScaledBitmap(bmp, maxPx, maxPx * bmp.height / bmp.width, true) else bmp
                 }
             }.getOrNull()

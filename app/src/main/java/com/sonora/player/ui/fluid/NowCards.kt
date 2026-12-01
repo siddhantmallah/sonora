@@ -76,13 +76,15 @@ import kotlin.math.sin
  * changes (headphones in, rain starts, evening comes) the cards flow in and out on their own.
  */
 @Composable
-fun NowStack(vm: MainViewModel, modifier: Modifier = Modifier) {
+fun NowStack(vm: MainViewModel, modifier: Modifier = Modifier, onRecap: () -> Unit = {}) {
     val cards by vm.nowCards.collectAsStateWithLifecycle()
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
     Column(modifier.fillMaxWidth().animateContentSize(spring(dampingRatio = 0.8f, stiffness = 300f))) {
         if (cards.isEmpty()) return@Column
         val hero = cards.firstOrNull { it.id == chosen } ?: cards.first()
         com.sonora.player.ui.components.SectionHeader("Right now")
+        val signals by vm.nowSignals.collectAsStateWithLifecycle()
+        ContextSignals(signals, Modifier.padding(bottom = 10.dp))
         AnimatedContent(
             hero,
             contentKey = { it.id },
@@ -92,7 +94,7 @@ fun NowStack(vm: MainViewModel, modifier: Modifier = Modifier) {
             },
             label = "nowHero",
             modifier = Modifier.padding(horizontal = 16.dp),
-        ) { card -> NowHero(card) { vm.runNow(card) } }
+        ) { card -> NowHero(card) { vm.runNow(card, onRecap) } }
         val others = cards.filter { it.id != hero.id }
         if (others.isNotEmpty()) Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp),
@@ -155,7 +157,9 @@ private fun NowHero(card: NowCard, onPlay: () -> Unit) {
                     drawCircle(Brush.radialGradient(listOf(c.copy(alpha = 0.75f), Color.Transparent), center, r), r, center)
                 }
                 // A veil so white text always reads, darker where the words sit.
-                drawRect(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Black.copy(alpha = 0.1f))))
+                // (The words sit at the start: the right-hand side in a right-to-left layout.)
+                val veil = listOf(Color.Black.copy(alpha = 0.45f), Color.Black.copy(alpha = 0.1f))
+                drawRect(Brush.horizontalGradient(if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) veil.reversed() else veil))
             }
             Column(Modifier.padding(start = 18.dp, top = 16.dp, end = 18.dp, bottom = 16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -173,6 +177,16 @@ private fun NowHero(card: NowCard, onPlay: () -> Unit) {
                     card.line, color = Color.White.copy(alpha = 0.78f), style = MaterialTheme.typography.bodyMedium,
                     maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(end = 64.dp),
                 )
+                // The yearly Recap says what the tap does, in words (it opens a page instead of playing).
+                if (card.action is com.sonora.player.data.NowAction.YearRecap) {
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        card.cta, color = Color.Black, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(end = 56.dp).clip(RoundedCornerShape(50)).background(Color.White)
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                    )
+                }
             }
             // The artwork it's made of, as overlapping drops in the corner.
             if (card.art.isNotEmpty()) Box(Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 14.dp)) {
@@ -192,7 +206,11 @@ private fun NowHero(card: NowCard, onPlay: () -> Unit) {
                 .bounceClick(card.cta, shape = CircleShape, onClick = onPlay)
                 .background(MaterialTheme.colorScheme.onBackground, CircleShape),
             contentAlignment = Alignment.Center,
-        ) { LIcon(L.drawable.lucide_ic_play, null, tint = MaterialTheme.colorScheme.background, size = 20.dp) }
+            // Named, so TalkBack says what the round button is ("Play", "Resume") instead of "unlabelled".
+        ) {
+            val icon = if (card.action is com.sonora.player.data.NowAction.YearRecap) L.drawable.lucide_ic_arrow_right else L.drawable.lucide_ic_play
+            LIcon(icon, card.cta, tint = MaterialTheme.colorScheme.background, size = 20.dp)
+        }
     }
 }
 
@@ -201,7 +219,8 @@ private fun NowHero(card: NowCard, onPlay: () -> Unit) {
 private fun NowChip(card: NowCard, onClick: () -> Unit) {
     val accent = MaterialTheme.colorScheme.primaryContainer
     Row(
-        Modifier.height(40.dp).clip(RoundedCornerShape(50))
+        // At least 40 dp; taller with large text instead of clipping the title.
+        Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(50))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .border(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(50))
             .clickable(onClickLabel = "Show", onClick = onClick)
@@ -221,5 +240,6 @@ private fun fallbackColors(id: String): List<Color> = when {
     id == "rain" -> listOf(Color(0xFF3A6EA5), Color(0xFF1B2A4A), Color(0xFF6C8EBF))
     id == "night" -> listOf(Brand.Indigo, Color(0xFF1A1240), Brand.Violet)
     id == "morning" -> listOf(Brand.Gold, Brand.Coral, Color(0xFFFF9E7A))
+    id == "recap" -> listOf(Brand.Pink, Brand.Violet, Brand.Gold)
     else -> listOf(Brand.Violet, Brand.Pink, Brand.Coral)
 }

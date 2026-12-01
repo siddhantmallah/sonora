@@ -176,8 +176,9 @@ fun SearchScreen(vm: MainViewModel, actions: UiActions) {
         val tabActive = com.sonora.player.ui.fluid.LocalTabActive.current
         // Swiped away to Home or Library while typing: let go of the field so the keyboard doesn't stay up over them.
         LaunchedEffect(tabActive, focused) { if (!tabActive && focused) focusManager.clearFocus() }
-        // Back steps out of a search (results → start screen) instead of leaving the Search tab.
-        androidx.activity.compose.BackHandler(enabled = query.isNotBlank() && tabActive) {
+        // Back steps out of a search (results → start screen) instead of leaving the Search tab. Not while the player
+        // is up: Back closes it, even when this handler was registered after the player's (activity recreated).
+        androidx.activity.compose.BackHandler(enabled = query.isNotBlank() && tabActive && !actions.playerBack()) {
             query = ""
             submitted = ""
             focusManager.clearFocus()
@@ -311,7 +312,9 @@ private fun SearchHome(vm: MainViewModel, actions: UiActions, history: SearchHis
     }
     // Sideways there's room for four mood tiles a row instead of two.
     val moodCols = if (com.sonora.player.ui.components.isLandscapeWide()) 4 else 2
+    val ideas by vm.searchIdeas.collectAsStateWithLifecycle()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = com.sonora.player.ui.components.bottomBarSpace())) {
+        if (ideas.isNotEmpty()) item(key = "ideas") { com.sonora.player.ui.fluid.ContextIdeas(ideas, onQuery) }
         if (history.items.isNotEmpty()) {
             item {
                 SectionHeader("Recent") { com.sonora.player.ui.components.AppButton(small = true, solid = false, onClick = history::clear) { Text("Clear") } }

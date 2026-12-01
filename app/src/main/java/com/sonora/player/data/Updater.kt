@@ -56,6 +56,8 @@ class Updater(private val context: Context, private val http: OkHttpClient) {
     suspend fun check(force: Boolean = false, minIntervalMs: Long = 6 * 3600_000L): UpdateState {
         val now = System.currentTimeMillis()
         if (!force && now - prefs.getLong("last_check", 0) < minIntervalMs && _state.value !is UpdateState.Idle) return _state.value
+        // A download in progress keeps its progress on screen (a check would flip it back to "Available" mid-way).
+        (_state.value as? UpdateState.Downloading)?.let { return it }
         _state.value = UpdateState.Checking
         val result = withContext(Dispatchers.IO) {
             runCatching {
@@ -119,10 +121,11 @@ class Updater(private val context: Context, private val http: OkHttpClient) {
     }
 
     private suspend fun downloadThenInstall(info: UpdateInfo) {
+        val dir = File(context.cacheDir, "updates")
+        val out = File(dir, "Sonora-${info.version}.apk")
         val file = withContext(Dispatchers.IO) {
             runCatching {
-                val dir = File(context.cacheDir, "updates").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
-                val out = File(dir, "Sonora-${info.version}.apk")
+                dir.apply { mkdirs(); listFiles()?.forEach { it.delete() } }
                 http.newCall(Request.Builder().url(info.apkUrl).build()).execute().use { r ->
                     if (!r.isSuccessful) error("download failed (${r.code})")
                     val total = r.body.contentLength().takeIf { it > 0 } ?: info.sizeBytes
@@ -143,9 +146,19 @@ class Updater(private val context: Context, private val http: OkHttpClient) {
                     }
                 }
                 out
-            }.getOrElse { _state.value = UpdateState.Failed("Download failed (${it.message})", info); null }
+            }.getOrElse {
+                // A cut-off download (no connection, disk full) is useless: don't leave tens of MB of it in the cache.
+                out.delete()
+                _state.value = UpdateState.Failed("Download failed (${it.message})", info)
+                null
+            }
         } ?: return
-        install(info, file)
+        try {
+            install(info, file)
+        } finally {
+            // The installer has its own copy once the session is written (or the install never started).
+            file.delete()
+        }
     }
 
     private suspend fun install(info: UpdateInfo, apk: File) = withContext(Dispatchers.IO) {

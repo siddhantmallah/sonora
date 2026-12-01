@@ -33,6 +33,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.dismiss
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -153,6 +155,8 @@ fun BoxScope.EdgeBubble(
     val scope = rememberCoroutineScope()
     val density = androidx.compose.ui.platform.LocalDensity.current
     val flare = with(density) { 12.dp.toPx() }
+    // Swiped back toward the edge it came out of: rightward, or leftward when the layout is mirrored.
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Rtl
     LaunchedEffect(visible) {
         if (visible) {
             delay(450)
@@ -187,13 +191,15 @@ fun BoxScope.EdgeBubble(
             .shadow(10.dp, EdgeBubbleShape(flare), clip = false, ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.25f))
             .background(color, EdgeBubbleShape(flare))
             .clip(EdgeBubbleShape(flare))
-            .pointerInput(Unit) {
+            .pointerInput(rtl) {
                 var dx = 0f
                 detectHorizontalDragGestures(
                     onDragStart = { dx = 0f },
                     onDragEnd = { if (dx > 40f) scope.launch { grow.animateTo(0f, tween(220)); onDismiss() } else scope.launch { grow.animateTo(1f, spring(dampingRatio = 0.5f)) } },
-                ) { ch, d -> ch.consume(); dx += d; scope.launch { grow.snapTo((1f - dx.coerceAtLeast(0f) / 400f).coerceIn(0.2f, 1f)) } }
+                ) { ch, d -> ch.consume(); dx += if (rtl) -d else d; scope.launch { grow.snapTo((1f - dx.coerceAtLeast(0f) / 400f).coerceIn(0.2f, 1f)) } }
             }
+            // The swipe away, for TalkBack.
+            .semantics { dismiss("Dismiss") { scope.launch { grow.animateTo(0f, tween(220)); onDismiss() }; true } }
             .clickable(onClickLabel = label, role = Role.Button, onClick = onClick),
     ) {
         Row(

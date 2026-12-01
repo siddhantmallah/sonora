@@ -86,6 +86,13 @@ class NowPlayingInfo(
         if (lyricsFor != id) {
             lyricsFor = id
             lyrics = null
+            // Looking lyrics up online can take a while on a slow connection: meanwhile the card shows this song's
+            // artist, not the last song's lyric line under the new title.
+            val plain = listOfNotNull(artist.ifBlank { null }, album).joinToString(" — ")
+            if (shownKey != "$id|$plain") {
+                shownKey = "$id|$plain"
+                info.show { m -> m.buildUpon().setArtist(plain).setSubtitle(plain).build() }
+            }
             lyrics = songFor(id, meta)?.let { runCatching { c.lyrics.load(it) }.getOrNull() }?.takeIf { it.synced }
         }
         val l = lyrics

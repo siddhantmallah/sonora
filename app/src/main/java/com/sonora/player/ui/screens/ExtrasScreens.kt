@@ -100,6 +100,10 @@ fun DownloadsScreen(vm: MainViewModel, actions: UiActions) {
                     onPlay = { vm.playTracks(tracks) }, onShuffle = { vm.smartShuffle(tracks) },
                 )
             }
+            item(key = "context") {
+                val hint by vm.downloadsHint.collectAsStateWithLifecycle()
+                com.sonora.player.ui.fluid.ContextHint(hint, { vm.runNow(it) }, Modifier.padding(horizontal = 16.dp))
+            }
 
             if (pending.isNotEmpty()) {
                 item(key = "pending-head") {
@@ -180,6 +184,8 @@ fun ReplayScreen(vm: MainViewModel, actions: UiActions) {
     val scope = rememberCoroutineScope()
     val layer = rememberGraphicsLayer()
     val label = periods.first { it.first == period }.second
+    // December: the yearly Recap is offered here too (it opens only from this banner or Home's card).
+    val recapSeason = remember { com.sonora.player.data.RecapEngine.inSeason() }
 
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
     HeroStatusBar(list)
@@ -220,6 +226,9 @@ fun ReplayScreen(vm: MainViewModel, actions: UiActions) {
                     playLabel = "Play top songs", shuffleLabel = "Shuffle",
                     onPlay = { vm.playTracks(topTracks) }, onShuffle = { vm.smartShuffle(topTracks) },
                 )
+            }
+            if (recapSeason) item(key = "recap") {
+                com.sonora.player.ui.recap.RecapBanner(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), onOpen = actions::recap)
             }
             item { PillTabs(periods, period, Modifier.padding(top = 4.dp)) { period = it } }
 

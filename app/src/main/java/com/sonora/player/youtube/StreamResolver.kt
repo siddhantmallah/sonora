@@ -68,6 +68,7 @@ class StreamResolver(http: OkHttpClient) {
             expiresAt = expire - 10 * 60_000L,
         )
         Log.d("SonoraYT", "Resolved $videoId → ${resolved.codec} ${resolved.bitrate / 1000} kbps")
+        pruneExpired()
         cache[key] = resolved
         return resolved
     }
@@ -89,8 +90,15 @@ class StreamResolver(http: OkHttpClient) {
         val url = pick.content
         val expire = Uri.parse(url).getQueryParameter("expire")?.toLongOrNull()?.times(1000)
             ?: (System.currentTimeMillis() + 5 * 3600_000L)
+        pruneExpired()
         cache[key] = ResolvedStream(url, pick.format?.mimeType, pick.bitrate, pick.codec, expire - 10 * 60_000L)
         return url
+    }
+
+    /** Drops streams whose URLs have expired: they are never served again, and hours of radio would pile them up. */
+    private fun pruneExpired() {
+        val now = System.currentTimeMillis()
+        cache.values.removeAll { it.expiresAt <= now }
     }
 }
 

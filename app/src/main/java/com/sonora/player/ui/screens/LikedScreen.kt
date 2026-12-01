@@ -83,6 +83,10 @@ fun LikedScreen(vm: MainViewModel, actions: UiActions) {
                     onPlay = { vm.playTracks(tracks) }, onShuffle = { vm.smartShuffle(tracks) },
                 )
             }
+            item(key = "context") {
+                val hint by vm.likedHint.collectAsStateWithLifecycle()
+                com.sonora.player.ui.fluid.ContextHint(hint, { vm.runNow(it) }, Modifier.padding(horizontal = 16.dp))
+            }
 
             if (tracks.isEmpty()) {
                 item { EmptyState(L.drawable.lucide_ic_heart, "No liked songs yet", "Tap the heart on the player to save songs here.") }
@@ -121,14 +125,16 @@ fun HeroStatusBar(list: androidx.compose.foundation.lazy.LazyListState) {
             }
         }
     }
+    // The open (dark) player owns the status bar: leave the icons alone under it, set them again once it's gone.
+    val playerShowing = com.sonora.player.ui.components.LocalPlayerShowing.current
     LaunchedEffect(list, darkTheme) {
         fun apply(overHero: Boolean) = (view.context as? android.app.Activity)?.window?.let { w ->
             androidx.core.view.WindowCompat.getInsetsController(w, view).isAppearanceLightStatusBars = !overHero && !darkTheme
         }
         val overHero = { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset < 500 }
         // Re-apply after the page transition: the screen we came from resets the icons when it closes.
-        launch { kotlinx.coroutines.delay(700); apply(overHero()) }
-        snapshotFlow { overHero() }.collect { apply(it) }
+        launch { kotlinx.coroutines.delay(700); if (!playerShowing.value) apply(overHero()) }
+        snapshotFlow { overHero() to playerShowing.value }.collect { (over, showing) -> if (!showing) apply(over) }
     }
 }
 
@@ -295,11 +301,13 @@ fun HeroStatusBar(scroll: androidx.compose.foundation.ScrollState) {
             }
         }
     }
+    val playerShowing = com.sonora.player.ui.components.LocalPlayerShowing.current
     LaunchedEffect(scroll, darkTheme) {
         fun apply(overHero: Boolean) = (view.context as? android.app.Activity)?.window?.let { w ->
             androidx.core.view.WindowCompat.getInsetsController(w, view).isAppearanceLightStatusBars = !overHero && !darkTheme
         }
-        launch { kotlinx.coroutines.delay(700); apply(scroll.value < 500) }
-        snapshotFlow { scroll.value < 500 }.collect { apply(it) }
+        // Not over the open (dark) player; again once it's gone.
+        launch { kotlinx.coroutines.delay(700); if (!playerShowing.value) apply(scroll.value < 500) }
+        snapshotFlow { (scroll.value < 500) to playerShowing.value }.collect { (over, showing) -> if (!showing) apply(over) }
     }
 }

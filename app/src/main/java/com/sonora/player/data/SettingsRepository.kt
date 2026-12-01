@@ -63,6 +63,8 @@ data class AppSettings(
     val musicTint: Boolean = true,
     /** Glass, rings and buttons move gently with the music while it plays. */
     val breathe: Boolean = true,
+    /** Air gestures: wave over the top of the phone to skip, hold a hand there to pause (proximity sensor). */
+    val waveControl: Boolean = true,
     // Playback extras
     val crossfadeSec: Int = 6,
     val listenBrainzToken: String = "",
@@ -130,6 +132,7 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
         val videoArtMobile = booleanPreferencesKey("video_art_mobile")
         val musicTint = booleanPreferencesKey("music_tint")
         val breathe = booleanPreferencesKey("breathe")
+        val waveControl = booleanPreferencesKey("wave_control")
         val ytDataSaverWifi = booleanPreferencesKey("yt_data_saver_wifi")
         val crossfadeSec = intPreferencesKey("crossfade_sec")
         val listenBrainzToken = stringPreferencesKey("listenbrainz_token")
@@ -179,6 +182,7 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
             videoArtMobile = p[Keys.videoArtMobile] ?: d.videoArtMobile,
             musicTint = p[Keys.musicTint] ?: d.musicTint,
             breathe = p[Keys.breathe] ?: d.breathe,
+            waveControl = p[Keys.waveControl] ?: d.waveControl,
             ytDataSaverWifi = p[Keys.ytDataSaverWifi] ?: d.ytDataSaverWifi,
             crossfadeSec = p[Keys.crossfadeSec] ?: d.crossfadeSec,
             listenBrainzToken = p[Keys.listenBrainzToken] ?: d.listenBrainzToken,
@@ -207,7 +211,8 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
     suspend fun current(): AppSettings = flow.first()
 
     fun <T> set(key: Preferences.Key<T>, value: T) {
-        writeScope.launch { context.dataStore.edit { it[key] = value } }
+        // A failed write (storage full) must not crash the app: the setting just doesn't stick.
+        writeScope.launch { runCatching { context.dataStore.edit { it[key] = value } }.onFailure { android.util.Log.w("SonoraSettings", "couldn't save", it) } }
     }
 
     fun setEqBands(levels: List<Int>) = set(Keys.eqBands, levels.joinToString(","))
@@ -216,12 +221,21 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
         val clean = fragment.trim().trimEnd('/')
         if (clean.isEmpty()) return
         writeScope.launch {
-            context.dataStore.edit { p ->
-                val cur = p[Keys.excludedFolders] ?: DEFAULT_EXCLUDED_FOLDERS
-                p[Keys.excludedFolders] = if (exclude) cur + clean else cur - clean
-            }
+            runCatching {
+                context.dataStore.edit { p ->
+                    val cur = p[Keys.excludedFolders] ?: DEFAULT_EXCLUDED_FOLDERS
+                    p[Keys.excludedFolders] = if (exclude) cur + clean else cur - clean
+                }
+            }.onFailure { android.util.Log.w("SonoraSettings", "couldn't save", it) }
         }
     }
 }
 
-private val Context.dataStore by preferencesDataStore(name = "settings")
+// A damaged settings file (cut off by a crash or a bad restore) falls back to the defaults instead of crashing every
+// launch: the playback service reads settings in onCreate.
+private val Context.dataStore by preferencesDataStore(
+    name = "settings",
+    corruptionHandler = androidx.datastore.core.handlers.ReplaceFileCorruptionHandler {
+        androidx.datastore.preferences.core.emptyPreferences()
+    },
+)

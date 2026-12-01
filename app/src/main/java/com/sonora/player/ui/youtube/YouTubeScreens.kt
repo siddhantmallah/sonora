@@ -169,7 +169,8 @@ fun LazyListScope.shelves(shelves: List<YtShelf>, vm: MainViewModel, actions: Ui
                         modifier = Modifier.fillMaxWidth().height(64.dp * 4),
                         contentPadding = PaddingValues(horizontal = 8.dp),
                     ) {
-                        items(songs, key = { it.videoId }) { s ->
+                        // Keyed by video: YouTube can list a song twice in one shelf, and a repeated key crashes the grid.
+                        items(songs.distinctBy { it.videoId }, key = { it.videoId }) { s ->
                             YtSongRow(s, vm, actions, Modifier.width(320.dp)) { vm.startRadio(s) }
                         }
                     }
@@ -182,7 +183,7 @@ fun LazyListScope.shelves(shelves: List<YtShelf>, vm: MainViewModel, actions: Ui
         } else {
             item(key = "r$si") {
                 LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(shelf.items, key = { it.key }) { it -> YtCard(it, vm, actions) }
+                    items(shelf.items.distinctBy { it.key }, key = { it.key }) { it -> YtCard(it, vm, actions) }
                 }
             }
         }
