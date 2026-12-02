@@ -7,7 +7,7 @@ body.lp {
   --accent: #5aa2ff;
   --beat: 0;
   --level: 0;
-  --cover: clamp(170px, min(30vw, 30svh), 320px);
+  --cover: clamp(170px, min(28vw, 33svh), 400px);
   --dock-h: 92px;
   transition: --art 1.2s ease, --art-d 1.2s ease;
   padding-bottom: calc(var(--dock-h) + 24px + env(safe-area-inset-bottom));
@@ -64,7 +64,7 @@ body[data-when="night"]     { --grade: brightness(.4) saturate(.8) hue-rotate(12
 .lp-why b { color: #fff; }
 
 /* Places: real photos, not icons. */
-.places { display: flex; gap: 8px; flex-wrap: wrap; }
+.places { display: flex; gap: 8px; flex-wrap: wrap; position: relative; }
 .place {
   display: flex; align-items: center; gap: 9px;
   padding: 5px 15px 5px 5px; border-radius: 999px;
@@ -307,6 +307,17 @@ input[type="range"]:hover::-webkit-slider-thumb, input[type="range"]:focus-visib
   transition: opacity .25s, transform .25s; max-width: calc(100% - 32px); text-align: center;
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* ---------------------------------------------------------------- big screens */
+/* The page column grows with the window instead of stopping at the site's 1180px,
+ * and the cards grow with it, so a wide screen isn't a narrow strip with empty sides. */
+
+@media (min-width: 1440px) {
+  body.lp { --max: min(1720px, 100vw - 128px); }
+  .row-scroll { grid-auto-columns: clamp(176px, 10.6vw, 236px); gap: 22px; }
+  .shelf { margin-top: 52px; }
+  .duo { gap: 28px; }
+}
 
 /* ---------------------------------------------------------------- smaller screens */
 

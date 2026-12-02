@@ -233,6 +233,9 @@ const paintScene = () => {
   body.style.setProperty('--accent', P.accent);
   showPhoto(place);
   placesEl.querySelectorAll('.place').forEach(b => b.setAttribute('aria-checked', String(b.dataset.id === place)));
+  // On a phone the places scroll sideways; bring the chosen one into view.
+  const on = placesEl.querySelector('[aria-checked="true"]');
+  if (on && placesEl.scrollWidth > placesEl.clientWidth) placesEl.scrollTo({ left: on.offsetLeft - (placesEl.clientWidth - on.offsetWidth) / 2, behavior: reduce ? 'auto' : 'smooth' });
   const d = new Date();
   $('hello').textContent = { dawn: 'Good morning.', morning: 'Good morning.', afternoon: 'Good afternoon.', evening: 'Good evening.', night: 'Up late?' }[now];
   $('why').innerHTML = manual
@@ -517,26 +520,38 @@ addEventListener('keydown', e => {
 // ---------------------------------------------------------------- the 3D shelf
 /* Covers stand on a shelf in 3D: the one in front faces you, the rest turn away to
  * each side. Drag or swipe it, scroll sideways, use the arrow keys, or click a cover
- * to bring it forward. Click the one in front to play. */
+ * to bring it forward. Click the one in front to play. The shelf goes round in a
+ * loop, so there are always covers on both sides, and it reaches as far as the
+ * window is wide. */
 
 const flowEl = $('flow'), trackEl = $('flowTrack');
 const flow = { items: [], pos: 0, target: 0, els: [], raf: 0, drag: null, W: 300, capI: -1, wheel: 0, dragged: false };
 const playIcons = `<span class="fc-play">${IC.play.replace('<svg', '<svg class="i-play"')}${IC.pause.replace('<svg', '<svg class="i-pause"')}</span>`;
 
-const measureFlow = () => { flow.W = flow.els[0]?.offsetWidth || parseFloat(getComputedStyle(body).getPropertyValue('--cover')) || 300; };
+const measureFlow = () => {
+  flow.W = flow.els[0]?.offsetWidth || parseFloat(getComputedStyle(body).getPropertyValue('--cover')) || 300;
+  // How many covers fit on each side of the one in front.
+  flow.reach = clamp(Math.ceil((innerWidth / 2 - flow.W * .64) / (flow.W * .26)) + 1, 3, 16);
+};
+const count = () => flow.els.length;
+const mod = (v, n) => ((v % n) + n) % n;
+/** The shortest way round the loop from the shelf's position to cover i. */
+const around = d => { const n = count(); return n ? mod(d + n / 2, n) - n / 2 : d; };
+const front = () => count() ? mod(Math.round(flow.target), count()) : 0;
 const layoutFlow = () => {
-  const W = flow.W;
-  for (let i = 0; i < flow.els.length; i++) {
-    const e = flow.els[i], d = i - flow.pos, a = Math.abs(d), s = Math.sign(d);
-    if (a > 7.5) { if (e.style.visibility !== 'hidden') e.style.visibility = 'hidden'; continue; }
+  const W = flow.W, n = count(), reach = Math.min(flow.reach || 7, Math.floor((n - 1) / 2));
+  for (let i = 0; i < n; i++) {
+    const e = flow.els[i], d = around(i - flow.pos), a = Math.abs(d), s = Math.sign(d);
+    if (a > reach + .5) { if (e.style.visibility !== 'hidden') e.style.visibility = 'hidden'; continue; }
     e.style.visibility = '';
     const near = Math.min(a, 1), far = Math.max(0, a - 1);
     e.style.transform = `translate3d(${s * (near * W * .64 + far * W * .26)}px,0,${-(near * W * .6 + far * W * .05)}px) rotateY(${-s * near * 60}deg)`;
     e.style.zIndex = String(200 - Math.round(a * 20));
     e.style.setProperty('--shade', (near * .38 + far * .06).toFixed(3));
+    e.style.opacity = a > reach - .5 ? String(clamp(reach + .5 - a, 0, 1)) : ''; // the last ones fade out at the edges
     e.classList.toggle('mid', a < .5);
   }
-  const ci = clamp(Math.round(flow.pos), 0, flow.items.length - 1);
+  const ci = n ? mod(Math.round(flow.pos), n) : 0;
   if (ci !== flow.capI) captionFlow(ci);
 };
 const captionFlow = i => {
@@ -562,7 +577,9 @@ const animateFlow = () => {
   };
   flow.raf = requestAnimationFrame(step);
 };
-const flowTo = i => { flow.target = clamp(i, 0, Math.max(0, flow.items.length - 1)); animateFlow(); };
+/** Bring cover i to the front, going the short way round. */
+const flowTo = i => { flow.target += around(i - flow.target); animateFlow(); };
+const flowBy = k => { flow.target = Math.round(flow.target) + k; animateFlow(); };
 
 const renderFlow = (items, sweepFrom) => {
   flow.items = items;
@@ -597,7 +614,7 @@ flowEl.addEventListener('pointermove', e => {
   if (!d.moved && Math.abs(dx) > 6) { d.moved = true; try { flowEl.setPointerCapture(d.id); } catch {} }
   if (!d.moved) return;
   const per = flow.W * .3;
-  flow.pos = clamp(d.pos - dx / per, -.45, flow.items.length - .55);
+  flow.pos = d.pos - dx / per;
   const dt = Math.max(1, e.timeStamp - d.lt);
   d.v = d.v * .6 + ((e.clientX - d.lx) / dt) * .4; d.lx = e.clientX; d.lt = e.timeStamp;
   layoutFlow();
@@ -616,7 +633,7 @@ flowEl.addEventListener('click', e => {
   if (flow.dragged) { flow.dragged = false; return; }
   const b = e.target.closest('.fc[data-id]'); if (!b) return;
   const i = +b.dataset.i;
-  if (i !== flow.target) { flowTo(i); return; }
+  if (i !== front()) { flowTo(i); return; }
   playAt('flow', i);
 });
 flowEl.addEventListener('wheel', e => {
@@ -625,15 +642,15 @@ flowEl.addEventListener('wheel', e => {
   if (!dx) return;
   e.preventDefault();
   flow.wheel += dx;
-  if (Math.abs(flow.wheel) > 46) { flowTo(flow.target + Math.sign(flow.wheel)); flow.wheel = 0; }
+  if (Math.abs(flow.wheel) > 46) { flowBy(Math.sign(flow.wheel)); flow.wheel = 0; }
 }, { passive: false });
 flowEl.addEventListener('keydown', e => {
   if (!flow.items.length) return;
   const k = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
-  if (k) { e.preventDefault(); flowTo(flow.target + k); flow.els[flow.target]?.focus({ preventScroll: true }); }
+  if (k) { e.preventDefault(); flowBy(k); flow.els[front()]?.focus({ preventScroll: true }); }
   else if (e.key === 'Home') { e.preventDefault(); flowTo(0); }
   else if (e.key === 'End') { e.preventDefault(); flowTo(flow.items.length - 1); }
-  else if (e.key === 'Enter') { e.preventDefault(); playAt('flow', flow.target); }
+  else if (e.key === 'Enter') { e.preventDefault(); playAt('flow', front()); }
 });
 addEventListener('resize', () => { measureFlow(); layoutFlow(); });
 
@@ -734,7 +751,7 @@ const refreshRadio = async () => {
 /** Pressing play with nothing chosen plays the cover in front. */
 const startPlace = () => {
   ensureAudio();
-  if (lists.flow.length) return load('flow', flow.target);
+  if (lists.flow.length) return load('flow', front());
   if (lists.mix.length) return load('mix', 0);
   setLoading(true); wantPlay = true;
   refreshMusic('flow');
