@@ -1,0 +1,886 @@
+/* Radioly on the web. © 2026 Radioly. All rights reserved.
+ *
+ * Pick a place (or let the clock pick it). The page shows a photo of that place,
+ * graded for the time of day, and fills it with music:
+ *   the shelf      a 3D row of covers trending this week in the place's genres (Audius)
+ *   the mix        songs for this place and hour, ranked by mood (Audius search)
+ *   trending rows  one row per genre
+ *   live radio     Radio Browser stations, ones from your country first
+ *   your music     files from this computer; they never leave it
+ *   other tabs     the Radioly Connect extension, for music tabs already open
+ * The colours of the page follow the album art of what's playing.
+ */
+
+const $ = id => document.getElementById(id);
+const STORE = 'radioly.listen.v2';
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// ---------------------------------------------------------------- context
+
+const COUNTRY = (() => {
+  const fromLang = (navigator.languages || [navigator.language]).map(l => (l || '').split('-')[1]).find(r => r && r.length === 2);
+  if (fromLang) return fromLang.toUpperCase();
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+  const map = { 'Asia/Kolkata': 'IN', 'Asia/Calcutta': 'IN', 'Europe/London': 'GB', 'America/New_York': 'US', 'America/Chicago': 'US', 'America/Los_Angeles': 'US', 'America/Denver': 'US', 'Europe/Berlin': 'DE', 'Europe/Paris': 'FR', 'Asia/Tokyo': 'JP', 'Australia/Sydney': 'AU', 'Asia/Dubai': 'AE', 'Asia/Singapore': 'SG', 'America/Sao_Paulo': 'BR', 'America/Toronto': 'CA' };
+  return map[tz] || '';
+})();
+const COUNTRY_NAME = (() => { try { return COUNTRY ? new Intl.DisplayNames(['en'], { type: 'region' }).of(COUNTRY) : ''; } catch { return ''; } })();
+
+const when = (d = new Date()) => {
+  const h = d.getHours();
+  if (h >= 5 && h < 8) return 'dawn';
+  if (h >= 8 && h < 12) return 'morning';
+  if (h >= 12 && h < 17) return 'afternoon';
+  if (h >= 17 && h < 21) return 'evening';
+  return 'night';
+};
+const WHEN_WORD = { dawn: 'early morning', morning: 'morning', afternoon: 'afternoon', evening: 'evening', night: 'night' };
+const dayName = d => d.toLocaleDateString('en', { weekday: 'long' });
+
+/** Where you probably are right now, going by the clock and the day. */
+const pickPlace = (d = new Date()) => {
+  const h = d.getHours(), wd = d.getDay(), weekend = wd === 0 || wd === 6;
+  if (((wd === 5 || wd === 6) && h >= 20) || ((wd === 6 || wd === 0) && h < 2)) return 'party';
+  if (h >= 5 && h < 8) return 'gym';
+  if (h >= 8 && h < 18) return weekend ? (h >= 11 && h < 14 ? 'cooking' : 'relaxing') : 'office';
+  if (h >= 18 && h < 21) return 'cooking';
+  return 'relaxing';
+};
+
+// ---------------------------------------------------------------- places
+
+const IC = {
+  radio: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4.9 19.1a10 10 0 0 1 0-14.2M7.8 16.2a6 6 0 0 1 0-8.4M16.2 7.8a6 6 0 0 1 0 8.4M19.1 4.9a10 10 0 0 1 0 14.2"/><circle cx="12" cy="12" r="2"/></svg>',
+  note: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>',
+  play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.9l10.4-6.5a1 1 0 0 0 0-1.8L9.5 4.6A1 1 0 0 0 8 5.5z"/></svg>',
+  pause: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6.5" y="5" width="4" height="14" rx="1.2"/><rect x="13.5" y="5" width="4" height="14" rx="1.2"/></svg>',
+  prev: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h2v14H6zM20 5.8v12.4a.8.8 0 0 1-1.2.7L9.5 12.7a.8.8 0 0 1 0-1.4l9.3-6.2a.8.8 0 0 1 1.2.7z"/></svg>',
+  next: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 5h2v14h-2zM4 5.8v12.4a.8.8 0 0 0 1.2.7l9.3-6.2a.8.8 0 0 0 0-1.4L5.2 5.1A.8.8 0 0 0 4 5.8z"/></svg>',
+  left: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
+  right: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>',
+};
+
+/* Each place: its colour, the Audius genres trending for it (by time of day where it
+ * matters), what to search for the mix, the moods that suit it, and radio tags. */
+const PLACES = {
+  office: {
+    name: 'Office', accent: '#5aa2ff',
+    line: { dawn: 'a quiet start before everyone gets in', morning: 'coffee and an inbox', afternoon: 'heads down, headphones on', evening: 'the last push of the day', night: 'just you and the deadline' },
+    trend: ['Lo-Fi', 'Jazz', 'Downtempo', 'Ambient'], trendBy: { night: ['Ambient', 'Lo-Fi', 'Downtempo', 'Jazz'] },
+    mix: { dawn: ['morning jazz', 'acoustic morning'], morning: ['jazz cafe', 'acoustic', 'lofi'], afternoon: ['lofi', 'study beats', 'deep focus'], evening: ['chillhop', 'synthwave'], night: ['ambient', 'lofi night'] },
+    moods: ['Peaceful', 'Easygoing', 'Cool', 'Sophisticated', 'Tender'],
+    radio: ['lofi', 'jazz', 'chillout', 'smooth jazz'], radioBy: { night: ['ambient', 'lofi', 'chillout'] }, local: {},
+  },
+  gym: {
+    name: 'Gym', accent: '#ff6a3d',
+    line: { dawn: 'an early set before the day starts', morning: 'warm-up to max reps', afternoon: 'a lunchtime sweat', evening: 'the after-work session', night: 'the late lift' },
+    trend: ['Hip-Hop/Rap', 'Trap', 'Drum & Bass', 'Dubstep'], trendBy: {},
+    mix: { dawn: ['running', 'workout', 'drum and bass'], morning: ['workout', 'gym', 'drum and bass'], afternoon: ['workout', 'trap', 'edm'], evening: ['gym', 'hip hop workout', 'edm'], night: ['workout', 'phonk', 'drum and bass'] },
+    moods: ['Energizing', 'Aggressive', 'Empowering', 'Fiery', 'Excited', 'Defiant'],
+    radio: ['workout', 'edm', 'dance', 'hip hop', 'drum and bass'], radioBy: {}, local: { IN: ['punjabi'] },
+  },
+  cooking: {
+    name: 'Cooking', accent: '#ffb347',
+    line: { dawn: 'breakfast on the stove', morning: 'a slow breakfast', afternoon: 'lunch in the making', evening: 'dinner on, music up', night: 'a midnight snack' },
+    trend: ['R&B/Soul', 'Funk', 'Disco', 'Jazz'], trendBy: { morning: ['Acoustic', 'R&B/Soul', 'Jazz', 'Funk'] },
+    mix: { dawn: ['acoustic', 'jazz'], morning: ['bossa nova', 'acoustic', 'soul'], afternoon: ['funk', 'soul', 'bossa nova'], evening: ['funk', 'soul', 'disco', 'jazz'], night: ['jazz', 'soul'] },
+    moods: ['Upbeat', 'Easygoing', 'Romantic', 'Cool', 'Sophisticated'],
+    radio: ['jazz', 'soul', 'oldies', 'funk', 'bossa nova'], radioBy: {}, local: { IN: ['bollywood', 'hindi'], BR: ['mpb'], US: ['motown'] },
+  },
+  relaxing: {
+    name: 'Relaxing', accent: '#5ad1c4',
+    line: { dawn: 'the world still waking up', morning: 'a slow morning', afternoon: 'nowhere to be', evening: 'winding down', night: 'lights low' },
+    trend: ['Ambient', 'Acoustic', 'Downtempo', 'Lo-Fi'], trendBy: { night: ['Ambient', 'Classical', 'Lo-Fi', 'Downtempo'] },
+    mix: { dawn: ['ambient', 'piano'], morning: ['acoustic', 'chill', 'indie folk'], afternoon: ['chill', 'downtempo', 'acoustic'], evening: ['chill', 'downtempo', 'ambient'], night: ['ambient', 'piano', 'sleep'] },
+    moods: ['Peaceful', 'Tender', 'Sentimental', 'Easygoing', 'Melancholy', 'Romantic'],
+    radio: ['chillout', 'ambient', 'lounge', 'relax', 'classical'], radioBy: { night: ['ambient', 'sleep', 'classical'] }, local: { IN: ['ghazal'] },
+  },
+  party: {
+    name: 'Party', accent: '#ff3d8b',
+    line: { dawn: 'the after-party', morning: 'a brunch that got loud', afternoon: 'a day party', evening: 'people arriving', night: 'the floor is full' },
+    trend: ['House', 'Tech House', 'Pop', 'Dancehall'], trendBy: { night: ['House', 'Tech House', 'Electronic', 'Dancehall'] },
+    mix: { dawn: ['house', 'deep house'], morning: ['dance', 'pop'], afternoon: ['afro house', 'dance', 'pop'], evening: ['house', 'dance', 'disco house'], night: ['house', 'edm', 'party', 'afro house'] },
+    moods: ['Upbeat', 'Excited', 'Energizing', 'Fiery', 'Empowering'],
+    radio: ['dance', 'house', 'party', 'hits', 'edm'], radioBy: {}, local: { IN: ['bollywood'], BR: ['funk carioca'] },
+  },
+};
+const ORDER = ['office', 'gym', 'cooking', 'relaxing', 'party'];
+const GENRE_NAME = { 'Hip-Hop/Rap': 'hip-hop', 'R&B/Soul': 'R&B and soul', 'Drum & Bass': 'drum and bass', 'Lo-Fi': 'lo-fi', 'Tech House': 'tech house', 'Pop': 'pop', 'House': 'house', 'Jazz': 'jazz', 'Ambient': 'ambient', 'Downtempo': 'downtempo', 'Trap': 'trap', 'Dubstep': 'dubstep', 'Funk': 'funk', 'Disco': 'disco', 'Acoustic': 'acoustic', 'Dancehall': 'dancehall', 'Classical': 'classical', 'Electronic': 'electronic' };
+const genreName = g => GENRE_NAME[g] || g.toLowerCase();
+const trendFor = (id, w) => PLACES[id].trendBy[w] || PLACES[id].trend;
+// The office has a day photo and a night one; the other places read right at any hour once graded.
+const PHOTO = (id, w = now) => id === 'office' && (w === 'evening' || w === 'night' || w === 'dawn') ? 'img/office-night.jpg' : `img/${id}.jpg`;
+const THUMB = id => `img/${id}-s.jpg`;
+
+// ---------------------------------------------------------------- state
+
+const saved = (() => { try { return JSON.parse(localStorage.getItem(STORE) || '{}'); } catch { return {}; } })();
+const save = () => { try { localStorage.setItem(STORE, JSON.stringify({ place: manual ? place : null, placeAt: manual ? manualAt : 0, volume: +volEl.value })); } catch {} };
+
+// A place you picked is kept for four hours; after that the clock picks again.
+let manual = !!(saved.place && PLACES[saved.place] && Date.now() - (saved.placeAt || 0) < 4 * 3600e3);
+let manualAt = manual ? saved.placeAt : 0;
+let place = manual ? saved.place : pickPlace();
+// A shared link can name the place: radioly.com/listen/?place=gym
+const askedFor = new URLSearchParams(location.search).get('place');
+if (askedFor && PLACES[askedFor]) { place = askedFor; manual = true; manualAt = Date.now(); }
+let now = when();
+
+// ---------------------------------------------------------------- small helpers
+
+const toastEl = $('toast');
+let toastT;
+const toast = msg => { toastEl.textContent = msg; toastEl.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove('show'), 2800); };
+const fmt = s => { if (!isFinite(s) || s < 0) s = 0; s = Math.floor(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = String(s % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`; };
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const timeout = ms => { const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal; };
+const fillRange = el => el.style.setProperty('--p', `${(el.value - el.min) / (el.max - el.min) * 100}%`);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const body = document.body;
+const isPlaying = () => body.classList.contains('playing');
+
+// ---------------------------------------------------------------- colour from album art
+/* The artwork is drawn small onto a canvas; pixels are grouped by hue and the
+ * strongest group wins, so a cover with a red sun on blue sky gives red or blue,
+ * never a muddy purple. Then it's pushed to a colour that reads on dark glass. */
+
+const rgb2hsl = (r, g, b) => {
+  r /= 255; g /= 255; b /= 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2;
+  if (mx === mn) return [0, 0, l];
+  const d = mx - mn, s = l > .5 ? d / (2 - mx - mn) : d / (mx + mn);
+  const h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [h * 60, s, l];
+};
+const hsl = (h, s, l) => `hsl(${Math.round(h)} ${Math.round(s * 100)}% ${Math.round(l * 100)}%)`;
+const colorCache = new Map();
+const artColor = url => {
+  if (!url) return Promise.resolve(null);
+  if (colorCache.has(url)) return colorCache.get(url);
+  const p = new Promise(res => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const c = document.createElement('canvas'); c.width = c.height = 24;
+        const x = c.getContext('2d', { willReadFrequently: true });
+        x.drawImage(img, 0, 0, 24, 24);
+        const d = x.getImageData(0, 0, 24, 24).data;
+        const bins = Array.from({ length: 12 }, () => ({ w: 0, h: 0, s: 0, l: 0 }));
+        for (let i = 0; i < d.length; i += 4) {
+          const [h, s, l] = rgb2hsl(d[i], d[i + 1], d[i + 2]);
+          if (l < .1 || l > .93 || s < .18) continue;
+          const w = s * s * (1 - Math.abs(l - .55));
+          const b = bins[Math.floor(h / 30) % 12];
+          b.w += w; b.h += h * w; b.s += s * w; b.l += l * w;
+        }
+        const best = bins.reduce((a, b) => b.w > a.w ? b : a);
+        if (best.w < .8) return res(null);
+        const h = best.h / best.w, s = best.s / best.w;
+        res({ art: hsl(h, clamp(s, .55, .9), .6), dark: hsl(h, clamp(s * .7, .3, .6), .12) });
+      } catch { res(null); }
+    };
+    img.onerror = () => res(null);
+    img.src = url;
+  });
+  colorCache.set(url, p);
+  return p;
+};
+let artFor = '';
+const tintFrom = async url => {
+  artFor = url || '';
+  const c = await artColor(url);
+  if (artFor !== (url || '')) return;
+  const P = PLACES[place];
+  body.style.setProperty('--art', c ? c.art : P.accent);
+  body.style.setProperty('--art-d', c ? c.dark : '#10131f');
+};
+
+// ---------------------------------------------------------------- the place
+
+const placesEl = $('places');
+ORDER.forEach(id => {
+  const b = document.createElement('button');
+  b.className = 'place'; b.setAttribute('role', 'radio'); b.dataset.id = id;
+  b.innerHTML = `<i style="background-image:url(&quot;${THUMB(id)}&quot;)"></i><span>${PLACES[id].name}</span>`;
+  b.addEventListener('click', () => choosePlace(id, true));
+  placesEl.appendChild(b);
+});
+
+const photoEl = $('photo');
+const showPhoto = id => {
+  const src = PHOTO(id);
+  if (photoEl.dataset.src === src) return;
+  photoEl.dataset.src = src; photoEl.dataset.id = id;
+  const ph = document.createElement('div');
+  ph.className = 'ph';
+  ph.style.backgroundImage = `url("${src}")`;
+  const img = new Image();
+  img.onload = img.onerror = () => {
+    if (photoEl.dataset.src !== src) return;
+    photoEl.appendChild(ph);
+    requestAnimationFrame(() => requestAnimationFrame(() => ph.classList.add('in')));
+    [...photoEl.children].filter(c => c !== ph).forEach(c => { c.classList.remove('in'); setTimeout(() => c.remove(), 1600); });
+  };
+  img.src = src;
+};
+
+const paintScene = () => {
+  const P = PLACES[place];
+  body.dataset.place = place;
+  body.dataset.when = now;
+  body.style.setProperty('--accent', P.accent);
+  showPhoto(place);
+  placesEl.querySelectorAll('.place').forEach(b => b.setAttribute('aria-checked', String(b.dataset.id === place)));
+  const d = new Date();
+  $('hello').textContent = { dawn: 'Good morning.', morning: 'Good morning.', afternoon: 'Good afternoon.', evening: 'Good evening.', night: 'Up late?' }[now];
+  $('why').innerHTML = manual
+    ? `<b>${P.name}</b>: ${esc(P.line[now])}.`
+    : `It's ${dayName(d)} ${WHEN_WORD[now]}, so Radioly picked <b>${P.name}</b>: ${esc(P.line[now])}.`;
+  $('flow').setAttribute('aria-label', `Trending for ${P.name.toLowerCase()}`);
+};
+
+// ---------------------------------------------------------------- sources
+
+const AUDIUS = 'https://discoveryprovider.audius.co';
+const APP = 'Radioly';
+const RB_HOSTS = ['de2', 'fi1', 'de1'];
+
+const audius = async path => {
+  const r = await fetch(`${AUDIUS}/v1/${path}${path.includes('?') ? '&' : '?'}app_name=${APP}`, { signal: timeout(10000) });
+  if (!r.ok) throw new Error(`audius ${r.status}`);
+  return (await r.json()).data || [];
+};
+// Explicit-tagged songs are left out: the page plays in offices and kitchens.
+const usable = t => t && t.is_streamable !== false && !t.is_delete && t.duration >= 60 && t.duration <= 1500 && !/explicit/i.test(t.parental_warning_type || '');
+const toTrack = (t, genre) => ({
+  kind: 'mix', uid: `a:${t.id}`, id: t.id, title: t.title, artist: t.user?.name || 'Unknown artist', dur: t.duration, mood: t.mood,
+  genre: genre || t.genre || '',
+  art: t.artwork?.['480x480'] || t.artwork?.['1000x1000'] || t.artwork?.['150x150'] || '',
+  thumb: t.artwork?.['150x150'] || t.artwork?.['480x480'] || '',
+  artMirrors: t.artwork?.mirrors || [],
+  urls: streamUrls(t),
+});
+/** The same artwork on the mirror nodes, for when the first one is down. */
+const altsOf = (url, mirrors) => url && url.includes('/content/') ? (mirrors || []).filter(m => /^https:\/\//.test(m)).map(m => m.replace(/\/$/, '') + url.slice(url.indexOf('/content/'))).join(' ') : '';
+const imgTag = (t, url, extra = '') => `<img src="${esc(url)}" data-alts="${esc(altsOf(url, t.artMirrors))}" alt="" decoding="async" ${extra}>`;
+// An image that fails tries its mirrors, then fades out and leaves the tile's own colour.
+document.addEventListener('error', e => {
+  const img = e.target;
+  if (!(img instanceof HTMLImageElement) || !('alts' in img.dataset)) return;
+  const alts = img.dataset.alts.split(' ').filter(Boolean);
+  if (alts.length) { img.dataset.alts = alts.slice(1).join(' '); img.src = alts[0]; }
+  else img.classList.add('gone');
+}, true);
+/* Where a song can be streamed from: the content node Audius suggests, then its
+ * mirrors (the same file on other nodes), then the API's own redirect. Any node can
+ * be down, so the player walks this list. */
+const streamUrls = t => {
+  const out = [], u = t.stream?.url;
+  if (u) {
+    out.push(u);
+    const path = u.slice(u.indexOf('/tracks/'));
+    (t.stream.mirrors || []).forEach(m => { if (/^https:\/\//.test(m)) out.push(m.replace(/\/$/, '') + path); });
+  }
+  out.push(`${AUDIUS}/v1/tracks/${t.id}/stream?app_name=${APP}`);
+  return [...new Set(out)];
+};
+
+/** This week's most played songs in one genre, with at most two per artist. */
+const trending = async genre => {
+  const got = await audius(`tracks/trending?genre=${encodeURIComponent(genre)}&time=week&limit=40`);
+  const per = new Map();
+  return got.filter(usable).filter(t => t.artwork).filter(t => {
+    const who = t.user?.handle || t.user?.name, n = per.get(who) || 0;
+    if (n >= 2) return false; per.set(who, n + 1); return true;
+  }).slice(0, 24).map(t => toTrack(t, genre));
+};
+
+/** Songs for a place at this time of day: several searches, merged, the right moods first, one or two per artist. */
+const buildMix = async (id, w) => {
+  const P = PLACES[id];
+  const got = await Promise.allSettled(P.mix[w].map(q => audius(`tracks/search?query=${encodeURIComponent(q)}&limit=24`)));
+  if (got.every(r => r.status === 'rejected')) throw new Error('mix');
+  const seen = new Set(), perArtist = new Map(), out = [];
+  const score = t => (P.moods.includes(t.mood) ? 2 : 0) + Math.log10(1 + (t.play_count || 0)) / 2 + Math.random() * 1.5;
+  got.flatMap(r => r.status === 'fulfilled' ? r.value : []).filter(usable)
+    .sort((a, b) => score(b) - score(a))
+    .forEach(t => {
+      if (seen.has(t.id)) return; seen.add(t.id);
+      const who = t.user?.handle || t.user?.name, n = perArtist.get(who) || 0;
+      if (n >= 2) return; perArtist.set(who, n + 1);
+      out.push(toTrack(t));
+    });
+  return shuffle(out.slice(0, 40)).slice(0, 24);
+};
+
+const rb = async path => {
+  let err;
+  for (const h of RB_HOSTS) {
+    try {
+      const r = await fetch(`https://${h}.api.radio-browser.info/json/${path}`, { signal: timeout(8000) });
+      if (r.ok) return await r.json();
+      err = new Error(`rb ${r.status}`);
+    } catch (e) { err = e; }
+  }
+  throw err;
+};
+
+/** Live stations for a place: a few tags, near you first, then the world. Only HTTPS streams a browser can play. */
+const buildRadio = async (id, w) => {
+  const P = PLACES[id];
+  const tags = [...(P.local[COUNTRY] || []), ...(P.radioBy[w] || P.radio)].slice(0, 4);
+  const q = (tag, cc) => rb(`stations/search?tag=${encodeURIComponent(tag)}&order=clickcount&reverse=true&hidebroken=true&is_https=true&limit=${cc ? 12 : 20}${cc ? `&countrycode=${cc}` : ''}`);
+  const res = await Promise.allSettled(tags.flatMap(t => COUNTRY ? [q(t, COUNTRY), q(t)] : [q(t)]));
+  if (res.every(r => r.status === 'rejected')) throw new Error('radio');
+  const seen = new Set(), near = [], far = [];
+  res.flatMap(r => r.status === 'fulfilled' ? r.value : []).forEach(s => {
+    const url = s.url_resolved || s.url || '';
+    const key = (s.name || '').trim().toLowerCase();
+    if (!key || seen.has(key) || s.hls === 1 || !/^https:/.test(url) || /\.m3u8|\.pls|\.m3u(\?|$)/i.test(url)) return;
+    if (s.codec && !/^(MP3|AAC|AAC\+|OGG|OPUS)$/i.test(s.codec)) return;
+    seen.add(key);
+    const st = { kind: 'radio', uid: `r:${s.stationuuid}`, title: s.name.trim(), artist: [s.state, s.country].filter(Boolean).join(', ') || 'Live radio', cc: s.countrycode, logo: s.favicon || '', url, tags: (s.tags || '').split(',').slice(0, 3).join(' · '), votes: s.clickcount || 0 };
+    (COUNTRY && s.countrycode === COUNTRY ? near : far).push(st);
+  });
+  near.sort((a, b) => b.votes - a.votes); far.sort((a, b) => b.votes - a.votes);
+  return [...near.slice(0, 8), ...far].slice(0, 24);
+};
+
+// ---------------------------------------------------------------- player
+/* Two audio elements. aTap asks for CORS and runs through WebAudio, so the page
+ * can move with the music. A stream that refuses CORS can't load in it, and if it
+ * were routed through WebAudio anyway it would play silence, so it falls back to
+ * aPlain, which plays normally and simply isn't analysed. */
+
+const aTap = $('aTap'), aPlain = $('aPlain');
+let ac = null, analyser = null, freq = null;
+let el = aTap;
+const lists = { flow: [], mix: [], radio: [], files: [] };
+let cur = null; // { key, kind, list, index, plain }
+let wantPlay = false;
+let stallT = 0;
+
+const ensureAudio = () => {
+  if (ac) { if (ac.state === 'suspended') ac.resume().catch(() => {}); return; }
+  try {
+    ac = new (window.AudioContext || window.webkitAudioContext)();
+    analyser = ac.createAnalyser(); analyser.fftSize = 512; analyser.smoothingTimeConstant = 0.7;
+    ac.createMediaElementSource(aTap).connect(analyser);
+    analyser.connect(ac.destination);
+    freq = new Uint8Array(analyser.frequencyBinCount);
+  } catch { analyser = null; }
+};
+
+const item = () => cur && cur.list[cur.index];
+const setLoading = on => body.classList.toggle('loading', on);
+const setPlaying = on => { body.classList.toggle('playing', on); $('play').setAttribute('aria-label', on ? 'Pause' : 'Play'); };
+
+const showNow = it => {
+  const art = $('npArt');
+  art.className = 'np-art'; art.style.backgroundImage = ''; art.innerHTML = '';
+  if (!it) { $('npTitle').textContent = 'Press play'; $('npSub').textContent = `Trending for ${PLACES[place].name.toLowerCase()}`; $('npSrc').hidden = true; return; }
+  if (it.kind === 'radio') {
+    art.classList.add('tile');
+    if (it.logo) { const img = new Image(); img.alt = ''; img.referrerPolicy = 'no-referrer'; img.onerror = () => { art.className = 'np-art'; art.innerHTML = IC.radio; }; img.src = it.logo; art.appendChild(img); }
+    else { art.className = 'np-art'; art.innerHTML = IC.radio; }
+  } else if (it.thumb) art.innerHTML = imgTag(it, it.thumb);
+  else art.innerHTML = IC.note;
+  $('npTitle').textContent = it.title;
+  $('npSub').textContent = it.artist;
+  const src = $('npSrc');
+  src.hidden = false;
+  src.className = 'np-src' + (it.kind === 'radio' ? ' live' : '');
+  src.textContent = it.kind === 'radio' ? 'Live' : it.kind === 'files' ? 'Your file' : genreName(it.genre || '') || 'Mix';
+  $('seekRow').classList.toggle('live', it.kind === 'radio');
+  document.title = `${it.title} · Radioly`;
+  if ('mediaSession' in navigator) {
+    const artwork = it.kind === 'radio' ? (it.logo ? [{ src: it.logo }] : []) : it.art ? [{ src: it.art, sizes: '480x480' }] : [];
+    navigator.mediaSession.metadata = new MediaMetadata({ title: it.title, artist: it.artist, album: `Radioly · ${PLACES[place].name}`, artwork });
+  }
+  tintFrom(it.kind === 'mix' ? it.thumb : '');
+  if (cur?.key === 'flow') flowTo(cur.index);
+  markRows();
+};
+
+const attemptsOf = it => { const u = it.urls || [it.url]; return [...u.map(x => [x, false]), [u[0], true]]; };
+const load = (key, index, attempt = 0, list = lists[key]) => {
+  if (!list || !list[index]) return;
+  ensureAudio();
+  const [url, tryPlain] = attemptsOf(list[index])[attempt];
+  cur = { key, kind: list[index].kind, list, index, attempt, plain: tryPlain };
+  const it = item();
+  [aTap, aPlain].forEach(a => a.pause());
+  el = tryPlain ? aPlain : aTap;
+  const other = el === aTap ? aPlain : aTap;
+  other.removeAttribute('src'); other.load();
+  el.src = url;
+  el.volume = volEl.value / 100;
+  wantPlay = true;
+  setLoading(true);
+  showNow(it);
+  el.play().catch(e => { if (e.name === 'NotAllowedError') { setLoading(false); wantPlay = false; setPlaying(false); } });
+  pauseTabs();
+  // A stream that never answers (a station that's down, or a network that blocks radio) gives up after a while.
+  clearTimeout(stallT);
+  const mine = cur;
+  stallT = setTimeout(() => {
+    if (cur !== mine || !wantPlay || isPlaying()) return;
+    el.pause(); el.removeAttribute('src'); el.load();
+    mine.timedOut = true; // a timeout isn't a CORS problem, so don't retry without it
+    fail();
+  }, cur.kind === 'radio' ? 12000 : 8000);
+};
+
+const fail = () => {
+  if (!cur) return;
+  const tries = attemptsOf(item());
+  // Next copy of the song, or the same stream without CORS (skipped if it simply never answered).
+  let n = cur.attempt + 1;
+  if (n === tries.length - 1 && cur.timedOut) n++;
+  if (n < tries.length) return load(cur.key, cur.index, n, cur.list);
+  const it = item();
+  setLoading(false);
+  if (cur.kind === 'radio') { toast(`${it.title} isn't answering. Try another station.`); wantPlay = false; setPlaying(false); return; }
+  cur.fails = (cur.fails || 0) + 1;
+  if (cur.fails > 4) { toast('Couldn’t play these songs right now.'); wantPlay = false; setPlaying(false); return; }
+  const f = cur.fails;
+  next(); if (cur) cur.fails = f;
+};
+
+[aTap, aPlain].forEach(a => {
+  a.addEventListener('playing', () => { if (a !== el) return; setLoading(false); setPlaying(true); if (cur) cur.fails = 0; });
+  a.addEventListener('pause', () => { if (a !== el) return; setPlaying(false); });
+  a.addEventListener('waiting', () => { if (a === el && wantPlay) setLoading(true); });
+  a.addEventListener('error', () => { if (a === el && a.getAttribute('src')) fail(); });
+  a.addEventListener('ended', () => { if (a === el) next(true); });
+  a.addEventListener('timeupdate', () => { if (a === el) tick(); });
+});
+
+const play = () => {
+  if (!cur) return startPlace();
+  ensureAudio(); wantPlay = true;
+  if (cur.kind === 'radio') { load(cur.key, cur.index, cur.attempt, cur.list); return; } // radio rejoins live
+  el.play().catch(() => {});
+  pauseTabs();
+};
+const pause = () => { wantPlay = false; el.pause(); setLoading(false); };
+const toggle = () => (isPlaying() || (wantPlay && body.classList.contains('loading'))) ? pause() : play();
+const next = auto => {
+  if (!cur) return startPlace();
+  if (cur.kind === 'mix' && auto && !manual && pickPlace() !== place) { choosePlace(pickPlace(), false); return; }
+  if (cur.key === 'mix' && auto && cur.index === cur.list.length - 1) return refreshMusic('mix');
+  load(cur.key, (cur.index + 1) % cur.list.length, 0, cur.list);
+};
+const prev = () => {
+  if (!cur) return;
+  if (cur.kind !== 'radio' && el.currentTime > 4) { el.currentTime = 0; return; }
+  load(cur.key, (cur.index - 1 + cur.list.length) % cur.list.length, 0, cur.list);
+};
+/** Play a list from a place in it; pressing what's already playing pauses it. */
+const playAt = (key, i) => {
+  const it = lists[key]?.[i];
+  if (!it) return;
+  if (cur && item()?.uid === it.uid) { toggle(); return; }
+  load(key, i);
+};
+
+const seekEl = $('seek'), volEl = $('vol');
+let seeking = false;
+const tick = () => {
+  if (seeking || !cur) return;
+  const d = cur.kind === 'radio' ? 0 : el.duration || item()?.dur || 0;
+  $('tCur').textContent = cur.kind === 'radio' ? 'Live' : fmt(el.currentTime);
+  $('tDur').textContent = cur.kind === 'radio' ? '' : fmt(d);
+  seekEl.value = d ? Math.round(el.currentTime / d * 1000) : 0; fillRange(seekEl);
+};
+seekEl.addEventListener('input', () => { seeking = true; fillRange(seekEl); });
+seekEl.addEventListener('change', () => { seeking = false; const d = el.duration; if (isFinite(d) && d) el.currentTime = seekEl.value / 1000 * d; });
+volEl.value = saved.volume ?? 80; fillRange(volEl);
+volEl.addEventListener('input', () => { aTap.volume = aPlain.volume = volEl.value / 100; fillRange(volEl); save(); });
+
+$('play').addEventListener('click', toggle);
+$('next').addEventListener('click', () => next());
+$('prev').addEventListener('click', prev);
+if ('mediaSession' in navigator) {
+  [['play', play], ['pause', pause], ['nexttrack', () => next()], ['previoustrack', prev]].forEach(([a, f]) => { try { navigator.mediaSession.setActionHandler(a, f); } catch {} });
+}
+addEventListener('keydown', e => {
+  if (e.target.closest('input, textarea, select') || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === ' ' && !e.target.closest('button, a')) { e.preventDefault(); toggle(); }
+  else if (e.key === 'n' || e.key === 'N') next();
+  else if (e.key === 'p' || e.key === 'P') prev();
+  else if (/^[1-5]$/.test(e.key)) choosePlace(ORDER[+e.key - 1], true);
+});
+
+// ---------------------------------------------------------------- the 3D shelf
+/* Covers stand on a shelf in 3D: the one in front faces you, the rest turn away to
+ * each side. Drag or swipe it, scroll sideways, use the arrow keys, or click a cover
+ * to bring it forward. Click the one in front to play. */
+
+const flowEl = $('flow'), trackEl = $('flowTrack');
+const flow = { items: [], pos: 0, target: 0, els: [], raf: 0, drag: null, W: 300, capI: -1, wheel: 0, dragged: false };
+const playIcons = `<span class="fc-play">${IC.play.replace('<svg', '<svg class="i-play"')}${IC.pause.replace('<svg', '<svg class="i-pause"')}</span>`;
+
+const measureFlow = () => { flow.W = flow.els[0]?.offsetWidth || parseFloat(getComputedStyle(body).getPropertyValue('--cover')) || 300; };
+const layoutFlow = () => {
+  const W = flow.W;
+  for (let i = 0; i < flow.els.length; i++) {
+    const e = flow.els[i], d = i - flow.pos, a = Math.abs(d), s = Math.sign(d);
+    if (a > 7.5) { if (e.style.visibility !== 'hidden') e.style.visibility = 'hidden'; continue; }
+    e.style.visibility = '';
+    const near = Math.min(a, 1), far = Math.max(0, a - 1);
+    e.style.transform = `translate3d(${s * (near * W * .64 + far * W * .26)}px,0,${-(near * W * .6 + far * W * .05)}px) rotateY(${-s * near * 60}deg)`;
+    e.style.zIndex = String(200 - Math.round(a * 20));
+    e.style.setProperty('--shade', (near * .38 + far * .06).toFixed(3));
+    e.classList.toggle('mid', a < .5);
+  }
+  const ci = clamp(Math.round(flow.pos), 0, flow.items.length - 1);
+  if (ci !== flow.capI) captionFlow(ci);
+};
+const captionFlow = i => {
+  flow.capI = i;
+  const t = flow.items[i];
+  $('flowTitle').textContent = t ? t.title : ' ';
+  $('flowSub').textContent = t ? `${t.artist} · trending in ${genreName(t.genre)}` : ' ';
+  flow.els.forEach((e, k) => e.tabIndex = k === i ? 0 : -1);
+  // Nothing playing: the page takes its colour from the cover in front.
+  if (t && !(cur && (isPlaying() || wantPlay))) { clearTimeout(captionFlow.t); captionFlow.t = setTimeout(() => tintFrom(t.thumb), 180); }
+};
+const animateFlow = () => {
+  if (reduce) { flow.pos = flow.target; layoutFlow(); return; }
+  if (flow.raf) return;
+  const step = () => {
+    if (!flow.drag) {
+      const diff = flow.target - flow.pos;
+      flow.pos += diff * .14;
+      if (Math.abs(diff) < .002) { flow.pos = flow.target; layoutFlow(); flow.raf = 0; return; }
+    }
+    layoutFlow();
+    flow.raf = requestAnimationFrame(step);
+  };
+  flow.raf = requestAnimationFrame(step);
+};
+const flowTo = i => { flow.target = clamp(i, 0, Math.max(0, flow.items.length - 1)); animateFlow(); };
+
+const renderFlow = (items, sweepFrom) => {
+  flow.items = items;
+  trackEl.innerHTML = items.map((t, i) => `<button class="fc" data-i="${i}" data-id="${esc(t.uid)}" tabindex="-1" aria-label="${esc(t.title)}, ${esc(t.artist)}">${imgTag(t, t.art, 'draggable="false"')}${playIcons}</button>`).join('');
+  flow.els = [...trackEl.children];
+  measureFlow();
+  $('flowEmpty').hidden = items.length > 0;
+  flow.capI = -1;
+  flow.target = 0;
+  flow.pos = reduce ? 0 : (sweepFrom ?? 0);
+  layoutFlow();
+  animateFlow();
+  markRows();
+};
+const flowSkeleton = () => {
+  flow.items = [];
+  trackEl.innerHTML = Array.from({ length: 9 }, (_, i) => `<span class="fc skel" data-i="${i}"></span>`).join('');
+  flow.els = [...trackEl.children];
+  measureFlow(); flow.pos = flow.target = 4; flow.capI = -1;
+  layoutFlow();
+  $('flowTitle').textContent = ' '; $('flowSub').textContent = 'Finding what’s trending…';
+};
+
+flowEl.addEventListener('pointerdown', e => {
+  if (e.button !== 0 || !flow.items.length) return;
+  flow.drag = { x: e.clientX, pos: flow.pos, moved: false, lx: e.clientX, lt: e.timeStamp, v: 0, id: e.pointerId };
+  flow.dragged = false;
+});
+flowEl.addEventListener('pointermove', e => {
+  const d = flow.drag; if (!d || e.pointerId !== d.id) return;
+  const dx = e.clientX - d.x;
+  if (!d.moved && Math.abs(dx) > 6) { d.moved = true; try { flowEl.setPointerCapture(d.id); } catch {} }
+  if (!d.moved) return;
+  const per = flow.W * .3;
+  flow.pos = clamp(d.pos - dx / per, -.45, flow.items.length - .55);
+  const dt = Math.max(1, e.timeStamp - d.lt);
+  d.v = d.v * .6 + ((e.clientX - d.lx) / dt) * .4; d.lx = e.clientX; d.lt = e.timeStamp;
+  layoutFlow();
+});
+const endDrag = e => {
+  const d = flow.drag; if (!d || (e && e.pointerId !== d.id)) return;
+  flow.drag = null;
+  if (!d.moved) return;
+  flow.dragged = true;
+  const fling = clamp(-d.v * 4.5, -6, 6); // a quick flick throws a few covers
+  flowTo(Math.round(flow.pos + fling));
+};
+flowEl.addEventListener('pointerup', endDrag);
+flowEl.addEventListener('pointercancel', endDrag);
+flowEl.addEventListener('click', e => {
+  if (flow.dragged) { flow.dragged = false; return; }
+  const b = e.target.closest('.fc[data-id]'); if (!b) return;
+  const i = +b.dataset.i;
+  if (i !== flow.target) { flowTo(i); return; }
+  playAt('flow', i);
+});
+flowEl.addEventListener('wheel', e => {
+  if (!flow.items.length) return;
+  const dx = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.shiftKey ? e.deltaY : 0;
+  if (!dx) return;
+  e.preventDefault();
+  flow.wheel += dx;
+  if (Math.abs(flow.wheel) > 46) { flowTo(flow.target + Math.sign(flow.wheel)); flow.wheel = 0; }
+}, { passive: false });
+flowEl.addEventListener('keydown', e => {
+  if (!flow.items.length) return;
+  const k = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+  if (k) { e.preventDefault(); flowTo(flow.target + k); flow.els[flow.target]?.focus({ preventScroll: true }); }
+  else if (e.key === 'Home') { e.preventDefault(); flowTo(0); }
+  else if (e.key === 'End') { e.preventDefault(); flowTo(flow.items.length - 1); }
+  else if (e.key === 'Enter') { e.preventDefault(); playAt('flow', flow.target); }
+});
+addEventListener('resize', () => { measureFlow(); layoutFlow(); });
+
+// ---------------------------------------------------------------- shelves
+
+const cardHTML = (t, key, i) => `<button class="card" data-key="${key}" data-i="${i}" data-id="${esc(t.uid)}">
+  <span class="card-art">${t.art ? imgTag(t, t.art, 'loading="lazy"') : IC.note}<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span><span class="go" aria-hidden="true">${IC.play}</span></span>
+  <b>${esc(t.title)}</b><span class="who">${esc(t.artist)}</span></button>`;
+const stationHTML = (s, i) => `<button class="card stn" data-key="radio" data-i="${i}" data-id="${esc(s.uid)}">
+  <span class="card-art">${s.logo ? `<img src="${esc(s.logo)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : IC.radio.replace('<svg', '<svg class="ph"')}<span class="live">Live</span><span class="eq" aria-hidden="true"><i></i><i></i><i></i></span><span class="go" aria-hidden="true">${IC.play}</span></span>
+  <b>${esc(s.title)}</b><span class="who">${COUNTRY && s.cc === COUNTRY ? '<i class="near">Near you</i> · ' : ''}${esc(s.tags || s.artist)}</span></button>`;
+const skeletonCards = n => Array.from({ length: n }, () => '<div><div class="skel-card"></div></div>').join('');
+const navBtns = `<div class="shelf-nav"><button class="ic sm" data-dir="-1" aria-label="Scroll back">${IC.left}</button><button class="ic sm" data-dir="1" aria-label="Scroll on">${IC.right}</button></div>`;
+const shelfHTML = (key, title, sub) => `<section class="shelf" id="shelf-${key}" aria-labelledby="h-${key}"><div class="shelf-head wrap"><div><h2 id="h-${key}">${esc(title)}</h2><p class="shelf-sub">${esc(sub)}</p></div>${navBtns}</div><div class="row-scroll" id="row-${key}">${skeletonCards(8)}</div></section>`;
+
+const fillRow = key => {
+  const row = $(`row-${key}`); if (!row) return;
+  const l = lists[key] || [];
+  row.closest('.shelf').hidden = !l.length;
+  row.innerHTML = l.map((t, i) => cardHTML(t, key, i)).join('');
+  markRows();
+};
+const renderStations = () => {
+  const row = $('radioList');
+  row.innerHTML = lists.radio.map(stationHTML).join('');
+  row.querySelectorAll('img').forEach(img => img.addEventListener('error', () => { img.replaceWith(Object.assign(document.createElement('span'), { innerHTML: IC.radio.replace('<svg', '<svg class="ph"') }).firstChild); }, { once: true }));
+  markRows();
+};
+/** Whatever is playing is marked wherever it appears: the shelf, a row, your files. */
+const markRows = () => {
+  const id = cur ? item()?.uid : '';
+  document.querySelectorAll('.card[data-id], .row[data-id], .fc[data-id]').forEach(e => e.classList.toggle('on', !!id && e.dataset.id === id));
+};
+document.addEventListener('click', e => {
+  const c = e.target.closest('.card[data-key], .row[data-key]');
+  if (c) { playAt(c.dataset.key, +c.dataset.i); return; }
+  const nav = e.target.closest('.shelf-nav [data-dir]');
+  if (nav) { const row = nav.closest('.shelf').querySelector('.row-scroll'); row.scrollBy({ left: +nav.dataset.dir * row.clientWidth * .8, behavior: reduce ? 'auto' : 'smooth' }); }
+});
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('.row[data-key]')) e.target.click(); });
+
+/** Interleave the genres' trending lists so the shelf mixes them, one song per artist. */
+const interleave = lists_ => {
+  const out = [], seen = new Set(), who = new Set();
+  for (let r = 0; out.length < 30 && r < 24; r++) {
+    for (const l of lists_) {
+      const t = l[r]; if (!t || seen.has(t.uid) || who.has(t.artist)) continue;
+      seen.add(t.uid); who.add(t.artist); out.push(t);
+    }
+  }
+  return out.slice(0, 30);
+};
+
+let gen = 0;
+/** Fetch everything for the place and hour. `then` says what to play once it's in: 'flow', 'mix', or nothing. */
+const refreshMusic = async then => {
+  const my = ++gen;
+  const P = PLACES[place], genres = trendFor(place, now);
+  const genreKeys = genres.map((_, i) => `g${i}`);
+  $('shelves').innerHTML =
+    shelfHTML('mix', `${P.name} mix`, `Songs for this ${WHEN_WORD[now]}, picked by mood.`) +
+    genres.map((g, i) => shelfHTML(genreKeys[i], `Trending in ${genreName(g)}`, 'The most played this week.')).join('');
+  flowSkeleton();
+  const trend = genres.map(g => trending(g).catch(() => []));
+  trend.forEach((p, i) => p.then(ts => { if (my === gen) { lists[genreKeys[i]] = ts; fillRow(genreKeys[i]); } }));
+  const mixP = buildMix(place, now).catch(() => []);
+  mixP.then(m => { if (my !== gen) return; lists.mix = m; fillRow('mix'); if (then === 'mix' && m.length) load('mix', 0); });
+  const all = await Promise.all(trend);
+  if (my !== gen) return;
+  lists.flow = interleave(all);
+  renderFlow(lists.flow, 5);
+  if (!lists.flow.length) {
+    $('flowEmpty').textContent = 'Songs couldn’t be reached just now. Live radio may still work.';
+    $('flowTitle').textContent = ' '; $('flowSub').textContent = ' ';
+  }
+  if (then === 'flow') {
+    if (lists.flow.length) load('flow', 0);
+    else { setLoading(false); wantPlay = false; }
+  }
+};
+
+let radioFor = '';
+const refreshRadio = async () => {
+  const key = `${place}/${now}`;
+  radioFor = key;
+  $('radioList').innerHTML = skeletonCards(8);
+  $('radioNote').textContent = `Stations for ${PLACES[place].name.toLowerCase()}${COUNTRY_NAME ? `, ones in ${COUNTRY_NAME} first` : ''}.`;
+  try {
+    const r = await buildRadio(place, now);
+    if (radioFor !== key) return;
+    lists.radio = r; renderStations();
+  } catch {
+    if (radioFor !== key) return;
+    $('radioList').innerHTML = ''; $('radioNote').textContent = 'Stations couldn’t be reached just now.';
+  }
+};
+
+/** Pressing play with nothing chosen plays the cover in front. */
+const startPlace = () => {
+  ensureAudio();
+  if (lists.flow.length) return load('flow', flow.target);
+  if (lists.mix.length) return load('mix', 0);
+  setLoading(true); wantPlay = true;
+  refreshMusic('flow');
+};
+
+const choosePlace = (id, byHand) => {
+  if (byHand) { manual = true; manualAt = Date.now(); }
+  const changed = id !== place;
+  place = id;
+  paintScene(); save();
+  if (!changed && byHand) return;
+  // If the place's music is playing, the new place takes over; your files and other tabs are left alone.
+  const following = cur && (cur.kind === 'mix' || cur.kind === 'radio') && (wantPlay || isPlaying());
+  const kind = cur?.kind;
+  refreshRadio().then(() => { if (following && kind === 'radio' && lists.radio.length) load('radio', 0); });
+  refreshMusic(following && kind === 'mix' ? 'flow' : null);
+  if (!following) tintFrom('');
+  if (byHand) toast(`${PLACES[id].name}: ${PLACES[id].line[now]}`);
+};
+
+// ---------------------------------------------------------------- your files
+
+let fileN = 0;
+const renderFiles = () => {
+  $('fileList').innerHTML = lists.files.map((t, i) => `<li class="row" data-key="files" data-i="${i}" data-id="${t.uid}" tabindex="0"><span class="art">${IC.note}</span><span class="t"><b>${esc(t.title)}</b><span>${esc(t.artist)}</span></span><span class="d"></span></li>`).join('');
+  markRows();
+};
+const addFiles = files => {
+  const add = [...files].filter(f => f.type.startsWith('audio/') || /\.(mp3|m4a|aac|flac|ogg|oga|opus|wav|weba|webm)$/i.test(f.name));
+  if (!add.length) { toast('Those don’t look like music files.'); return; }
+  add.forEach(f => {
+    const base = f.name.replace(/\.[^.]+$/, '').replace(/_/g, ' ');
+    const m = base.match(/^(?:\d+[\s.-]+)?(.+?)\s+-\s+(.+)$/);
+    lists.files.push({ kind: 'files', uid: `f:${++fileN}`, title: m ? m[2] : base, artist: m ? m[1] : 'On this device', url: URL.createObjectURL(f), dur: 0, thumb: '' });
+  });
+  renderFiles();
+  if (!cur || cur.kind !== 'files' || !isPlaying()) load('files', lists.files.length - add.length);
+  toast(`${add.length} song${add.length > 1 ? 's' : ''} added`);
+};
+$('files').addEventListener('change', e => { addFiles(e.target.files); e.target.value = ''; });
+const drop = $('drop');
+addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); drop.classList.add('over'); } });
+addEventListener('dragleave', e => { if (!e.relatedTarget) drop.classList.remove('over'); });
+addEventListener('drop', e => { if (!e.dataTransfer.files.length) return; e.preventDefault(); drop.classList.remove('over'); addFiles(e.dataTransfer.files); });
+
+// ---------------------------------------------------------------- connected tabs (Radioly Connect)
+/* The extension's content script on this page answers postMessage. It only relays
+ * what music sites put in the browser's media session and simple play/pause/skip. */
+
+let tabsState = [];
+let connectAlive = false;
+const toExt = msg => postMessage({ to: 'radioly-connect', ...msg }, location.origin);
+addEventListener('message', e => {
+  if (e.source !== window || !e.data || e.data.from !== 'radioly-connect') return;
+  const m = e.data;
+  if (m.type === 'hello' || m.type === 'tabs') {
+    if (!connectAlive) { connectAlive = true; $('connectOff').hidden = true; $('connectOn').hidden = false; }
+    tabsState = m.tabs || [];
+    renderTabs();
+    // Something started in a music tab: Radioly steps back.
+    if (tabsState.some(t => t.playing && t.justStarted) && (isPlaying() || wantPlay)) { pause(); toast('Paused here while your other tab plays.'); }
+  }
+});
+toExt({ type: 'ping' });
+setTimeout(() => toExt({ type: 'ping' }), 1200);
+
+const pauseTabs = () => { if (connectAlive) tabsState.filter(t => t.playing).forEach(t => toExt({ type: 'cmd', tabId: t.tabId, cmd: 'pause' })); };
+const renderTabs = () => {
+  const list = $('tabList');
+  if (!tabsState.length) { list.innerHTML = '<p class="shelf-sub">No music tabs are open. Open one, start a song, and it shows up here.</p>'; return; }
+  list.innerHTML = tabsState.map(t => `<div class="tabrow" data-tab="${t.tabId}">
+    <span class="art" style="${t.art ? `background-image:url(&quot;${esc(t.art)}&quot;)` : ''}"></span>
+    <span class="t"><b>${esc(t.title || 'Nothing playing')}</b><span>${esc([t.artist, t.siteName].filter(Boolean).join(' · '))}</span></span>
+    <button class="ic" data-cmd="prev" aria-label="Previous in ${esc(t.siteName)}">${IC.prev}</button>
+    <button class="ic" data-cmd="${t.playing ? 'pause' : 'play'}" aria-label="${t.playing ? 'Pause' : 'Play'} ${esc(t.siteName)}">${t.playing ? IC.pause : IC.play}</button>
+    <button class="ic" data-cmd="next" aria-label="Next in ${esc(t.siteName)}">${IC.next}</button>
+    ${t.canSearch ? `<button class="find" data-cmd="search">Find ${esc(PLACES[place].name.toLowerCase())} music there</button>` : ''}
+  </div>`).join('');
+};
+$('tabList').addEventListener('click', e => {
+  const b = e.target.closest('[data-cmd]'); if (!b) return;
+  const tabId = +b.closest('[data-tab]').dataset.tab, cmd = b.dataset.cmd;
+  if (cmd === 'play') pause();
+  if (cmd === 'search') { const P = PLACES[place]; toExt({ type: 'cmd', tabId, cmd, q: `${P.mix[now][0]} ${P.name === 'Cooking' ? 'kitchen' : P.name.toLowerCase()} mix` }); toast('Looking it up in that tab'); return; }
+  toExt({ type: 'cmd', tabId, cmd });
+});
+
+// "Let the backdrop follow a tab": the same tab-sound sharing as the visualizer on the home page.
+let follow = null;
+const followTab = async () => {
+  if (follow) { follow.stream.getTracks().forEach(t => t.stop()); follow.ctx.close().catch(() => {}); follow = null; toast('The backdrop follows Radioly again'); return; }
+  if (!navigator.mediaDevices?.getDisplayMedia) { toast('This browser can’t share a tab’s sound.'); return; }
+  try {
+    let controller; if (window.CaptureController) { controller = new CaptureController(); try { controller.setFocusBehavior('no-focus-change'); } catch {} }
+    const stream = await navigator.mediaDevices.getDisplayMedia({ ...(controller ? { controller } : {}), video: { displaySurface: 'browser' }, audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, suppressLocalAudioPlayback: false }, systemAudio: 'include', selfBrowserSurface: 'exclude' });
+    stream.getVideoTracks().forEach(t => t.stop());
+    const tr = stream.getAudioTracks();
+    if (!tr.length) { stream.getTracks().forEach(t => t.stop()); toast('That share had no sound. Leave “Also share tab audio” on.'); return; }
+    const ctx = new AudioContext(), an = ctx.createAnalyser(); an.fftSize = 512; an.smoothingTimeConstant = 0.7;
+    ctx.createMediaStreamSource(new MediaStream(tr)).connect(an);
+    follow = { stream, ctx, an, freq: new Uint8Array(an.frequencyBinCount) };
+    tr[0].addEventListener('ended', () => { if (follow && follow.stream === stream) { follow.ctx.close().catch(() => {}); follow = null; } });
+    toast('The backdrop now moves with that tab');
+  } catch (e) { if (e.name !== 'NotAllowedError') toast('That tab’s sound couldn’t be shared.'); }
+};
+$('followTab').addEventListener('click', followTab);
+$('followTab2').addEventListener('click', followTab);
+
+// ---------------------------------------------------------------- the page breathes with the music
+// --beat is set on the stage and the dock only, so a frame restyles those and not the whole page.
+
+const beatEls = [$('stage'), $('dock')];
+let avg = 0.2, beat = 0, last = performance.now(), shown = -1;
+const frame = t => {
+  const dt = Math.min(50, t - last) / 16.67; last = t;
+  let hit = 0;
+  const src = follow ? follow : (analyser && el === aTap && isPlaying() ? { an: analyser, freq } : null);
+  if (src) {
+    src.an.getByteFrequencyData(src.freq);
+    let low = 0; for (let i = 1; i < 8; i++) low += src.freq[i]; low /= 7 * 255;
+    hit = clamp((low - avg * 1.1) / 0.18, 0, 1);
+    avg += (low - avg) * 0.05;
+  } else if (isPlaying() && !reduce) {
+    // A stream that can't be analysed still gets a gentle pulse.
+    const ph = (t / 480) % 1; hit = Math.exp(-ph * 6) * 0.45;
+  }
+  beat = Math.max(hit, beat * Math.pow(0.86, dt));
+  const v = reduce ? 0 : Math.round(beat * 100) / 100;
+  if (v !== shown) { shown = v; beatEls.forEach(e => e.style.setProperty('--beat', v)); }
+  requestAnimationFrame(frame);
+};
+requestAnimationFrame(frame);
+
+// The time of day moves on; the photo's grade and (if the clock is choosing) the place follow.
+setInterval(() => {
+  const w = when();
+  if (manual && Date.now() - manualAt > 4 * 3600e3) manual = false;
+  if (w !== now) { now = w; paintScene(); refreshRadio(); if (!(cur && cur.kind === 'mix' && isPlaying())) refreshMusic(); }
+  if (!manual && pickPlace() !== place && !(cur && isPlaying())) choosePlace(pickPlace(), false);
+}, 60e3);
+
+// ---------------------------------------------------------------- go
+
+paintScene();
+showNow(null);
+refreshMusic();
+refreshRadio();
+// Warm the other places' photos once the page is settled, so switching is instant.
+setTimeout(() => ORDER.filter(id => id !== place).forEach(id => { const i = new Image(); i.src = PHOTO(id); }), 4000);

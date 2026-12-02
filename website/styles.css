@@ -552,3 +552,13 @@ footer a:hover { color: var(--text); }
   .rc-ring circle.d { opacity: .92; }
   .rc-hours i { transform: none; }
 }
+
+/* ---------- Web player band ---------- */
+.web-band { padding-top: 0; }
+.web-card { display: grid; grid-template-columns: 1.3fr 1fr; gap: 40px; align-items: center; padding: clamp(28px, 5vw, 56px); border-radius: var(--radius);
+  background: radial-gradient(70% 90% at 100% 0%, rgba(90,162,255,.16), transparent 70%), radial-gradient(60% 80% at 0% 100%, rgba(255,61,139,.14), transparent 70%), var(--card); border: 1px solid var(--line); }
+.web-card h2 { margin-bottom: 16px; }
+.web-places { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; }
+.web-places a { text-decoration: none; font-weight: 800; padding: 12px 20px; border-radius: 999px; background: color-mix(in srgb, var(--pc) 16%, transparent); color: var(--pc); border: 1px solid color-mix(in srgb, var(--pc) 35%, transparent); transition: background .2s, color .2s; }
+.web-places a:hover { background: var(--pc); color: #0b0b10; }
+@media (max-width: 860px) { .web-card { grid-template-columns: 1fr; } .web-places { justify-content: flex-start; } }

@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Radioly · Play</title>
+<meta name="description" content="Play Radioly in your browser: trending music and live radio picked for where you are, at the office, the gym, in the kitchen, winding down or at a party. Your own music files play here too.">
+<meta name="theme-color" content="#08070d">
+<meta name="copyright" content="© 2026 Radioly. All rights reserved.">
+<meta property="og:title" content="Radioly · Play">
+<meta property="og:description" content="Trending music and live radio for where you are, right in your browser.">
+<meta property="og:image" content="https://radioly.com/assets/icon.png">
+<meta property="og:url" content="https://radioly.com/listen/">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="icon" href="../assets/icon.png" type="image/png">
+<link rel="apple-touch-icon" href="../assets/icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://discoveryprovider.audius.co" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&family=Unbounded:wght@500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../styles.css">
+<link rel="stylesheet" href="listen.css">
+</head>
+<body class="lp" data-place="office" data-when="afternoon">
+
+<header class="nav">
+  <div class="nav-inner">
+    <a class="brand" href="../"><img src="../assets/icon.svg" alt=""><span>Radioly</span></a>
+    <nav class="nav-links" aria-label="Main">
+      <a href="../">The app</a>
+      <a href="../#features">Features</a>
+    </nav>
+    <a class="btn btn-volt btn-sm" href="../#download">Get the app</a>
+  </div>
+</header>
+
+<section class="stage" id="stage" aria-labelledby="hello">
+  <div class="stage-photo" id="photo" aria-hidden="true"></div>
+  <div class="stage-tint" aria-hidden="true"></div>
+  <div class="stage-glow" aria-hidden="true"></div>
+
+  <div class="stage-inner wrap">
+    <div class="stage-head">
+      <div class="stage-words">
+        <h1 id="hello">Good afternoon.</h1>
+        <p class="lp-why" id="why" aria-live="polite"></p>
+      </div>
+      <div class="places" id="places" role="radiogroup" aria-label="Where are you listening?"></div>
+    </div>
+
+    <div class="flow" id="flow" tabindex="0" role="region" aria-roledescription="carousel" aria-label="Trending now">
+      <div class="flow-track" id="flowTrack"></div>
+      <p class="flow-empty" id="flowEmpty" hidden></p>
+    </div>
+    <div class="flow-cap" aria-live="polite">
+      <b id="flowTitle">&nbsp;</b>
+      <span id="flowSub">&nbsp;</span>
+    </div>
+  </div>
+</section>
+
+<main class="lp-main">
+  <div id="shelves"></div>
+
+  <section class="shelf" id="radioShelf" aria-labelledby="radioH">
+    <div class="shelf-head wrap">
+      <div><h2 id="radioH">Live radio</h2><p class="shelf-sub" id="radioNote">Stations for this place.</p></div>
+      <div class="shelf-nav"><button class="ic sm" data-dir="-1" aria-label="Scroll back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><button class="ic sm" data-dir="1" aria-label="Scroll on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button></div>
+    </div>
+    <div class="row-scroll" id="radioList"></div>
+  </section>
+
+  <div class="wrap duo">
+    <section class="box" aria-labelledby="filesH">
+      <h2 id="filesH">Your music</h2>
+      <label class="drop" id="drop">
+        <input type="file" id="files" accept="audio/*,.mp3,.m4a,.flac,.ogg,.opus,.wav,.aac" multiple hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+        <b>Drop songs here, or choose them</b>
+        <span>MP3, AAC, FLAC, Opus, OGG and WAV. They play straight from this device and never leave it.</span>
+      </label>
+      <ol class="rows" id="fileList"></ol>
+    </section>
+
+    <section class="box" aria-labelledby="tabsH">
+      <h2 id="tabsH">Your other tabs</h2>
+      <div class="connect" id="connectOff">
+        <p>Radioly Connect is a small browser extension. With it, this page shows the song playing in the music tabs you already have open, plays, pauses and skips them, and can look up music for your place right there.</p>
+        <div class="connect-btns">
+          <a class="btn btn-volt btn-sm" href="https://github.com/siddhantmallah/sonora/tree/main/extension" target="_blank" rel="noopener">Get Radioly Connect</a>
+          <button class="btn btn-ghost btn-sm" id="followTab">Let the backdrop follow a tab</button>
+        </div>
+        <p class="shelf-sub">Radioly Connect only looks at music sites, and what it sees stays in your browser.</p>
+      </div>
+      <div id="connectOn" hidden>
+        <p class="shelf-sub">Music tabs open in this browser. Pressing play on one pauses Radioly, and the other way round.</p>
+        <div class="tabrows" id="tabList"></div>
+        <button class="btn btn-ghost btn-sm" id="followTab2">Let the backdrop follow a tab</button>
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer class="lp-foot">
+  <div class="wrap">
+    <div>
+      <p>Songs and artwork from <a href="https://audius.co" target="_blank" rel="noopener">Audius</a>, credited to their artists. Stations from <a href="https://www.radio-browser.info" target="_blank" rel="noopener">Radio Browser</a>; station names and logos belong to the stations.</p>
+      <p class="fine">© 2026 Radioly. The Radioly name, logo, and the design and code of this site and app are Radioly's and all rights are reserved. <a href="../terms.html#design">How you may use them</a>.</p>
+    </div>
+    <nav aria-label="Footer"><a href="../privacy.html">Privacy</a><a href="../terms.html">Terms</a><a href="../credits.html">Credits</a></nav>
+  </div>
+</footer>
+
+<div class="dock" id="dock" role="region" aria-label="Player">
+  <div class="dock-seek" id="seekRow">
+    <span id="tCur">0:00</span>
+    <input type="range" id="seek" min="0" max="1000" value="0" step="1" aria-label="Seek">
+    <span id="tDur">0:00</span>
+  </div>
+  <div class="dock-row">
+    <div class="dock-now">
+      <div class="np-art" id="npArt"></div>
+      <div class="np-text">
+        <b id="npTitle">Press play</b>
+        <span id="npSub">Music for where you are</span>
+      </div>
+      <span class="np-src" id="npSrc" hidden></span>
+    </div>
+    <div class="ctrl">
+      <button class="ic" id="prev" aria-label="Previous"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h2v14H6zM20 5.8v12.4a.8.8 0 0 1-1.2.7L9.5 12.7a.8.8 0 0 1 0-1.4l9.3-6.2a.8.8 0 0 1 1.2.7z"/></svg></button>
+      <button class="ic play" id="play" aria-label="Play"><svg class="i-play" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.9l10.4-6.5a1 1 0 0 0 0-1.8L9.5 4.6A1 1 0 0 0 8 5.5z"/></svg><svg class="i-pause" viewBox="0 0 24 24" fill="currentColor"><rect x="6.5" y="5" width="4" height="14" rx="1.2"/><rect x="13.5" y="5" width="4" height="14" rx="1.2"/></svg><i class="spin" aria-hidden="true"></i></button>
+      <button class="ic" id="next" aria-label="Next"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 5h2v14h-2zM4 5.8v12.4a.8.8 0 0 0 1.2.7l9.3-6.2a.8.8 0 0 0 0-1.4L5.2 5.1A.8.8 0 0 0 4 5.8z"/></svg></button>
+    </div>
+    <label class="vol"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/></svg><input type="range" id="vol" min="0" max="100" value="80" aria-label="Volume"></label>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status"></div>
+<audio id="aTap" crossorigin="anonymous" preload="none"></audio>
+<audio id="aPlain" preload="none"></audio>
+<script src="listen.js" type="module"></script>
+</body>
+</html>

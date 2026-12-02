@@ -15,3 +15,4 @@
 keystore.properties
 secrets.properties
 .kotlin/
+.vercel/

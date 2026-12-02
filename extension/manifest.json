@@ -1,0 +1,35 @@
+{
+  "manifest_version": 3,
+  "name": "Radioly Connect",
+  "version": "1.0.0",
+  "description": "See and control the music playing in your other tabs from Radioly on the web.",
+  "homepage_url": "https://radioly.com/listen/",
+  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },
+  "permissions": ["storage"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://music.youtube.com/*",
+        "https://open.spotify.com/*",
+        "https://soundcloud.com/*",
+        "https://music.apple.com/*",
+        "https://www.deezer.com/*",
+        "https://listen.tidal.com/*",
+        "https://www.jiosaavn.com/*",
+        "https://gaana.com/*",
+        "https://music.amazon.com/*",
+        "https://music.amazon.in/*",
+        "https://music.amazon.co.uk/*",
+        "https://wynk.in/*"
+      ],
+      "js": ["music.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://radioly.com/*", "https://www.radioly.com/*", "http://localhost/*"],
+      "js": ["bridge.js"],
+      "run_at": "document_start"
+    }
+  ]
+}
