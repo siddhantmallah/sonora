@@ -8,8 +8,11 @@
  *   live radio     Radio Browser stations, ones from your country first
  *   your music     files from this computer; they never leave it
  *   other tabs     the Radioly Connect extension, for music tabs already open
- * The colours of the page follow the album art of what's playing.
+ * The colours of the page follow the album art of what's playing, and the full
+ * view draws the music with the same visualizers as the app.
  */
+
+import { Viz, VIZ_STYLES } from './viz.js';
 
 const $ = id => document.getElementById(id);
 const STORE = 'radioly.listen.v2';
@@ -115,7 +118,8 @@ const THUMB = id => `img/${id}-s.jpg`;
 // ---------------------------------------------------------------- state
 
 const saved = (() => { try { return JSON.parse(localStorage.getItem(STORE) || '{}'); } catch { return {}; } })();
-const save = () => { try { localStorage.setItem(STORE, JSON.stringify({ place: manual ? place : null, placeAt: manual ? manualAt : 0, volume: +volEl.value })); } catch {} };
+let vizStyle = VIZ_STYLES.some(([id]) => id === saved.viz) ? saved.viz : 'orb';
+const save = () => { try { localStorage.setItem(STORE, JSON.stringify({ place: manual ? place : null, placeAt: manual ? manualAt : 0, volume: +volEl.value, viz: vizStyle })); } catch {} };
 
 // A place you picked is kept for four hours; after that the clock picks again.
 let manual = !!(saved.place && PLACES[saved.place] && Date.now() - (saved.placeAt || 0) < 4 * 3600e3);
@@ -154,6 +158,11 @@ const rgb2hsl = (r, g, b) => {
   return [h * 60, s, l];
 };
 const hsl = (h, s, l) => `hsl(${Math.round(h)} ${Math.round(s * 100)}% ${Math.round(l * 100)}%)`;
+const hsl2rgb = (h, s, l) => {
+  const k = n => (n + h / 30) % 12, a = s * Math.min(l, 1 - l);
+  return [0, 8, 4].map(n => Math.round(255 * (l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1)))));
+};
+const hex2rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 const colorCache = new Map();
 const artColor = url => {
   if (!url) return Promise.resolve(null);
@@ -178,7 +187,7 @@ const artColor = url => {
         const best = bins.reduce((a, b) => b.w > a.w ? b : a);
         if (best.w < .8) return res(null);
         const h = best.h / best.w, s = best.s / best.w;
-        res({ art: hsl(h, clamp(s, .55, .9), .6), dark: hsl(h, clamp(s * .7, .3, .6), .12) });
+        res({ art: hsl(h, clamp(s, .55, .9), .6), dark: hsl(h, clamp(s * .7, .3, .6), .12), rgb: hsl2rgb(h, clamp(s, .6, .95), .6) });
       } catch { res(null); }
     };
     img.onerror = () => res(null);
@@ -195,6 +204,7 @@ const tintFrom = async url => {
   const P = PLACES[place];
   body.style.setProperty('--art', c ? c.art : P.accent);
   body.style.setProperty('--art-d', c ? c.dark : '#10131f');
+  viz.tint = c ? c.rgb : hex2rgb(P.accent);
 };
 
 // ---------------------------------------------------------------- the place
@@ -292,7 +302,7 @@ const streamUrls = t => {
 
 /** This week's most played songs in one genre, with at most two per artist. */
 const trending = async genre => {
-  const got = await audius(`tracks/trending?genre=${encodeURIComponent(genre)}&time=week&limit=40`);
+  const got = await audius(`tracks/trending?genre=${encodeURIComponent(genre)}&time=week&limit=32`);
   const per = new Map();
   return got.filter(usable).filter(t => t.artwork).filter(t => {
     const who = t.user?.handle || t.user?.name, n = per.get(who) || 0;
@@ -369,7 +379,8 @@ const ensureAudio = () => {
   if (ac) { if (ac.state === 'suspended') ac.resume().catch(() => {}); return; }
   try {
     ac = new (window.AudioContext || window.webkitAudioContext)();
-    analyser = ac.createAnalyser(); analyser.fftSize = 512; analyser.smoothingTimeConstant = 0.7;
+    analyser = ac.createAnalyser(); analyser.fftSize = 2048; analyser.smoothingTimeConstant = 0.55;
+    analyser.minDecibels = -88; analyser.maxDecibels = -22;
     ac.createMediaElementSource(aTap).connect(analyser);
     analyser.connect(ac.destination);
     freq = new Uint8Array(analyser.frequencyBinCount);
@@ -378,12 +389,12 @@ const ensureAudio = () => {
 
 const item = () => cur && cur.list[cur.index];
 const setLoading = on => body.classList.toggle('loading', on);
-const setPlaying = on => { body.classList.toggle('playing', on); $('play').setAttribute('aria-label', on ? 'Pause' : 'Play'); };
+const setPlaying = on => { body.classList.toggle('playing', on); ['play', 'play2'].forEach(id => $(id).setAttribute('aria-label', on ? 'Pause' : 'Play')); if (on) wakeBeat(); };
 
 const showNow = it => {
   const art = $('npArt');
   art.className = 'np-art'; art.style.backgroundImage = ''; art.innerHTML = '';
-  if (!it) { $('npTitle').textContent = 'Press play'; $('npSub').textContent = `Trending for ${PLACES[place].name.toLowerCase()}`; $('npSrc').hidden = true; return; }
+  if (!it) { $('npTitle').textContent = 'Press play'; $('npSub').textContent = `Trending for ${PLACES[place].name.toLowerCase()}`; $('npSrc').hidden = true; paintFull(); return; }
   if (it.kind === 'radio') {
     art.classList.add('tile');
     if (it.logo) { const img = new Image(); img.alt = ''; img.referrerPolicy = 'no-referrer'; img.onerror = () => { art.className = 'np-art'; art.innerHTML = IC.radio; }; img.src = it.logo; art.appendChild(img); }
@@ -396,7 +407,6 @@ const showNow = it => {
   src.hidden = false;
   src.className = 'np-src' + (it.kind === 'radio' ? ' live' : '');
   src.textContent = it.kind === 'radio' ? 'Live' : it.kind === 'files' ? 'Your file' : genreName(it.genre || '') || 'Mix';
-  $('seekRow').classList.toggle('live', it.kind === 'radio');
   document.title = `${it.title} · Radioly`;
   if ('mediaSession' in navigator) {
     const artwork = it.kind === 'radio' ? (it.logo ? [{ src: it.logo }] : []) : it.art ? [{ src: it.art, sizes: '480x480' }] : [];
@@ -405,6 +415,8 @@ const showNow = it => {
   tintFrom(it.kind === 'mix' ? it.thumb : '');
   if (cur?.key === 'flow') flowTo(cur.index);
   markRows();
+  paintSeek();
+  paintFull();
 };
 
 const attemptsOf = it => { const u = it.urls || [it.url]; return [...u.map(x => [x, false]), [u[0], true]]; };
@@ -458,7 +470,8 @@ const fail = () => {
   a.addEventListener('waiting', () => { if (a === el && wantPlay) setLoading(true); });
   a.addEventListener('error', () => { if (a === el && a.getAttribute('src')) fail(); });
   a.addEventListener('ended', () => { if (a === el) next(true); });
-  a.addEventListener('timeupdate', () => { if (a === el) tick(); });
+  a.addEventListener('timeupdate', () => { if (a === el) paintSeek(); });
+  a.addEventListener('durationchange', () => { if (a === el) paintSeek(); });
 });
 
 const play = () => {
@@ -489,32 +502,85 @@ const playAt = (key, i) => {
   load(key, i);
 };
 
-const seekEl = $('seek'), volEl = $('vol');
-let seeking = false;
-const tick = () => {
-  if (seeking || !cur) return;
-  const d = cur.kind === 'radio' ? 0 : el.duration || item()?.dur || 0;
-  $('tCur').textContent = cur.kind === 'radio' ? 'Live' : fmt(el.currentTime);
-  $('tDur').textContent = cur.kind === 'radio' ? '' : fmt(d);
-  seekEl.value = d ? Math.round(el.currentTime / d * 1000) : 0; fillRange(seekEl);
+// ---------------------------------------------------------------- the seek bars
+/* One in the player bar and one in the full view, both showing the same song. Press
+ * anywhere on the track to jump there, or drag: the track thickens and a bubble shows
+ * where you'll land. Arrow keys move 5 seconds, Page Up/Down 30. */
+
+const volEl = $('vol');
+const seeks = [...document.querySelectorAll('.seek')];
+const tCurs = [...document.querySelectorAll('.t-cur')], tDurs = [...document.querySelectorAll('.t-dur')];
+let seeking = null; // { bar, f, id }
+const duration = () => !cur || cur.kind === 'radio' ? 0 : isFinite(el.duration) && el.duration ? el.duration : item()?.dur || 0;
+const setText = (els, t) => els.forEach(e => { if (e.textContent !== t) e.textContent = t; });
+const paintSeek = () => {
+  const live = cur?.kind === 'radio', d = duration();
+  const p = seeking ? seeking.f : d ? clamp(el.currentTime / d, 0, 1) : 0;
+  let b = 0;
+  if (d && el.buffered.length) { try { b = clamp(el.buffered.end(el.buffered.length - 1) / d, 0, 1); } catch {} }
+  seeks.forEach(s => {
+    s.classList.toggle('live', !!live);
+    s.style.setProperty('--p', live ? 1 : p.toFixed(4));
+    s.style.setProperty('--b', b.toFixed(3));
+    s.tabIndex = live || !cur ? -1 : 0;
+    s.setAttribute('aria-valuemax', String(Math.round(d)));
+    s.setAttribute('aria-valuenow', String(Math.round(p * d)));
+    s.setAttribute('aria-valuetext', live ? 'Live' : `${fmt(p * d)} of ${fmt(d)}`);
+  });
+  setText(tCurs, !cur ? '0:00' : live ? 'Live' : fmt(p * d));
+  setText(tDurs, live ? 'Radio' : fmt(d));
 };
-seekEl.addEventListener('input', () => { seeking = true; fillRange(seekEl); });
-seekEl.addEventListener('change', () => { seeking = false; const d = el.duration; if (isFinite(d) && d) el.currentTime = seekEl.value / 1000 * d; });
+const seekTo = t => {
+  const d = el.duration;
+  if (!cur || cur.kind === 'radio' || !isFinite(d) || !d) return;
+  el.currentTime = clamp(t, 0, d - .25); paintSeek();
+};
+seeks.forEach(bar => {
+  const tip = bar.querySelector('.seek-tip');
+  const at = e => { const r = bar.getBoundingClientRect(); return clamp((e.clientX - r.left) / r.width, 0, 1); };
+  const show = f => { seeking.f = f; tip.textContent = fmt(f * duration()); paintSeek(); };
+  bar.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || !cur || cur.kind === 'radio' || !duration()) return;
+    e.preventDefault();
+    try { bar.setPointerCapture(e.pointerId); } catch {}
+    seeking = { bar, f: 0, id: e.pointerId };
+    bar.classList.add('drag'); bar.focus({ preventScroll: true });
+    show(at(e));
+  });
+  bar.addEventListener('pointermove', e => { if (seeking?.bar === bar && seeking.id === e.pointerId) show(at(e)); });
+  const end = e => {
+    if (seeking?.bar !== bar) return;
+    const f = seeking.f; seeking = null; bar.classList.remove('drag');
+    if (e.type === 'pointerup') seekTo(f * duration()); else paintSeek();
+  };
+  bar.addEventListener('pointerup', end);
+  bar.addEventListener('pointercancel', end);
+  bar.addEventListener('keydown', e => {
+    const step = { ArrowLeft: -5, ArrowDown: -5, ArrowRight: 5, ArrowUp: 5, PageDown: -30, PageUp: 30 }[e.key];
+    if (step) { e.preventDefault(); e.stopPropagation(); seekTo(el.currentTime + step); }
+    else if (e.key === 'Home') { e.preventDefault(); seekTo(0); }
+    else if (e.key === 'End') { e.preventDefault(); seekTo(duration()); }
+  });
+});
+
 volEl.value = saved.volume ?? 80; fillRange(volEl);
 volEl.addEventListener('input', () => { aTap.volume = aPlain.volume = volEl.value / 100; fillRange(volEl); save(); });
 
-$('play').addEventListener('click', toggle);
-$('next').addEventListener('click', () => next());
-$('prev').addEventListener('click', prev);
+['play', 'play2'].forEach(id => $(id).addEventListener('click', toggle));
+['next', 'next2'].forEach(id => $(id).addEventListener('click', () => next()));
+['prev', 'prev2'].forEach(id => $(id).addEventListener('click', prev));
 if ('mediaSession' in navigator) {
   [['play', play], ['pause', pause], ['nexttrack', () => next()], ['previoustrack', prev]].forEach(([a, f]) => { try { navigator.mediaSession.setActionHandler(a, f); } catch {} });
 }
 addEventListener('keydown', e => {
-  if (e.target.closest('input, textarea, select') || e.metaKey || e.ctrlKey || e.altKey) return;
-  if (e.key === ' ' && !e.target.closest('button, a')) { e.preventDefault(); toggle(); }
+  if (e.target.closest?.('input, textarea, select') || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === ' ' && !e.target.closest?.('button, a')) { e.preventDefault(); toggle(); }
   else if (e.key === 'n' || e.key === 'N') next();
   else if (e.key === 'p' || e.key === 'P') prev();
   else if (/^[1-5]$/.test(e.key)) choosePlace(ORDER[+e.key - 1], true);
+  else if (e.key === 'f' || e.key === 'F') fullOpen ? toggleFullscreen() : openFull(true);
+  else if (e.key === 'Escape' && fullOpen) closeFull();
+  else if ((e.key === 'v' || e.key === 'V') && fullOpen) setViz(VIZ_STYLES[(VIZ_STYLES.findIndex(([id]) => id === vizStyle) + 1) % VIZ_STYLES.length][0]);
 });
 
 // ---------------------------------------------------------------- the 3D shelf
@@ -669,7 +735,7 @@ const shelfHTML = (key, title, sub) => `<section class="shelf" id="shelf-${key}"
 const fillRow = key => {
   const row = $(`row-${key}`); if (!row) return;
   const l = lists[key] || [];
-  row.closest('.shelf').hidden = !l.length;
+  row.closest('.shelf').hidden = l.length < 4; // a row of one or two looks broken; those songs are still on the shelf above
   row.innerHTML = l.map((t, i) => cardHTML(t, key, i)).join('');
   markRows();
 };
@@ -850,40 +916,151 @@ const followTab = async () => {
     stream.getVideoTracks().forEach(t => t.stop());
     const tr = stream.getAudioTracks();
     if (!tr.length) { stream.getTracks().forEach(t => t.stop()); toast('That share had no sound. Leave “Also share tab audio” on.'); return; }
-    const ctx = new AudioContext(), an = ctx.createAnalyser(); an.fftSize = 512; an.smoothingTimeConstant = 0.7;
+    const ctx = new AudioContext(), an = ctx.createAnalyser(); an.fftSize = 2048; an.smoothingTimeConstant = 0.55; an.minDecibels = -88; an.maxDecibels = -22;
     ctx.createMediaStreamSource(new MediaStream(tr)).connect(an);
     follow = { stream, ctx, an, freq: new Uint8Array(an.frequencyBinCount) };
     tr[0].addEventListener('ended', () => { if (follow && follow.stream === stream) { follow.ctx.close().catch(() => {}); follow = null; } });
     toast('The backdrop now moves with that tab');
+    wakeBeat();
   } catch (e) { if (e.name !== 'NotAllowedError') toast('That tab’s sound couldn’t be shared.'); }
 };
 $('followTab').addEventListener('click', followTab);
 $('followTab2').addEventListener('click', followTab);
 
-// ---------------------------------------------------------------- the page breathes with the music
-// --beat is set on the stage and the dock only, so a frame restyles those and not the whole page.
+// ---------------------------------------------------------------- what the music sounds like
+/* 64 bands from 40 Hz to 14 kHz, spaced like hearing is, each 0..1. From the
+ * analyser when the stream allows it, from a tab you shared, or (for a stream that
+ * can't be analysed) a made-up spectrum with a steady beat, so nothing sits still. */
 
-const beatEls = [$('stage'), $('dock')];
-let avg = 0.2, beat = 0, last = performance.now(), shown = -1;
-const frame = t => {
+const NB = 64;
+const bands = new Float32Array(NB);
+let edgeKey = '', edges = [];
+const bandsFrom = (an, buf) => {
+  an.getByteFrequencyData(buf);
+  const key = `${an.fftSize}/${an.context.sampleRate}`;
+  if (key !== edgeKey) {
+    edgeKey = key;
+    const hz = an.context.sampleRate / an.fftSize;
+    edges = Array.from({ length: NB + 1 }, (_, i) => Math.max(1, Math.round(40 * Math.pow(14000 / 40, i / NB) / hz)));
+  }
+  for (let i = 0; i < NB; i++) {
+    const a = edges[i], b = Math.max(a + 1, edges[i + 1]);
+    let m = 0;
+    for (let k = a; k < b && k < buf.length; k++) if (buf[k] > m) m = buf[k];
+    bands[i] = Math.min(1, Math.pow(m / 255 * (1 + .3 * i / NB), 1.7) * 1.2); // highs are quieter; lift them a little
+  }
+  return bands;
+};
+const madeUp = t => {
+  const s = t / 1000, kick = Math.exp(-((s * 2) % 1) * 7), hat = Math.exp(-((s * 4 + .5) % 1) * 12);
+  for (let i = 0; i < NB; i++) {
+    const f = i / NB, wob = .5 + .5 * Math.sin(s * (1.3 + f * 2.1) + i * .7) * Math.sin(s * .37 + i * 1.3);
+    bands[i] = clamp((f < .18 ? kick * .8 : kick * .2 * (1 - f)) + wob * (.42 - f * .2) + hat * f * .3, 0, 1);
+  }
+  return bands;
+};
+const spectrum = () => {
+  if (follow) return bandsFrom(follow.an, follow.freq);
+  if (!isPlaying()) { bands.fill(0); return bands; }
+  if (analyser && el === aTap) return bandsFrom(analyser, freq);
+  return madeUp(performance.now());
+};
+
+// ---------------------------------------------------------------- the page breathes with the music
+/* Only the glow behind the shelf moves, by its opacity, which the compositor handles
+ * without restyling or repainting anything. The loop sleeps when nothing plays. */
+
+const glowEl = document.querySelector('.stage-glow');
+let avg = 0.2, beat = 0, last = 0, shown = -1, beatRaf = 0;
+const beatFrame = t => {
+  beatRaf = 0;
+  if (fullOpen) return;
   const dt = Math.min(50, t - last) / 16.67; last = t;
   let hit = 0;
   const src = follow ? follow : (analyser && el === aTap && isPlaying() ? { an: analyser, freq } : null);
   if (src) {
     src.an.getByteFrequencyData(src.freq);
-    let low = 0; for (let i = 1; i < 8; i++) low += src.freq[i]; low /= 7 * 255;
+    let low = 0; for (let i = 2; i < 9; i++) low += src.freq[i]; low /= 7 * 255;
     hit = clamp((low - avg * 1.1) / 0.18, 0, 1);
     avg += (low - avg) * 0.05;
-  } else if (isPlaying() && !reduce) {
-    // A stream that can't be analysed still gets a gentle pulse.
+  } else if (isPlaying()) {
     const ph = (t / 480) % 1; hit = Math.exp(-ph * 6) * 0.45;
   }
   beat = Math.max(hit, beat * Math.pow(0.86, dt));
-  const v = reduce ? 0 : Math.round(beat * 100) / 100;
-  if (v !== shown) { shown = v; beatEls.forEach(e => e.style.setProperty('--beat', v)); }
-  requestAnimationFrame(frame);
+  const v = Math.round((.28 + beat * .5) * 100) / 100;
+  if (v !== shown) { shown = v; glowEl.style.opacity = v; }
+  if (isPlaying() || follow || beat > .01) beatRaf = requestAnimationFrame(beatFrame);
 };
-requestAnimationFrame(frame);
+function wakeBeat() { if (!beatRaf && !reduce && !fullOpen) { last = performance.now(); beatRaf = requestAnimationFrame(beatFrame); } }
+
+// ---------------------------------------------------------------- the full view
+/* The song big, the visualizer behind it, the controls, and the browser's own full
+ * screen. F opens it (and goes full screen), Esc closes it, V changes the visualizer. */
+
+const fullEl = $('full');
+const viz = new Viz($('viz'), spectrum);
+viz.style = vizStyle;
+// Wide screens: the song on the left, the picture on the right. Phones: the picture on top.
+viz.focus = (w, h) => {
+  const wide = w > 900 && w > h;
+  if (viz.style === 'terrain') return wide ? { x: .5, w: 1, y: .5, h: 1 } : { x: .5, w: 1, y: .38, h: .62 };
+  return wide ? { x: .64, w: .62, y: .53, h: .9 } : { x: .5, w: 1, y: .37, h: .56 };
+};
+let fullOpen = false;
+const paintFull = () => {
+  const it = item();
+  $('fullTitle').textContent = it ? it.title : 'Press play';
+  $('fullSub').textContent = it ? it.artist : `Trending for ${PLACES[place].name.toLowerCase()}`;
+  if (!fullOpen) return;
+  const art = $('fullArt'), radio = it?.kind === 'radio', big = it ? (radio ? it.logo : it.art || it.thumb) : '';
+  const k = big || (radio ? 'radio' : 'note');
+  if (art.dataset.k === k) return;
+  art.dataset.k = k;
+  art.className = 'full-art' + (radio && big ? ' tile' : '');
+  art.innerHTML = !big ? (radio ? IC.radio : IC.note) : radio ? `<img src="${esc(big)}" alt="" referrerpolicy="no-referrer" data-alts="">` : imgTag(it, big);
+  $('fullBg').innerHTML = big && !radio ? imgTag(it, it.thumb || big) : '';
+};
+const openFull = goFullscreen => {
+  if (!fullOpen) {
+    fullOpen = true;
+    fullEl.hidden = false;
+    body.classList.add('full-open');
+    paintFull(); paintSeek();
+    viz.start();
+    requestAnimationFrame(() => fullEl.classList.add('in'));
+    $('closeFull').focus({ preventScroll: true });
+  }
+  if (goFullscreen && document.fullscreenEnabled && !document.fullscreenElement) fullEl.requestFullscreen().catch(() => {});
+};
+const closeFull = () => {
+  if (!fullOpen) return;
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  fullOpen = false;
+  fullEl.classList.remove('in');
+  body.classList.remove('full-open');
+  viz.stop();
+  setTimeout(() => { if (!fullOpen) fullEl.hidden = true; }, 300);
+  wakeBeat();
+  $('openFull').focus({ preventScroll: true });
+};
+const toggleFullscreen = () => {
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  else if (document.fullscreenEnabled) fullEl.requestFullscreen().catch(() => {});
+};
+const setViz = id => {
+  vizStyle = viz.style = id;
+  $('vizStyles').querySelectorAll('button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.viz === id)));
+  save();
+};
+$('vizStyles').innerHTML = VIZ_STYLES.map(([id, name]) => `<button role="radio" data-viz="${id}" aria-checked="${id === vizStyle}">${name}</button>`).join('');
+$('vizStyles').addEventListener('click', e => { const b = e.target.closest('[data-viz]'); if (b) setViz(b.dataset.viz); });
+$('openFull').addEventListener('click', () => openFull(true));
+$('npArt').addEventListener('click', () => openFull(false));
+$('closeFull').addEventListener('click', closeFull);
+$('fsBtn').addEventListener('click', toggleFullscreen);
+$('fsBtn').hidden = !document.fullscreenEnabled;
+document.addEventListener('fullscreenchange', () => { fullEl.classList.toggle('fs', document.fullscreenElement === fullEl); });
+addEventListener('resize', () => { if (fullOpen) viz.resize(); });
 
 // The time of day moves on; the photo's grade and (if the clock is choosing) the place follow.
 setInterval(() => {
@@ -897,6 +1074,7 @@ setInterval(() => {
 
 paintScene();
 showNow(null);
+paintSeek();
 refreshMusic();
 refreshRadio();
 // Warm the other places' photos once the page is settled, so switching is instant.

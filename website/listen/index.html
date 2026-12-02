@@ -20,6 +20,8 @@
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&family=Unbounded:wght@500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="../styles.css">
 <link rel="stylesheet" href="listen.css">
+<script>window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };</script>
+<script defer src="/_vercel/insights/script.js"></script>
 </head>
 <body class="lp" data-place="office" data-when="afternoon">
 
@@ -112,14 +114,13 @@
 </footer>
 
 <div class="dock" id="dock" role="region" aria-label="Player">
-  <div class="dock-seek" id="seekRow">
-    <span id="tCur">0:00</span>
-    <input type="range" id="seek" min="0" max="1000" value="0" step="1" aria-label="Seek">
-    <span id="tDur">0:00</span>
+  <div class="dock-seek">
+    <div class="seek" id="seek" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-valuetext="0:00"><div class="seek-track"><i class="seek-buf"></i><i class="seek-fill"></i></div><i class="seek-thumb"></i><span class="seek-tip"></span></div>
+    <div class="times"><span class="t-cur">0:00</span><span class="t-dur">0:00</span></div>
   </div>
   <div class="dock-row">
     <div class="dock-now">
-      <div class="np-art" id="npArt"></div>
+      <button class="np-art" id="npArt" aria-label="Open the full view"></button>
       <div class="np-text">
         <b id="npTitle">Press play</b>
         <span id="npSub">Music for where you are</span>
@@ -131,7 +132,34 @@
       <button class="ic play" id="play" aria-label="Play"><svg class="i-play" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.9l10.4-6.5a1 1 0 0 0 0-1.8L9.5 4.6A1 1 0 0 0 8 5.5z"/></svg><svg class="i-pause" viewBox="0 0 24 24" fill="currentColor"><rect x="6.5" y="5" width="4" height="14" rx="1.2"/><rect x="13.5" y="5" width="4" height="14" rx="1.2"/></svg><i class="spin" aria-hidden="true"></i></button>
       <button class="ic" id="next" aria-label="Next"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 5h2v14h-2zM4 5.8v12.4a.8.8 0 0 0 1.2.7l9.3-6.2a.8.8 0 0 0 0-1.4L5.2 5.1A.8.8 0 0 0 4 5.8z"/></svg></button>
     </div>
-    <label class="vol"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/></svg><input type="range" id="vol" min="0" max="100" value="80" aria-label="Volume"></label>
+    <div class="vol-wrap"><label class="vol"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/></svg><input type="range" id="vol" min="0" max="100" value="80" aria-label="Volume"></label><button class="ic sm expand" id="openFull" aria-label="Full view with the visualizer (F)" title="Full view (F)"><svg class="i-grow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button></div>
+  </div>
+</div>
+
+<div class="full" id="full" role="dialog" aria-modal="true" aria-label="Now playing" hidden>
+  <div class="full-bg" id="fullBg"></div>
+  <canvas class="full-viz" id="viz" aria-hidden="true"></canvas>
+  <div class="full-top">
+    <div class="viz-styles" id="vizStyles" role="radiogroup" aria-label="Visualizer"></div>
+    <div class="full-btns">
+      <button class="ic" id="fsBtn" aria-label="Full screen" title="Full screen"><svg class="i-grow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><svg class="i-shrink" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg></button>
+      <button class="ic" id="closeFull" aria-label="Close the full view (Esc)" title="Close (Esc)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+  </div>
+  <div class="full-main big">
+    <div class="full-head">
+      <div class="full-art" id="fullArt"></div>
+      <div class="full-text"><b id="fullTitle">Press play</b><span id="fullSub"></span></div>
+    </div>
+    <div>
+      <div class="seek" id="seek2" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-valuetext="0:00"><div class="seek-track"><i class="seek-buf"></i><i class="seek-fill"></i></div><i class="seek-thumb"></i><span class="seek-tip"></span></div>
+      <div class="times"><span class="t-cur">0:00</span><span class="t-dur">0:00</span></div>
+    </div>
+    <div class="full-ctrl">
+      <button class="ic" id="prev2" aria-label="Previous"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h2v14H6zM20 5.8v12.4a.8.8 0 0 1-1.2.7L9.5 12.7a.8.8 0 0 1 0-1.4l9.3-6.2a.8.8 0 0 1 1.2.7z"/></svg></button>
+      <button class="ic play" id="play2" aria-label="Play"><svg class="i-play" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.9l10.4-6.5a1 1 0 0 0 0-1.8L9.5 4.6A1 1 0 0 0 8 5.5z"/></svg><svg class="i-pause" viewBox="0 0 24 24" fill="currentColor"><rect x="6.5" y="5" width="4" height="14" rx="1.2"/><rect x="13.5" y="5" width="4" height="14" rx="1.2"/></svg><i class="spin" aria-hidden="true"></i></button>
+      <button class="ic" id="next2" aria-label="Next"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 5h2v14h-2zM4 5.8v12.4a.8.8 0 0 0 1.2.7l9.3-6.2a.8.8 0 0 0 0-1.4L5.2 5.1A.8.8 0 0 0 4 5.8z"/></svg></button>
+    </div>
   </div>
 </div>
 
