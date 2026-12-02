@@ -1,5 +1,7 @@
 package com.sonora.player.ui.player
 
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.padding
 import android.content.Context
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -241,6 +243,10 @@ fun LiveBackdrop(
     coverShift: () -> Float = { 0f },
     prevArt: Uri? = null,
     nextArt: Uri? = null,
+    /** Which of these are radio stations: a station's art is a logo, so it's shown whole on a tile, never full-bleed. */
+    isStation: Boolean = false,
+    prevIsStation: Boolean = false,
+    nextIsStation: Boolean = false,
 ) {
     Box(modifier.fillMaxSize()) {
         // 1) Blurred, oversized copy fills the whole screen with the artwork's colours.
@@ -277,16 +283,54 @@ fun LiveBackdrop(
         ) {
             // Completely still artwork (it only moves when you push it to the next song).
             Box(Modifier.fillMaxSize().graphicsLayer { translationX = coverShift() }) {
-                Artwork(uri, Modifier.fillMaxSize(), RectangleShape)
+                if (isStation) StationArt(uri, Modifier.fillMaxSize()) else Artwork(uri, Modifier.fillMaxSize(), RectangleShape)
                 // Video artwork, when there is one, fades in over the still cover.
                 overCover()
             }
             // The neighbours wait just off either side and slide in with the swipe.
-            if (prevArt != null) Artwork(prevArt, Modifier.fillMaxSize().graphicsLayer { translationX = coverShift() - size.width }, RectangleShape)
-            if (nextArt != null) Artwork(nextArt, Modifier.fillMaxSize().graphicsLayer { translationX = coverShift() + size.width }, RectangleShape)
+            if (prevArt != null || prevIsStation) {
+                val m = Modifier.fillMaxSize().graphicsLayer { translationX = coverShift() - size.width }
+                if (prevIsStation) StationArt(prevArt, m) else Artwork(prevArt, m, RectangleShape)
+            }
+            if (nextArt != null || nextIsStation) {
+                val m = Modifier.fillMaxSize().graphicsLayer { translationX = coverShift() + size.width }
+                if (nextIsStation) StationArt(nextArt, m) else Artwork(nextArt, m, RectangleShape)
+            }
         }
         // 3) Darken the very top so the status bar and page tabs stay readable.
         Box(Modifier.fillMaxWidth().aspectRatio(2.6f).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent))))
+    }
+}
+
+/**
+ * A radio station's logo in the player. Station logos are small favicons of every shape, often with transparent or
+ * white edges: blown up to fill the screen they turn into a blurry, cropped smear. Instead the logo sits whole on a
+ * light rounded tile in the middle of the cover area, like an app icon, and the backdrop still takes its colours.
+ * Missing, broken or tiny (under 24 px) logos show the radio icon instead.
+ */
+@Composable
+private fun StationArt(uri: Uri?, modifier: Modifier) {
+    var shown by remember(uri) { mutableStateOf(false) }
+    Box(modifier, contentAlignment = androidx.compose.ui.BiasAlignment(0f, -0.12f)) {
+        Box(
+            Modifier.fillMaxWidth(0.56f).aspectRatio(1f)
+                .graphicsLayer { shadowElevation = 24.dp.toPx(); shape = RoundedCornerShape(32.dp); clip = true }
+                .background(Color(0xFFF7F5F2)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (!shown) com.sonora.player.ui.components.LIcon(
+                com.composables.icons.lucide.R.drawable.lucide_ic_radio, null, tint = Color(0xFF8A8580), size = 72.dp,
+            )
+            if (uri != null) coil3.compose.AsyncImage(
+                model = uri, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                onState = { st ->
+                    shown = st is coil3.compose.AsyncImagePainter.State.Success && st.painter.intrinsicSize.let { sz ->
+                        sz == Size.Unspecified || minOf(sz.width, sz.height) >= 24f
+                    }
+                },
+                modifier = Modifier.fillMaxSize().padding(22.dp).graphicsLayer { alpha = if (shown) 1f else 0f },
+            )
+        }
     }
 }
 

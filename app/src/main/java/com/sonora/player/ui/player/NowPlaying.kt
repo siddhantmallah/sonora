@@ -327,6 +327,9 @@ fun NowPlayingScreen(
             coverShift = deckShift,
             // Hidden, nobody can push the deck: don't load the neighbours' covers on every song change.
             prevArt = if (awake) trackSwipe.prevEntry?.artUri else null, nextArt = if (awake) trackSwipe.nextEntry?.artUri else null,
+            isStation = com.sonora.player.data.RadioIds.isRadio(state.mediaId),
+            prevIsStation = awake && com.sonora.player.data.RadioIds.isRadio(trackSwipe.prevEntry?.mediaId),
+            nextIsStation = awake && com.sonora.player.data.RadioIds.isRadio(trackSwipe.nextEntry?.mediaId),
             overCover = { if (com.sonora.player.BuildConfig.YOUTUBE) VideoArtLayer(vm, state, active = awake && pager.currentPage == 0 && !sheetOpen) },
         )
         // Visualizer / lyrics pages dim the artwork progressively as you swipe to them.
