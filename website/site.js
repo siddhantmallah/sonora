@@ -1,7 +1,8 @@
-// Radioly site: liquid hero, a goo playground you can drag, a visualizer, word-by-word lyrics, a crossfade and Recap stories.
+// Radioly site: real phones, a piece of the app made of liquid (WebGL), a visualizer, word-by-word lyrics, a crossfade, a Recap story and live feature cards.
 (() => {
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const dpr = () => Math.min(devicePixelRatio || 1, 2);
+  const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
 
   // Reveal on scroll
   const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { threshold: 0.15 });
@@ -13,92 +14,302 @@
   const watch = el => { if (el) { visible.set(el, false); vo.observe(el); } return el; };
   const onScreen = el => visible.get(el) && !document.hidden;
 
-  // ---------- Hero: drifting liquid that leans toward the pointer ----------
-  const hero = document.getElementById('heroGoo');
-  if (hero) {
-    watch(hero);
-    const cols = ['#efff1a', '#ff3d8b', '#8b5cff', '#38e1ff', '#efff1a', '#ff3d8b'];
-    const blobs = cols.map((c, i) => {
-      const s = document.createElement('span');
-      const r = 120 + (i % 3) * 60;
-      s.style.cssText = `width:${r}px;height:${r}px;--c:${c};left:${-r / 2}px;top:${-r / 2}px`;
-      hero.appendChild(s);
-      return { el: s, r, a: Math.random() * 6.28, sp: 0.00012 + Math.random() * 0.00018, ox: 0.3 + Math.random() * 0.6, oy: 0.2 + Math.random() * 0.6 };
-    });
-    let px = 0.7, py = 0.5, tx = 0.7, ty = 0.5;
-    addEventListener('pointermove', e => { tx = e.clientX / innerWidth; ty = e.clientY / innerHeight; }, { passive: true });
-    const tick = t => {
-      if (onScreen(hero) || !visible.has(hero)) {
-        px += (tx - px) * 0.04; py += (ty - py) * 0.04;
-        const w = hero.clientWidth, h = hero.clientHeight;
-        blobs.forEach((b, i) => {
-          const a = b.a + t * b.sp * (reduce ? 0 : 1);
-          const pull = i === 0 ? 0.55 : 0.12;
-          const x = (b.ox + Math.cos(a) * 0.18) * (1 - pull) + px * pull;
-          const y = (b.oy + Math.sin(a * 1.3) * 0.2) * (1 - pull) + py * pull;
-          b.el.style.transform = `translate(${x * w}px, ${y * h}px)`;
-        });
-      }
-      requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-  }
+  // ---------- Phones: a status bar drawn over the screenshot, like the real thing ----------
+  const bar = `<span>13:52</span><i class="cam"></i><span class="ico">` +
+    `<svg viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>` +
+    `<svg viewBox="0 0 16 12" fill="currentColor"><path d="M8 12 .4 3.6a11 11 0 0 1 15.2 0z"/></svg>` +
+    `<svg viewBox="0 0 27 12"><rect x=".75" y=".75" width="22" height="10.5" rx="3.2" fill="none" stroke="currentColor" stroke-width="1.5" opacity=".45"/><rect x="2.6" y="2.6" width="14.5" height="6.8" rx="1.8" fill="currentColor"/><rect x="24.2" y="4" width="2.2" height="4" rx="1" fill="currentColor" opacity=".45"/></svg></span>`;
+  document.querySelectorAll('.phone .screen').forEach(s => {
+    const b = document.createElement('div');
+    b.className = 'sbar'; b.setAttribute('aria-hidden', 'true'); b.innerHTML = bar;
+    s.appendChild(b);
+  });
 
-  // ---------- Goo playground: drag drops, they merge and spring back apart ----------
+  // ---------- Fluid: a piece of Radioly made of liquid (cards, a play button, the tab bar's highlight) ----------
+  // Every piece is two rounded boxes, a head that follows your finger and a tail that lags behind, joined with a
+  // smooth union so a dragged piece stretches, and pieces that meet melt together. Drawn in WebGL with a bevel,
+  // light and a soft shadow.
   const pg = document.getElementById('playground');
-  const layer = document.getElementById('gooLayer');
-  if (pg && layer) {
+  const cv = document.getElementById('liquid');
+  const ui = document.getElementById('lqUi');
+  if (pg && cv && ui) {
     watch(pg);
-    const spec = [['#efff1a', 120], ['#ff3d8b', 90], ['#38e1ff', 80], ['#8b5cff', 100], ['#12b886', 70]];
-    const drops = spec.map(([c, r], i) => {
-      const el = document.createElement('div');
-      el.className = 'blob';
-      el.style.cssText = `width:${r}px;height:${r}px;background:${c}`;
-      layer.appendChild(el);
-      return { el, r, x: 0, y: 0, vx: 0, vy: 0, hx: 0, hy: 0, i };
-    });
-    const home = () => {
-      const w = pg.clientWidth, h = pg.clientHeight;
-      const pts = [[0.5, 0.45], [0.22, 0.3], [0.78, 0.3], [0.25, 0.7], [0.75, 0.68]];
-      drops.forEach((d, i) => { d.hx = pts[i][0] * w; d.hy = pts[i][1] * h; if (!d.x) { d.x = d.hx; d.y = d.hy; } });
+    const N = 14;
+    const icon = {
+      heart: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.3 3 4.5 6.7 4.5c2.1 0 3.6 1.1 5.3 3 1.7-1.9 3.2-3 5.3-3 3.7 0 5.8 3.8 4.3 7.3C19.5 16.4 12 21 12 21z"/></svg>',
+      radio: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4.9 19.1a10 10 0 0 1 0-14.2M7.8 16.2a6 6 0 0 1 0-8.4M16.2 7.8a6 6 0 0 1 0 8.4M19.1 4.9a10 10 0 0 1 0 14.2"/><circle cx="12" cy="12" r="2"/></svg>',
+      replay: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>',
+      plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+      play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.9l10.4-6.5a1 1 0 0 0 0-1.8L9.5 4.6A1 1 0 0 0 8 5.5z"/></svg>',
+      home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>',
+      search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
+      library: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 4v16M10 4v16M15 5l4 15"/></svg>',
+      down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M6 13l6 6 6-6"/></svg>',
     };
-    home(); addEventListener('resize', home);
-    let grab = null, gx = 0, gy = 0;
+    const el = (cls, html) => { const d = document.createElement('div'); d.className = cls; d.innerHTML = html; ui.appendChild(d); return d; };
+    const title = el('lq-title', 'Library');
+    const pullHint = el('lq-pull', `${icon.down}Pull down`);
+    const cardSpec = [
+      ['heart', 'Liked songs', '212 songs', '#ff5c85', '#e01b52'],
+      ['radio', 'Radio', 'Live, near and far', '#34d6b4', '#0f8f7a'],
+      ['replay', 'Your Replay', 'Your year so far', '#9273ff', '#5634ea'],
+      ['plus', 'New playlist', 'Make your own mix', '#ffad5c', '#f06a2c'],
+    ];
+    const mini = el('lq-mini', '<i class="cv cv1"></i><span><b>Glass Harbour</b><small>Mira Vale</small></span>');
+    const playIcon = el('lq-play', icon.play);
+    const tabs = [['home', 'Home'], ['search', 'Search'], ['library', 'Library']].map(([k, n]) => el('lq-tab', `${icon[k]}<span>${n}</span>`));
+
+    const body = (ca, cb, rad) => ({ ca: hex(ca), cb: hex(cb), rad, hw: 0, hh: 0, hx: 0, hy: 0, k: 10,
+      head: { x: 0, y: 0, vx: 0, vy: 0 }, tail: { x: 0, y: 0, vx: 0, vy: 0 }, placed: false });
+    const cards = cardSpec.map(([ic, name, sub, ca, cb]) => Object.assign(body(ca, cb, 22), { dom: el('lq-card', `${icon[ic]}<span><b>${name}</b><small>${sub}</small></span>`) }));
+    const play = body('#f6f6f9', '#d9d9e2', 99);
+    const pill = Object.assign(body('#ffd257', '#f2a93b', 99), { tab: 2 });
+    const drop = { state: 'idle', x: 0, pull: 0, lip: { hw: 0, hh: 0, y: 0 }, ball: { y: 0, r: 0, vy: 0 } };
+    const all = [...cards, play, pill];
+
+    let W = 0, H = 0, D = 1, L = {};
+    const layout = () => {
+      const pad = 18;
+      const tabH = 62, tabTop = H - pad - tabH;
+      const miniH = 56, miniTop = tabTop - 10 - miniH;
+      const cw = (W - pad * 2 - 12) / 2;
+      const top = 62;
+      const ch = Math.max(56, Math.min(104, (miniTop - 18 - top - 12) / 2));
+      L = { pad, tabTop, tabH, miniTop, miniH, cw, ch, top };
+      cards.forEach((c, i) => {
+        c.hw = cw / 2; c.hh = ch / 2;
+        c.hx = pad + (i % 2) * (cw + 12) + cw / 2; c.hy = top + Math.floor(i / 2) * (ch + 12) + ch / 2;
+        c.dom.style.width = `${cw}px`; c.dom.style.height = `${ch}px`;
+      });
+      play.hw = play.hh = 27; play.hx = W - pad - 28; play.hy = miniTop + miniH / 2;
+      const tw = (W - pad * 2) / 3;
+      L.tw = tw;
+      pill.hw = tw / 2 - 7; pill.hh = tabH / 2 - 7; pill.hy = tabTop + tabH / 2;
+      pill.hx = pad + tw * pill.tab + tw / 2;
+      all.forEach(b => { if (!b.placed) { b.placed = true; b.head.x = b.tail.x = b.hx; b.head.y = b.tail.y = b.hy; } });
+      title.style.transform = `translate(${pad + 4}px, 20px)`;
+      pullHint.style.transform = `translate(${W - pad - 86}px, 24px)`;
+      mini.style.transform = `translate(${pad + 10}px, ${miniTop + 9}px)`;
+      tabs.forEach((t, i) => { t.style.width = `${tw}px`; t.style.transform = `translate(${pad + tw * i}px, ${tabTop + 13}px)`; });
+    };
+    const fit = () => {
+      D = dpr(); W = pg.clientWidth; H = pg.clientHeight;
+      cv.width = Math.round(W * D); cv.height = Math.round(H * D);
+      layout();
+      if (prog) gl.viewport(0, 0, cv.width, cv.height);
+    };
+
+    // ---- WebGL
+    const gl = cv.getContext('webgl', { antialias: false, alpha: false });
+    let prog = null, U = {};
+    if (gl) {
+      const vs = 'attribute vec2 a; void main(){ gl_Position = vec4(a, 0.0, 1.0); }';
+      const fs = `precision highp float;
+uniform vec2 uRes; uniform float uD;
+uniform vec4 uG[${N}]; uniform vec4 uP[${N}]; uniform vec3 uCa[${N}]; uniform vec3 uCb[${N}];
+uniform vec4 uS0; uniform vec4 uS1;
+float box(vec2 p, vec4 g, float r) { vec2 q = abs(p - g.xy) - g.zw + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
+float field(vec2 p) {
+  float d = 1e5;
+  for (int i = 0; i < ${N}; i++) {
+    if (uP[i].z <= 0.0) continue;
+    float di = box(p, uG[i], min(uP[i].x, min(uG[i].z, uG[i].w))); float k = uP[i].y;
+    float h = clamp(0.5 + 0.5 * (di - d) / k, 0.0, 1.0);
+    d = mix(di, d, h) - k * h * (1.0 - h);
+  }
+  return d;
+}
+float fieldC(vec2 p, out vec3 col) {
+  float d = 1e5; col = vec3(0.0);
+  for (int i = 0; i < ${N}; i++) {
+    if (uP[i].z <= 0.0) continue;
+    float di = box(p, uG[i], min(uP[i].x, min(uG[i].z, uG[i].w))); float k = uP[i].y;
+    vec3 ci = mix(uCa[i], uCb[i], clamp((p.x - uG[i].x + uG[i].z) / (2.0 * uG[i].z), 0.0, 1.0) * 0.6 + clamp((uG[i].y + uG[i].w - p.y) / (2.0 * uG[i].w), 0.0, 1.0) * 0.4);
+    float h = clamp(0.5 + 0.5 * (di - d) / k, 0.0, 1.0);
+    // Later pieces sit in front: their own colour inside them, blending only across the neck.
+    col = mix(col, ci, clamp(1.0 - di / k, 0.0, 1.0));
+    d = mix(di, d, h) - k * h * (1.0 - h);
+  }
+  return d;
+}
+void main() {
+  vec2 p = gl_FragCoord.xy;
+  vec2 uv = p / uRes;
+  vec3 bg = mix(vec3(0.04, 0.04, 0.06), vec3(0.075, 0.07, 0.105), uv.y);
+  // Glass: the mini player and the tab bar
+  float g0 = box(p, uS0, 20.0 * uD), g1 = box(p, uS1, 31.0 * uD);
+  float gd = min(g0, g1);
+  float ga = clamp(0.5 - gd, 0.0, 1.0);
+  vec3 glass = vec3(0.11, 0.11, 0.155) + vec3(0.05) * (1.0 - smoothstep(-1.5 * uD, 0.0, gd));
+  bg = mix(bg, glass, ga);
+  // Liquid shadow, a little below
+  float sh = field(p + vec2(0.0, 8.0 * uD));
+  bg *= 1.0 - 0.5 * (1.0 - smoothstep(-8.0 * uD, 20.0 * uD, sh));
+  vec3 col; float d = fieldC(p, col);
+  float a = clamp(0.5 - d, 0.0, 1.0);
+  if (a <= 0.0) { gl_FragColor = vec4(bg, 1.0); return; }
+  vec2 gr = vec2(field(p + vec2(1.0, 0.0)) - d, field(p + vec2(0.0, 1.0)) - d);
+  float B = 9.0 * uD;
+  float t = clamp(-d / B, 0.0, 1.0);
+  float slope = (1.0 - t) / sqrt(max(1.0 - (1.0 - t) * (1.0 - t), 0.03));
+  vec3 n = normalize(vec3(gr * slope, 1.0));
+  vec3 Ld = normalize(vec3(-0.3, 0.6, 0.75));
+  vec3 c = col * (0.84 + 0.26 * max(dot(n, Ld), 0.0));
+  vec3 Hh = normalize(Ld + vec3(0.0, 0.0, 1.0));
+  c += vec3(1.0) * pow(max(dot(n, Hh), 0.0), 70.0) * 0.5;
+  c += vec3(1.0) * 0.12 * (1.0 - n.z) * max(n.y, 0.0);
+  c *= 1.0 - 0.35 * (1.0 - n.z) * max(-n.y, 0.0);
+  gl_FragColor = vec4(mix(bg, c, a), 1.0);
+}`;
+      const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
+      try {
+        prog = gl.createProgram();
+        gl.attachShader(prog, sh(gl.VERTEX_SHADER, vs));
+        gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, fs));
+        gl.linkProgram(prog);
+        if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+        gl.useProgram(prog);
+        gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+        const loc = gl.getAttribLocation(prog, 'a');
+        gl.enableVertexAttribArray(loc);
+        gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+        ['uRes', 'uD', 'uG', 'uP', 'uCa', 'uCb', 'uS0', 'uS1'].forEach(n => { U[n] = gl.getUniformLocation(prog, n); });
+      } catch (e) { prog = null; console.warn('Liquid playground: no WebGL', e); }
+    }
+    const ctx2 = prog ? null : cv.getContext('2d');
+    fit(); addEventListener('resize', fit);
+
+    // ---- Touch
+    let grab = null, offX = 0, offY = 0, fx = 0, fy = 0, downAt = null, touched = false;
     const pos = e => { const r = pg.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+    const inBox = (b, x, y, m = 0) => Math.abs(x - b.head.x) < b.hw + m && Math.abs(y - b.head.y) < b.hh + m;
     pg.addEventListener('pointerdown', e => {
       const [x, y] = pos(e);
-      let best = null, bd = 1e9;
-      drops.forEach(d => { const dd = Math.hypot(d.x - x, d.y - y); if (dd < d.r * 0.8 && dd < bd) { bd = dd; best = d; } });
-      if (!best) { // grab the nearest anyway, it flows to the finger
-        drops.forEach(d => { const dd = Math.hypot(d.x - x, d.y - y); if (dd < bd) { bd = dd; best = d; } });
-      }
-      grab = best; gx = x; gy = y; pg.setPointerCapture(e.pointerId);
+      touched = true; downAt = [x, y]; fx = x; fy = y;
+      if (inBox(play, x, y, 6)) grab = play;
+      else if (inBox(pill, x, y, 4)) grab = pill;
+      else grab = cards.find(c => inBox(c, x, y)) || null;
+      if (grab) { offX = x - grab.head.x; offY = y - grab.head.y; }
+      else if (y < 58 && drop.state === 'idle') { drop.state = 'pull'; drop.x = x; drop.y0 = y; drop.pull = 0; }
+      pg.setPointerCapture(e.pointerId);
     });
-    pg.addEventListener('pointermove', e => { if (grab) [gx, gy] = pos(e); });
-    const drop = () => { grab = null; };
-    pg.addEventListener('pointerup', drop); pg.addEventListener('pointercancel', drop);
-    let last = performance.now();
-    const step = t => {
-      const dt = Math.min(32, t - last) / 16.67; last = t;
-      if (onScreen(pg)) {
-        drops.forEach(d => {
-          let fx, fy;
-          if (d === grab) { fx = (gx - d.x) * 0.25; fy = (gy - d.y) * 0.25; }
-          else {
-            const wob = reduce ? 0 : 6;
-            fx = (d.hx + Math.cos(t / 900 + d.i) * wob - d.x) * 0.02;
-            fy = (d.hy + Math.sin(t / 1100 + d.i * 2) * wob - d.y) * 0.02;
-          }
-          d.vx = (d.vx + fx * dt) * 0.82; d.vy = (d.vy + fy * dt) * 0.82;
-          d.x += d.vx * dt; d.y += d.vy * dt;
-          const sp = Math.min(0.35, Math.hypot(d.vx, d.vy) / 60);
-          const ang = Math.atan2(d.vy, d.vx);
-          d.el.style.transform = `translate(${d.x - d.r / 2}px, ${d.y - d.r / 2}px) rotate(${ang}rad) scale(${1 + sp}, ${1 - sp * 0.6})`;
-        });
+    pg.addEventListener('pointermove', e => {
+      [fx, fy] = pos(e);
+      if (drop.state === 'pull') {
+        drop.x += (fx - drop.x) * 0.3;
+        drop.pull = Math.max(0, fy - drop.y0);
+        if (drop.pull > 130) { drop.state = 'fall'; drop.ball.vy = 3; }
       }
-      requestAnimationFrame(step);
+    });
+    const release = () => {
+      if (grab === pill) pill.tab = Math.max(0, Math.min(2, Math.floor((fx - offX - L.pad) / L.tw)));
+      // A tap on the tab bar moves the highlight there.
+      if (!grab && downAt && Math.hypot(fx - downAt[0], fy - downAt[1]) < 8 && fy > L.tabTop && fy < L.tabTop + L.tabH) {
+        pill.tab = Math.max(0, Math.min(2, Math.floor((fx - L.pad) / L.tw)));
+      }
+      if (drop.state === 'pull') drop.state = 'back';
+      grab = null; downAt = null;
+      pill.hx = L.pad + L.tw * pill.tab + L.tw / 2;
     };
-    requestAnimationFrame(step);
+    pg.addEventListener('pointerup', release); pg.addEventListener('pointercancel', release);
+
+    // Until someone touches it, the highlight hops along the tab bar now and then.
+    let demoAt = 0;
+    const spring = (o, tx, ty, k, damp, dt) => {
+      const dm = Math.pow(damp, dt);
+      o.vx = (o.vx + (tx - o.x) * k * dt) * dm; o.vy = (o.vy + (ty - o.y) * k * dt) * dm;
+      o.x += o.vx * dt; o.y += o.vy * dt;
+    };
+    const G = new Float32Array(N * 4), P = new Float32Array(N * 4), CA = new Float32Array(N * 3), CB = new Float32Array(N * 3);
+    let last = performance.now();
+    const frame = t => {
+      const dt = Math.min(40, t - last) / 16.67; last = t;
+      if (onScreen(pg)) {
+        if (!touched && !reduce) {
+          if (!demoAt) demoAt = t + 1800;
+          if (t > demoAt) { pill.tab = (pill.tab + 2) % 3; pill.hx = L.pad + L.tw * pill.tab + L.tw / 2; demoAt = t + 2600; }
+        }
+        all.forEach(b => {
+          if (b === grab) {
+            let tx = fx - offX, ty = fy - offY;
+            if (b === pill) { tx = Math.max(L.pad + pill.hw, Math.min(W - L.pad - pill.hw, tx)); ty = Math.max(pill.hy - 70, Math.min(pill.hy, ty)); }
+            spring(b.head, tx, ty, 0.4, 0.55, dt);
+          } else spring(b.head, b.hx, b.hy, b === pill ? 0.2 : 0.13, 0.7, dt);
+          spring(b.tail, b.head.x, b.head.y, b === pill ? 0.06 : 0.085, 0.74, dt);
+          b.k += ((b === grab ? 30 : 5) - b.k) * (1 - Math.pow(0.93, dt));
+        });
+        // The drop you pull from the top: it gathers, stretches on a neck, lets go and falls into what's below.
+        const lip = drop.lip, ball = drop.ball;
+        if (drop.state === 'pull') {
+          const p = Math.min(drop.pull, 130);
+          lip.hw = 16 + p * 0.22; lip.hh = 16; lip.y = -9;
+          ball.r = 5 + p * 0.1; ball.y = Math.max(-6, Math.min(p * 0.45 - 6, L.top - ball.r - 8));
+        } else if (drop.state === 'back') {
+          ball.y += (-12 - ball.y) * 0.2 * dt; ball.r *= Math.pow(0.9, dt); lip.hw *= Math.pow(0.88, dt);
+          if (ball.r < 1) drop.state = 'idle';
+        } else if (drop.state === 'fall') {
+          ball.vy += 0.45 * dt; ball.y += ball.vy * dt;
+          lip.hh -= 0.8 * dt; lip.hw *= Math.pow(0.95, dt);
+          if (ball.y > L.top - 4) ball.r -= 1.3 * dt; // soaks into whatever it lands on
+          if (ball.r <= 0 || ball.y > H) drop.state = 'idle';
+        }
+
+        // Pack the shapes; whatever you hold goes last so it melts into the others.
+        let k = 0;
+        const put = (x, y, hw, hh, r, kk, ca, cb) => {
+          G.set([x * D, (H - y) * D, Math.max(0.5, hw) * D, Math.max(0.5, hh) * D], k * 4);
+          P.set([r * D, kk * D, 1, 0], k * 4); CA.set(ca, k * 3); CB.set(cb, k * 3); k++;
+        };
+        const putBody = b => {
+          const s = Math.hypot(b.head.x - b.tail.x, b.head.y - b.tail.y);
+          const shrink = Math.max(0.8, 1 - s / (Math.max(b.hw, b.hh) * 7));
+          put(b.tail.x, b.tail.y, b.hw * shrink, b.hh * shrink, b.rad, b.k, b.ca, b.cb);
+          put(b.head.x, b.head.y, b.hw * shrink, b.hh * shrink, b.rad, b.k, b.ca, b.cb);
+        };
+        // The drop goes first: its lip and ball melt into each other, but only barely into the cards.
+        if (drop.state !== 'idle') {
+          if (ball.r > 0.5) put(drop.x, ball.y, ball.r, ball.r, 99, 1, pill.ca, pill.cb);
+          if (lip.hh > 0) put(drop.x, lip.y, lip.hw, lip.hh, 16, drop.state === 'pull' ? 34 : 20, pill.ca, pill.cb);
+        }
+        all.filter(b => b !== grab).forEach(putBody);
+        if (grab) putBody(grab);
+        while (k < N) { P[k * 4 + 2] = 0; k++; }
+
+        if (prog) {
+          gl.uniform2f(U.uRes, cv.width, cv.height); gl.uniform1f(U.uD, D);
+          gl.uniform4fv(U.uG, G); gl.uniform4fv(U.uP, P); gl.uniform3fv(U.uCa, CA); gl.uniform3fv(U.uCb, CB);
+          const miniW = W - L.pad * 2 - 70;
+          gl.uniform4f(U.uS0, (L.pad + miniW / 2) * D, (H - L.miniTop - L.miniH / 2) * D, miniW / 2 * D, L.miniH / 2 * D);
+          gl.uniform4f(U.uS1, W / 2 * D, (H - L.tabTop - L.tabH / 2) * D, (W / 2 - L.pad) * D, L.tabH / 2 * D);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+        } else if (ctx2) { // No WebGL: the same pieces, flat
+          ctx2.setTransform(D, 0, 0, D, 0, 0);
+          ctx2.fillStyle = '#0d0d14'; ctx2.fillRect(0, 0, W, H);
+          ctx2.fillStyle = '#1c1c27';
+          ctx2.beginPath(); ctx2.roundRect(L.pad, L.miniTop, W - L.pad * 2 - 70, L.miniH, 20); ctx2.roundRect(L.pad, L.tabTop, W - L.pad * 2, L.tabH, 31); ctx2.fill();
+          all.forEach(b => {
+            const [r, g, bl] = b.ca.map(v => Math.round(v * 255));
+            ctx2.fillStyle = `rgb(${r},${g},${bl})`;
+            ctx2.beginPath(); ctx2.roundRect(b.head.x - b.hw, b.head.y - b.hh, b.hw * 2, b.hh * 2, Math.min(b.rad, b.hw, b.hh)); ctx2.fill();
+          });
+        }
+
+        // Words and icons ride on their pieces.
+        cards.forEach(c => {
+          c.dom.style.transform = `translate(${c.head.x - c.hw}px, ${c.head.y - c.hh}px)`;
+          c.dom.style.zIndex = c === grab ? '2' : '';
+          // Words under a card you've dragged over them step back, so the two labels don't pile up.
+          const over = grab && grab !== c && cards.includes(grab) && Math.abs(grab.head.x - c.head.x) < c.hw * 1.4 && Math.abs(grab.head.y - c.head.y) < c.hh * 1.4;
+          c.dom.style.opacity = over ? '0.15' : '';
+        });
+        playIcon.style.transform = `translate(${play.head.x - 10}px, ${play.head.y - 10}px)`;
+        const under = Math.floor((pill.head.x - L.pad) / L.tw);
+        tabs.forEach((tb, i) => tb.classList.toggle('on', i === under && Math.abs(pill.head.y - pill.hy) < 20));
+      }
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
   }
 
   // ---------- Visualizer: a fake but musical signal (kick, snare, a melody) ----------
@@ -120,6 +331,103 @@
     }
     return { bands: out, kick };
   };
+
+  // ---------- Listening: the visualizer follows a song from another tab, or the microphone ----------
+  // The sound only goes into an AnalyserNode in this page. It isn't played back, recorded or sent.
+  let live = null;
+  const tabBtn = document.getElementById('listenTab'), micBtn = document.getElementById('listenMic');
+  const note = document.getElementById('listenNote'), vizLabel = document.getElementById('vizLabel'), vizStop = document.getElementById('vizStop');
+  const md = navigator.mediaDevices;
+  const quietNote = note ? note.textContent : '';
+  const say = (msg, warn) => { if (!note) return; note.textContent = msg || quietNote; note.classList.toggle('warn', !!warn); };
+  const stopListening = msg => {
+    if (live) { live.stream.getTracks().forEach(tr => tr.stop()); live.ac.close().catch(() => {}); live = null; }
+    if (vizLabel) { vizLabel.textContent = '◖◗ Opus · 48 kHz · 160 kbps'; vizLabel.classList.remove('on'); }
+    if (vizStop) vizStop.hidden = true;
+    [tabBtn, micBtn].forEach(b => b && b.setAttribute('aria-pressed', 'false'));
+    say(msg, !!msg);
+  };
+  const startListening = async kind => {
+    stopListening();
+    let stream;
+    try {
+      if (kind === 'tab') {
+        // Stay on this page after picking the tab, so you can watch it move.
+        let controller;
+        if (window.CaptureController) {
+          controller = new CaptureController();
+          try { controller.setFocusBehavior('no-focus-change'); } catch {}
+        }
+        stream = await md.getDisplayMedia({
+          ...(controller ? { controller } : {}),
+          video: { displaySurface: 'browser' },
+          audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, suppressLocalAudioPlayback: false },
+          systemAudio: 'include', selfBrowserSurface: 'exclude', surfaceSwitching: 'include', preferCurrentTab: false,
+        });
+      } else {
+        stream = await md.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+      }
+    } catch (e) {
+      console.warn('Visualizer could not listen:', e && e.name, e && e.message);
+      if (e && (e.name === 'NotAllowedError' || e.name === 'AbortError')) return say(kind === 'tab' ? 'No tab was shared, so the demo keeps playing.' : 'The microphone wasn’t allowed, so the demo keeps playing.', true);
+      return say(kind === 'tab' ? 'The tab’s sound couldn’t be started. Try again, or use the microphone.' : 'The microphone couldn’t be started.', true);
+    }
+    // Only the sound is needed; drop the picture of the tab straight away.
+    stream.getVideoTracks().forEach(tr => tr.stop());
+    const audio = stream.getAudioTracks();
+    if (!audio.length) {
+      stream.getTracks().forEach(tr => tr.stop());
+      return say(kind === 'tab' ? 'That share had no sound. Pick a tab and leave “Also share tab audio” switched on. (Chrome and Edge can share tab sound; Firefox and Safari can’t yet.)' : 'No microphone was found.', true);
+    }
+    const ac = new (window.AudioContext || window.webkitAudioContext)();
+    if (ac.state === 'suspended') await ac.resume().catch(() => {});
+    const an = ac.createAnalyser();
+    an.fftSize = 2048; an.smoothingTimeConstant = 0.72; an.minDecibels = -92; an.maxDecibels = -18;
+    ac.createMediaStreamSource(new MediaStream(audio)).connect(an);
+    // Which FFT bins make each of the 48 bands, spaced like hearing is (40 Hz to 16 kHz).
+    const hz = ac.sampleRate / an.fftSize, edges = [];
+    for (let i = 0; i <= 48; i++) edges.push(Math.max(1, Math.round(40 * Math.pow(400, i / 48) / hz)));
+    live = { kind, stream, ac, an, edges, freq: new Uint8Array(an.frequencyBinCount), time: new Uint8Array(an.fftSize), avg: 0.2, kick: 0, peak: 0.5 };
+    audio[0].addEventListener('ended', () => { if (live && live.stream === stream) stopListening(); });
+    if (vizLabel) { vizLabel.textContent = kind === 'tab' ? 'Listening to your tab' : 'Listening to the microphone'; vizLabel.classList.add('on'); }
+    if (vizStop) vizStop.hidden = false;
+    (kind === 'tab' ? tabBtn : micBtn).setAttribute('aria-pressed', 'true');
+    say();
+  };
+  const liveSignal = () => {
+    const L = live;
+    L.an.getByteFrequencyData(L.freq);
+    const out = [];
+    let peak = 0;
+    for (let i = 0; i < 48; i++) {
+      const a = L.edges[i], b = Math.max(a + 1, L.edges[i + 1]);
+      let m = 0;
+      for (let j = a; j < b && j < L.freq.length; j++) m = Math.max(m, L.freq[j]);
+      // A gentle lift for the highs, which carry less energy than the bass.
+      const v = Math.min(1, (m / 255) * (0.92 + 0.22 * i / 47));
+      out.push(v); peak = Math.max(peak, v);
+    }
+    // Quiet sources (a phone near the mic) still fill the picture.
+    L.peak = Math.max(peak, L.peak * 0.996, 0.25);
+    const gain = 0.95 / L.peak;
+    for (let i = 0; i < 48; i++) out[i] = Math.pow(Math.min(1, out[i] * gain), 1.5);
+    // A kick is the low end jumping above its own recent average.
+    const low = (out[0] + out[1] + out[2] + out[3] + out[4]) / 5;
+    const hit = Math.max(0, Math.min(1, (low - L.avg * 1.12) / 0.22));
+    L.avg += (low - L.avg) * 0.04;
+    L.kick = Math.max(hit, L.kick * 0.86);
+    L.an.getByteTimeDomainData(L.time);
+    let w = 0;
+    for (let i = 0; i < L.time.length; i += 4) w = Math.max(w, Math.abs(L.time[i] - 128));
+    L.wpeak = Math.max(w, (L.wpeak || 0) * 0.995, 10);
+    return { bands: out, kick: L.kick, wave: L.time, wscale: 0.8 * 128 / L.wpeak };
+  };
+  if (md && md.getDisplayMedia && tabBtn) { tabBtn.hidden = false; tabBtn.addEventListener('click', () => live && live.kind === 'tab' ? stopListening() : startListening('tab')); }
+  else { const how = document.getElementById('listenHow'); if (how) how.textContent = 'Play a song on a speaker or another phone nearby, and let this page listen through the microphone.'; }
+  if (md && md.getUserMedia && micBtn) { micBtn.hidden = false; micBtn.addEventListener('click', () => live && live.kind === 'mic' ? stopListening() : startListening('mic')); }
+  if (vizStop) vizStop.addEventListener('click', () => stopListening());
+  if (!(md && (md.getDisplayMedia || md.getUserMedia))) { const ls = document.getElementById('listen'); if (ls) ls.hidden = true; }
+
   if (viz) {
     const ctx = viz.getContext('2d');
     const fit = () => { viz.width = viz.clientWidth * dpr(); viz.height = viz.clientHeight * dpr(); };
@@ -128,8 +436,8 @@
     const draw = t => {
       if (onScreen(viz)) {
         const W = viz.width, H = viz.height, cx = W / 2, cy = H * 0.45, R = Math.min(W, H) * 0.2;
-        const { bands, kick } = signal(reduce ? 0 : t);
-        bands.forEach((v, i) => sm[i] += (v - sm[i]) * 0.3);
+        const { bands, kick, wave, wscale } = live ? liveSignal() : signal(reduce ? 0 : t);
+        bands.forEach((v, i) => sm[i] += (v - sm[i]) * (live ? (v > sm[i] ? 0.6 : 0.22) : 0.3));
         ctx.clearRect(0, 0, W, H);
         ctx.globalCompositeOperation = 'lighter';
         if (mode === 'orb') {
@@ -171,7 +479,10 @@
             ctx.beginPath();
             for (let x = 0; x <= W; x += 4) {
               const f = x / W, b = sm[Math.floor(f * 47)];
-              const y = cy + Math.sin(f * 12 + t / (300 + k * 120) + k) * b * H * 0.22 * Math.sin(f * Math.PI);
+              // Listening: the real waveform, three slightly offset copies; otherwise a made-up one.
+              const y = wave
+                ? cy + (wave[Math.min(wave.length - 1, Math.floor(f * wave.length * 0.5) + k * 24)] - 128) / 128 * wscale * H * 0.3 * Math.sin(f * Math.PI)
+                : cy + Math.sin(f * 12 + t / (300 + k * 120) + k) * b * H * 0.22 * Math.sin(f * Math.PI);
               x ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
             }
             ctx.strokeStyle = c; ctx.globalAlpha = 0.85; ctx.lineWidth = 3 * dpr(); ctx.stroke();
@@ -236,19 +547,106 @@
     requestAnimationFrame(draw);
   }
 
-  // ---------- Recap: a deck of stories that turns ----------
-  const st = watch(document.getElementById('stories'));
-  if (st) {
-    const cards = [...st.querySelectorAll('.story')];
-    let top = 0;
-    const lay = () => cards.forEach((c, i) => {
-      const k = (i - top + cards.length) % cards.length;
-      c.style.zIndex = String(cards.length - k);
-      c.style.transform = `translateX(${k * 34}px) translateY(${k * 10}px) rotate(${k * 5 - 2}deg) scale(${1 - k * 0.06})`;
-      c.style.opacity = k > 2 ? '0' : String(1 - k * 0.18);
+  // ---------- Recap: one story, the way the app tells it ----------
+  const rc = watch(document.getElementById('rc'));
+  if (rc) {
+    const pals = [['#7C4DFF', '#FF2D6F', '#FF5A5F'], ['#0E7C86', '#2B4FD8', '#7CE0C3'], ['#FFC94D', '#FF5A5F', '#FF2D6F'], ['#4C3CFF', '#1A1240', '#7C4DFF'], ['#FF6B3D', '#8A1C4A', '#FFC94D']];
+    const DUR = 6500;
+    const slides = [...rc.querySelectorAll('.rc-slide')];
+    const segs = [...rc.querySelectorAll('.rc-seg i')];
+    const fields = [...rc.querySelectorAll('.rc-bg i')];
+    const peeks = [document.querySelector('.rc-peek.p1'), document.querySelector('.rc-peek.p2')];
+    const lum = h => { const [r, g, b] = hex(h); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+    // Like the app: the darkest of the three colours, most of the way to black.
+    const baseOf = p => { const c = p.reduce((a, b) => (lum(a) < lum(b) ? a : b)); const [r, g, b] = hex(c).map(v => Math.round(v * 255 * 0.38)); return `rgb(${r},${g},${b})`; };
+    const peekBg = p => `radial-gradient(80% 55% at 30% 28%, ${p[0]}bb, transparent 70%), radial-gradient(70% 55% at 75% 68%, ${p[1]}99, transparent 70%), radial-gradient(60% 45% at 40% 92%, ${p[2]}88, transparent 70%), ${baseOf(p)}`;
+
+    slides.forEach(s => {
+      [...s.children].forEach((c, k) => c.style.setProperty('--t', `${80 + k * 110}ms`));
+      s.querySelectorAll('.rc-rank li').forEach((li, k) => li.style.setProperty('--t', `${240 + k * 140}ms`));
     });
-    lay();
-    st.addEventListener('click', () => { top = (top + 1) % cards.length; lay(); });
-    setInterval(() => { if (onScreen(st) && !reduce) { top = (top + 1) % cards.length; lay(); } }, 2600);
+    const hours = rc.querySelector('.rc-hours');
+    if (hours) [0.34, 0.2, 0.12, 0.06, 0.04, 0.03, 0.05, 0.12, 0.28, 0.26, 0.2, 0.24, 0.3, 0.28, 0.22, 0.2, 0.26, 0.32, 0.4, 0.5, 0.62, 0.75, 0.86, 1].forEach((v, k) => {
+      const i = document.createElement('i');
+      i.style.height = `${6 + v * 94}%`; i.style.setProperty('--t', `${520 + k * 40}ms`);
+      if (k === 23) i.className = 'hi';
+      hours.appendChild(i);
+    });
+    const ring = rc.querySelector('.rc-ring');
+    if (ring) {
+      const NS = 'http://www.w3.org/2000/svg';
+      const mk = (attrs) => { const c = document.createElementNS(NS, 'circle'); Object.entries(attrs).forEach(([k, v]) => c.setAttribute(k, v)); ring.appendChild(c); return c; };
+      mk({ cx: 100, cy: 100, r: 90, fill: 'none', stroke: 'rgba(255,255,255,.14)', 'stroke-width': 1.5 });
+      for (let k = 0; k < 23; k++) {
+        const a = -Math.PI / 2 + 2 * Math.PI * k / 23;
+        mk({ cx: (100 + 90 * Math.cos(a)).toFixed(2), cy: (100 + 90 * Math.sin(a)).toFixed(2), r: 4.6, fill: '#fff', class: 'd', style: `--t:${600 + k * 60}ms` });
+      }
+    }
+    const countUp = s => s.querySelectorAll('.rc-count').forEach(el => {
+      const to = +el.dataset.to, t0 = performance.now();
+      if (reduce) { el.textContent = to.toLocaleString('en-US'); return; }
+      const step = now => {
+        const p = Math.min(1, Math.max(0, (now - t0 - 300) / 1300)), e = 1 - Math.pow(1 - p, 3);
+        el.textContent = Math.round(to * e).toLocaleString('en-US');
+        if (p < 1) requestAnimationFrame(step);
+      };
+      el.textContent = '0'; requestAnimationFrame(step);
+    });
+
+    let at = 0, elapsed = 0, held = false, started = false;
+    const show = i => {
+      at = (i + slides.length) % slides.length;
+      elapsed = 0;
+      slides.forEach((s, k) => {
+        if (k === at) { s.classList.remove('gone', 'on'); void s.offsetWidth; s.classList.add('on'); }
+        else if (s.classList.contains('on')) { s.classList.remove('on'); s.classList.add('gone'); setTimeout(() => s.classList.remove('gone'), 420); }
+      });
+      segs.forEach((g, k) => { g.classList.toggle('done', k < at); g.classList.remove('now'); });
+      void rc.offsetWidth;
+      segs[at].classList.add('now'); rc.style.setProperty('--dur', `${DUR}ms`);
+      const p = pals[at];
+      fields.forEach((f, k) => f.style.setProperty('--c', p[k]));
+      rc.style.setProperty('--base', baseOf(p));
+      peeks.forEach((el, k) => { if (el) el.style.background = peekBg(pals[(at + 1 + k) % pals.length]); });
+      countUp(slides[at]);
+    };
+    show(0);
+    rc.querySelector('.rc-tap.prev').addEventListener('click', () => show(at - 1));
+    rc.querySelector('.rc-tap.next').addEventListener('click', () => show(at + 1));
+    // Holding a story pauses it, like in the app.
+    rc.addEventListener('pointerdown', () => { held = true; });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => rc.addEventListener(ev, () => { held = false; }));
+    let last = performance.now();
+    const loop = now => {
+      const dt = now - last; last = now;
+      const live = onScreen(rc);
+      if (live && !started) { started = true; show(0); }
+      const run = live && !held && !reduce;
+      rc.classList.toggle('held', !run);
+      if (run) { elapsed += dt; if (elapsed >= DUR) show(at + 1); }
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+  }
+
+  // ---------- Feature cards: small live bits ----------
+  const fm = watch(document.querySelector('.mini.formats'));
+  if (fm && !reduce) {
+    const chips = [...fm.querySelectorAll('span')];
+    let k = 0;
+    setInterval(() => { if (!onScreen(fm)) return; chips[k].classList.remove('on'); k = (k + 1) % chips.length; chips[k].classList.add('on'); }, 1400);
+  }
+  const sl = watch(document.querySelector('.mini.sleep'));
+  if (sl) {
+    const arc = sl.querySelector('.sleep-arc'), txt = sl.querySelector('.sleep-t b');
+    const TOTAL = 18 * 60;
+    let rem = TOTAL;
+    const paint = () => {
+      const s = Math.max(0, Math.ceil(rem));
+      txt.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+      arc.style.strokeDashoffset = String(100 * (1 - rem / TOTAL));
+    };
+    paint();
+    if (!reduce) setInterval(() => { if (!onScreen(sl)) return; rem -= 2.4; if (rem <= 0) rem = TOTAL; paint(); }, 100);
   }
 })();
