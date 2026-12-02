@@ -354,7 +354,7 @@ class PlayerConnection(private val context: Context) {
         )
     }
 
-    /** Sends Sonora's audio to [deviceId] (an AudioDeviceInfo id), or back to automatic with -1. */
+    /** Sends Radioly's audio to [deviceId] (an AudioDeviceInfo id), or back to automatic with -1. */
     fun setOutputDevice(deviceId: Int) = withController {
         it.sendCustomCommand(
             SessionCommand(Commands.SET_OUTPUT, Bundle.EMPTY),

@@ -5,7 +5,7 @@ import com.sonora.player.data.db.ExternalPlayEntity
 import com.sonora.player.data.db.PlayEventEntity
 import java.util.Calendar
 
-/** One listen from any source (Sonora itself or an imported service). */
+/** One listen from any source (Radioly itself or an imported service). */
 data class Listen(
     val key: String,
     val title: String,

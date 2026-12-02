@@ -34,7 +34,7 @@ import kotlin.math.sin
 
 /**
  * Pull to refresh as liquid: pulling down draws a drop out of the top edge on a neck that thins as you pull; past
- * the point of no return it snaps free (with a tick) and spins while Sonora refreshes, then pours back up.
+ * the point of no return it snaps free (with a tick) and spins while Radioly refreshes, then pours back up.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

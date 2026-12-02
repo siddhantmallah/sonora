@@ -18,8 +18,8 @@ import kotlinx.coroutines.launch
 
 /**
  * The player the media session (and so the system's now-playing card, the Now Bar, the lock screen, cars and
- * watches) sees. It's Sonora's player, except that the line under the title can be swapped for the lyric being sung,
- * what's up next (with that song's cover), the album, or picks for you. Sonora's own screens read the real song info
+ * watches) sees. It's Radioly's player, except that the line under the title can be swapped for the lyric being sung,
+ * what's up next (with that song's cover), the album, or picks for you. Radioly's own screens read the real song info
  * from the media item, so they never see the swap.
  */
 @OptIn(UnstableApi::class)
@@ -27,7 +27,7 @@ class InfoPlayer(player: Player) : ForwardingSimpleBasePlayer(player) {
     var overlay: ((MediaMetadata) -> MediaMetadata)? = null
         private set
 
-    /** Sonora's own player underneath (real song info, never the swapped line). */
+    /** Radioly's own player underneath (real song info, never the swapped line). */
     val inner: Player get() = player
 
     fun show(f: ((MediaMetadata) -> MediaMetadata)?) {

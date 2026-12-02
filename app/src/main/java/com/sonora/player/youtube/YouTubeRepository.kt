@@ -38,9 +38,12 @@ object YtBrowse {
 }
 
 /** Everything YouTube Music: browsing, search, radio, likes, account and stream resolution. */
+// False in the Play build: every network call below returns nothing there, so R8 drops InnerTube entirely.
+private const val YT = com.sonora.player.BuildConfig.YOUTUBE
+
 class YouTubeRepository(private val context: Context, http: OkHttpClient, private val scope: CoroutineScope) {
     val auth = YouTubeAuth(context)
-    private val api = InnerTube(http, auth)
+    private val api by lazy { if (YT) InnerTube(http, auth) else throw IllegalStateException("No YouTube in this build") }
     val resolver: StreamResolver by lazy { StreamResolver(http) }
 
     // Metadata of every YouTube song we've shown, so queues survive restarts and notifications have titles.
@@ -105,6 +108,7 @@ class YouTubeRepository(private val context: Context, http: OkHttpClient, privat
     private suspend fun parse(root: JSONObject): YtPage = withContext(Dispatchers.Default) { YtParser.page(root) }
 
     suspend fun home(): YtPage {
+        if (!YT) return YtPage()
         var page = parse(api.browse(YtBrowse.HOME))
         // The home feed arrives in pages; pull a couple more for a richer screen.
         repeat(2) {
@@ -123,6 +127,7 @@ class YouTubeRepository(private val context: Context, http: OkHttpClient, privat
      * when there is one, otherwise the daily top chart. Cached for 3 hours.
      */
     suspend fun topSongs(country: String, count: Int = 10): List<YtSong> {
+        if (!YT) return emptyList()
         charts[country]?.let { (at, list) -> if (System.currentTimeMillis() - at < 3 * 3_600_000L && list.isNotEmpty()) return list }
         val page = parse(api.browse(YtBrowse.CHARTS, country = country))
         val lists = page.shelves.flatMap { it.items }.filterIsInstance<YtCollection>()
@@ -135,18 +140,18 @@ class YouTubeRepository(private val context: Context, http: OkHttpClient, privat
         return songs
     }
 
-    suspend fun browse(browseId: String): YtPage = parse(api.browse(browseId)).also { remember(it.allSongs) }
+    suspend fun browse(browseId: String): YtPage = if (!YT) YtPage() else parse(api.browse(browseId)).also { remember(it.allSongs) }
 
-    suspend fun more(token: String): YtPage = parse(api.browseContinuation(token)).also { remember(it.allSongs) }
+    suspend fun more(token: String): YtPage = if (!YT) YtPage() else parse(api.browseContinuation(token)).also { remember(it.allSongs) }
 
     suspend fun search(query: String, filter: YtSearchFilter): YtPage =
-        parse(api.search(query, filter.params)).also { remember(it.allSongs) }
+        if (!YT) YtPage() else parse(api.search(query, filter.params)).also { remember(it.allSongs) }
 
     suspend fun searchMore(token: String, filter: YtSearchFilter): YtPage =
-        parse(api.searchContinuation(token, filter.params)).also { remember(it.allSongs) }
+        if (!YT) YtPage() else parse(api.searchContinuation(token, filter.params)).also { remember(it.allSongs) }
 
     suspend fun suggestions(query: String): List<String> =
-        runCatching { YtParser.suggestions(api.suggestions(query)) }.getOrDefault(emptyList())
+        if (!YT) emptyList() else runCatching { YtParser.suggestions(api.suggestions(query)) }.getOrDefault(emptyList())
 
     // Song → its official video (or none), so a song looks it up once per run.
     private val videoArt = object : LinkedHashMap<String, Any>(64, 0.75f, true) {
@@ -159,6 +164,7 @@ class YouTubeRepository(private val context: Context, http: OkHttpClient, privat
      */
     suspend fun videoArt(title: String, artist: String, durationSec: Int): VideoArt? {
         // The length is part of it: a radio edit and the album cut share a title, but only one can follow the video.
+        if (!YT) return null
         val key = "${title.lowercase()}|${artist.lowercase()}|$durationSec"
         synchronized(videoArt) { videoArt[key] }?.let { return it as? VideoArt }
         val root = api.search("$title $artist", YtSearchFilter.VIDEOS.params)
@@ -171,6 +177,7 @@ class YouTubeRepository(private val context: Context, http: OkHttpClient, privat
 
     /** "Song radio": YouTube Music's endless queue of similar tracks. */
     suspend fun radio(videoId: String, playlistId: String? = null): List<YtSong> {
+        if (!YT) return emptyList()
         val root = api.next(videoId, playlistId)
         val songs = withContext(Dispatchers.Default) { YtParser.shelves(root).flatMap { it.songs }.distinctBy { it.videoId } }
         remember(songs)
@@ -180,12 +187,13 @@ class YouTubeRepository(private val context: Context, http: OkHttpClient, privat
     // ------------------------------------------------------------ account
 
     fun onSignedIn(cookie: String) {
+        if (!YT) return
         auth.saveCookie(cookie)
         scope.launch { refreshAccount() }
     }
 
     suspend fun refreshAccount() {
-        if (!auth.signedIn.value) return
+        if (!YT || !auth.signedIn.value) return
         runCatching { YtParser.account(api.accountMenu()) }
             .onSuccess { it?.let(auth::saveAccount) }
             .onFailure { Log.w("SonoraYT", "account menu failed", it) }
@@ -204,7 +212,7 @@ class YouTubeRepository(private val context: Context, http: OkHttpClient, privat
     }
 
     suspend fun setLiked(videoId: String, liked: Boolean) {
-        if (!auth.signedIn.value) return
+        if (!YT || !auth.signedIn.value) return
         // Keep the stored list in step right away; YouTube confirms on the next sync.
         val cur = _liked.value
         _liked.value = if (liked) listOfNotNull(song(videoId)) + cur.filter { it.videoId != videoId } else cur.filter { it.videoId != videoId }
@@ -217,7 +225,7 @@ class YouTubeRepository(private val context: Context, http: OkHttpClient, privat
      * page couldn't be read, so a hiccup never wipes (or cuts short) the stored list.
      */
     suspend fun syncLiked(): List<YtSong>? {
-        if (!auth.signedIn.value) return null
+        if (!YT || !auth.signedIn.value) return null
         val first = runCatching { parse(api.browse(YtBrowse.LIKED_SONGS)) }
             .onFailure { Log.w("SonoraYT", "liked songs failed", it) }.getOrNull() ?: return null
         var page = first

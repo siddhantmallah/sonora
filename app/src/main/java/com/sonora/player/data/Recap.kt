@@ -19,7 +19,7 @@ data class RecapSong(
     val minutes: Int,
     /** When you first played it this year. */
     val firstAt: Long,
-    /** Its latest Sonora listen (phone song or YouTube Music), to play it again; null for songs only heard in other apps. */
+    /** Its latest Radioly listen (phone song or YouTube Music), to play it again; null for songs only heard in other apps. */
     val event: PlayEventEntity?,
 )
 
@@ -53,7 +53,7 @@ data class Personality(val title: String, val line: String)
 /**
  * How closely a listen from the YouTube Music account history is dated. The history only groups songs under
  * shelves like "Today", "Last week" or "October", so a listen is known to the day, to the week, to the month, or
- * only roughly (a shelf title Sonora can't read).
+ * only roughly (a shelf title Radioly can't read).
  */
 enum class Dated { DAY, WEEK, MONTH, ROUGH }
 
@@ -73,7 +73,7 @@ data class BigDay(val day: Long, val minutes: Int, val song: RecapSong?)
 data class SeasonSong(val quarter: Int, val song: RecapSong, val plays: Int)
 
 /**
- * Your year in music, worked out from everything Sonora knows: its own listening history, listens imported from
+ * Your year in music, worked out from everything Radioly knows: its own listening history, listens imported from
  * other apps (Spotify, Last.fm, Takeout…) and your YouTube Music account history. Everything here is plain data,
  * built once off the main thread when the Recap opens; nothing about it leaves the phone.
  */
@@ -109,7 +109,7 @@ data class Recap(
     /** Artists played for the very first time this year, and the ones you played most of them. */
     val newArtists: Int,
     val discoveries: List<RecapArtist>,
-    /** False when Sonora's records start this year, so "new" means "new to Sonora". */
+    /** False when Radioly's records start this year, so "new" means "new to Radioly". */
     val historyBefore: Boolean,
     val personality: Personality,
     /** Where the listening came from (source → minutes), biggest first. */
@@ -128,16 +128,16 @@ data class Recap(
     val biggestDay: BigDay?,
     /** The most played song of each quarter so far (null for a quarter with nothing in it), January–March first. */
     val seasons: List<SeasonSong?>,
-    /** Songs heard for the very first time this year (anywhere Sonora knows of), and the one you played most. */
+    /** Songs heard for the very first time this year (anywhere Radioly knows of), and the one you played most. */
     val newSongs: Int,
     val bestFind: RecapSong?,
-    /** Songs started in Sonora this year, and how many of them you skipped. */
+    /** Songs started in Radioly this year, and how many of them you skipped. */
     val started: Int,
     val skipped: Int,
     /** In how many of the year's months so far you played your top artist, and how many months that is. */
     val topArtistMonths: Int,
     val monthsSoFar: Int,
-    /** YouTube Music account-history listens that counted this year (played outside Sonora). */
+    /** YouTube Music account-history listens that counted this year (played outside Radioly). */
     val accountListens: Int,
     // ---- A song for each story to play while it's on screen
     val artistSong: RecapSong?,
@@ -167,7 +167,7 @@ object RecapEngine {
      * Dates the YouTube Music account history as closely as its shelves allow. [shelves] are the history page's
      * shelves in order (newest first), each a title ("Today", "Yesterday", "This week", "Last week", "Last month",
      * a month like "October" or "October 2025", or a year) and its songs. "Today" and "Yesterday" are known to the
-     * day; weeks to the week; months to the month. A title Sonora can't read keeps the old rough guess (a few weeks
+     * day; weeks to the week; months to the month. A title Radioly can't read keeps the old rough guess (a few weeks
      * ago), which still counts toward totals but not toward any date.
      */
     fun datedHistory(shelves: List<Pair<String, List<PlayEventEntity>>>, now: Long = System.currentTimeMillis()): List<AccountListen> {
@@ -251,11 +251,11 @@ object RecapEngine {
     /**
      * Builds the Recap for the year [now] falls in.
      *
-     * [own] and [external] are all of Sonora's history and all imported listens (all time: "new artists" needs to
+     * [own] and [external] are all of Radioly's history and all imported listens (all time: "new artists" needs to
      * know what came before this year). [ytAccount] is the YouTube Music account history, dated by [datedHistory]:
      * its listens count toward totals, songs and artists; the ones known to the day also toward active days, the
      * streak, the week and your biggest day; the ones known to the week or month toward months, seasons and loyalty.
-     * They never count toward hours or the first song of the year, and a listen Sonora already has isn't counted twice.
+     * They never count toward hours or the first song of the year, and a listen Radioly already has isn't counted twice.
      */
     fun compute(
         own: List<PlayEventEntity>,
@@ -265,12 +265,12 @@ object RecapEngine {
     ): Recap {
         val year = yearOf(now)
         val start = yearStart(year)
-        // Sonora's own listens and the imported ones, merged the same way Insights merges them.
+        // Radioly's own listens and the imported ones, merged the same way Insights merges them.
         val all = InsightsEngine.listens(own, external)
         val timed = all.filter { it.at in start..now }
 
-        // The account history, minus what Sonora already has: a song Sonora played since the shelf's window began is
-        // that same listen (Sonora's YouTube plays show up there too) or the account shows a later one anyway.
+        // The account history, minus what Radioly already has: a song Radioly played since the shelf's window began is
+        // that same listen (Radioly's YouTube plays show up there too) or the account shows a later one anyway.
         val ownLatest = HashMap<String, Long>()
         for (e in own) { val p = ownLatest[e.mediaId]; if (p == null || e.playedAt > p) ownLatest[e.mediaId] = e.playedAt }
         val account = ytAccount
@@ -294,7 +294,7 @@ object RecapEngine {
         val heardDay = heardTimed + dayDated
         val heardDated = heardTimed + monthDated
 
-        // Sonora's latest listen of each song (to play it again), and covers to lend to imported listens.
+        // Radioly's latest listen of each song (to play it again), and covers to lend to imported listens.
         val eventById = HashMap<String, PlayEventEntity>()
         for (e in own.asSequence() + ytAccount.asSequence().map { it.event }) {
             val prev = eventById[e.mediaId]
@@ -445,7 +445,7 @@ object RecapEngine {
             BigDay(dayMillis(doy), min.toInt(), heardByDay[doy]?.let { topOf(it)?.first })
         }
 
-        // ---- On repeat: the most plays of one song in a single day (Sonora's and imported listens, known to the minute)
+        // ---- On repeat: the most plays of one song in a single day (Radioly's and imported listens, known to the minute)
         val onRepeat = heardTimed.groupBy { cal.timeInMillis = it.at; cal.get(Calendar.DAY_OF_YEAR) to key(it) }
             .maxWithOrNull(compareBy<Map.Entry<Pair<Int, String>, List<Listen>>> { it.value.size }.thenBy { g -> g.value.sumOf { it.ms } })
             ?.takeIf { it.value.size >= 3 }
@@ -455,7 +455,7 @@ object RecapEngine {
         val first = heardTimed.minByOrNull { it.at }
         val firstSong = first?.let { songEntries[key(it)] }
 
-        // ---- Discoveries: artists and songs whose very first listen (anywhere Sonora knows of) is this year. The
+        // ---- Discoveries: artists and songs whose very first listen (anywhere Radioly knows of) is this year. The
         // account history reaches back past this year too, so it helps tell what's really new.
         val firstEver = HashMap<String, Long>()
         val firstEverSong = HashMap<String, Long>()
@@ -487,7 +487,7 @@ object RecapEngine {
             .filter { l -> splitArtists(l.artist).any { it == topName } }
             .map { cal.timeInMillis = it.at; cal.get(Calendar.MONTH) }.toSet().size
 
-        // ---- Skips: only Sonora knows what you skipped
+        // ---- Skips: only Radioly knows what you skipped
         val ownYear = own.filter { it.playedAt in start..now }
 
         // ---- A song for each story
@@ -543,7 +543,7 @@ object RecapEngine {
     ): Personality {
         if (plays == 0) return Personality(
             "Just getting started",
-            "Sonora hasn't heard much from you in $year yet. Play a few songs and this fills in as you go.",
+            "Radioly hasn't heard much from you in $year yet. Play a few songs and this fills in as you go.",
         )
         if (plays < FEW) return Personality(
             "Just getting started",

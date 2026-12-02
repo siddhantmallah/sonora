@@ -59,9 +59,9 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
- * The liquid island: one living drop at the top of Sonora that swells to say what just happened (headphones
+ * The liquid island: one living drop at the top of Radioly that swells to say what just happened (headphones
  * connected, offline, a download done, the sleep timer…) and draws back into a dot when it's done. It replaces
- * Android's toasts inside the app; with Sonora in the background, [say] falls back to a toast.
+ * Android's toasts inside the app; with Radioly in the background, [say] falls back to a toast.
  */
 object Island {
     data class Msg(
@@ -79,7 +79,7 @@ object Island {
     /** True while an island can be seen (the app is on screen). */
     @Volatile internal var hostVisible = false
 
-    /** Shows [text] in the island (or as a toast when Sonora isn't on screen). Safe from any thread. */
+    /** Shows [text] in the island (or as a toast when Radioly isn't on screen). Safe from any thread. */
     fun show(
         text: String,
         @DrawableRes icon: Int? = null,

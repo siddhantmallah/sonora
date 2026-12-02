@@ -127,7 +127,7 @@ class MainActivity : ComponentActivity() {
 
     private val vm: MainViewModel by viewModels { viewModelFactory { initializer { MainViewModel(container) } } }
     private val openPlayer = mutableStateOf(false)
-    /** True while Sonora is the small Map-mode window (picture-in-picture). */
+    /** True while Radioly is the small Map-mode window (picture-in-picture). */
     private val inMapMode = mutableStateOf(false)
 
     private val pipReceiver = object : android.content.BroadcastReceiver() {
@@ -243,7 +243,7 @@ class MainActivity : ComponentActivity() {
                     if (inMapMode.value) com.sonora.player.ui.drive.MapModeWindow(vm)
                     // Offers a newer release from GitHub (checked quietly, at most every few hours).
                     else {
-                        com.sonora.player.ui.components.UpdatePrompt(vm.c.updater)
+                        if (com.sonora.player.BuildConfig.SELF_UPDATE) com.sonora.player.ui.components.UpdatePrompt(vm.c.updater)
                         // After an update: what's new and what's fixed (offered by a bubble on Home).
                         com.sonora.player.ui.components.WhatsNewHost()
                     }
@@ -323,6 +323,9 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/** False in the Play build: no YouTube Music, downloads or sign-in there. */
+private const val YT = com.sonora.player.BuildConfig.YOUTUBE
+
 object Routes {
     const val HOME = "home"
     const val LIBRARY = "library"
@@ -337,6 +340,7 @@ object Routes {
     const val CONNECTIONS = "connections"
     const val DRIVE = "drive"
     const val RECAP = "recap"
+    const val RADIO = "radio"
 }
 
 /** A place to open, from the now-playing pill or a launcher shortcut: lyrics, queue, album, foryou, search, liked, aod, shuffle. */
@@ -364,17 +368,23 @@ class UiActions(
     fun equalizer() = nav.navigate(Routes.EQUALIZER)
     fun back() = nav.popBackStack()
     fun albumOf(song: Song) = album(song.albumId)
-    fun yt(browseId: String) = nav.navigate("yt/${Uri.encode(browseId)}")
-    fun ytLogin() = nav.navigate(Routes.YT_LOGIN)
+    // YouTube pages exist only in the GitHub build; the Play build never offers them, and these do nothing there.
+    fun yt(browseId: String) { if (YT) nav.navigate("yt/${Uri.encode(browseId)}") }
+    fun ytLogin() { if (YT) nav.navigate(Routes.YT_LOGIN) }
     fun settings() = nav.navigate(Routes.SETTINGS) { launchSingleTop = true }
-    fun youtubeTab() = nav.navigate(Routes.YOUTUBE) {
-        popUpTo(Routes.HOME) { saveState = true }
-        launchSingleTop = true
-        restoreState = true
+    fun youtubeTab() {
+        if (!YT) return
+        nav.navigate(Routes.YOUTUBE) {
+            popUpTo(Routes.HOME) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
     }
     fun searchYouTube() = tab(Routes.SEARCH)
     fun liked() = nav.navigate(Routes.LIKED)
-    fun downloads() = nav.navigate(Routes.DOWNLOADS)
+    fun downloads() { if (YT) nav.navigate(Routes.DOWNLOADS) }
+    /** Internet radio: favourites, genres, stations near you (both builds). */
+    fun radio() = nav.navigate(Routes.RADIO) { launchSingleTop = true }
     fun replay() = nav.navigate(Routes.REPLAY)
     fun connections() = nav.navigate(Routes.CONNECTIONS)
     fun drive() = nav.navigate(Routes.DRIVE)
@@ -641,7 +651,7 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
                         Box(Modifier.fillMaxSize().padding(bottom = padding.calculateBottomPadding()), contentAlignment = Alignment.Center) {
                             EmptyState(
                                 L.drawable.lucide_ic_folder_open, "Allow access to your music",
-                                "Sonora plays the songs stored on this phone. Nothing leaves your device.",
+                                "Radioly plays the songs stored on this phone. Nothing leaves your device.",
                             ) { com.sonora.player.ui.components.AppButton(onClick = requestPermissions) { Text("Allow access") } }
                         }
                     } else {
@@ -778,15 +788,18 @@ private fun AppNavHost(nav: NavHostController, actions: UiActions, modifier: Mod
         page(Routes.SEARCH) { LaunchedEffect(Unit) { actions.tab(Routes.SEARCH) } }
         page(Routes.SETTINGS) { SettingsScreen(vm, actions) }
         page(Routes.EQUALIZER) { EqualizerScreen(vm, actions) }
-        page(Routes.YOUTUBE) { YouTubeScreen(vm, actions) }
-        page(Routes.YT_LOGIN) { YtLoginScreen(vm, actions) }
+        if (YT) {
+            page(Routes.YOUTUBE) { YouTubeScreen(vm, actions) }
+            page(Routes.YT_LOGIN) { YtLoginScreen(vm, actions) }
+            page(Routes.DOWNLOADS) { com.sonora.player.ui.screens.DownloadsScreen(vm, actions) }
+            page("yt/{id}") { YtBrowseScreen(vm, it.arguments?.getString("id").orEmpty(), actions) }
+        }
+        page(Routes.RADIO) { com.sonora.player.ui.radio.RadioScreen(vm, actions) }
         page(Routes.LIKED) { com.sonora.player.ui.screens.LikedScreen(vm, actions) }
-        page(Routes.DOWNLOADS) { com.sonora.player.ui.screens.DownloadsScreen(vm, actions) }
         page(Routes.REPLAY) { com.sonora.player.ui.screens.ReplayScreen(vm, actions) }
         page(Routes.CONNECTIONS) { com.sonora.player.ui.screens.ConnectionsScreen(vm, actions) }
         page(Routes.DRIVE) { com.sonora.player.ui.drive.DriveScreen(vm, actions) }
         page(Routes.RECAP) { com.sonora.player.ui.recap.RecapScreen(vm, actions) }
-        page("yt/{id}") { YtBrowseScreen(vm, it.arguments?.getString("id").orEmpty(), actions) }
         page("album/{id}", listOf(navArgument("id") { type = NavType.LongType })) {
             AlbumScreen(vm, it.arguments?.getLong("id") ?: 0, actions)
         }
@@ -1104,7 +1117,7 @@ private fun rememberSongProgress(state: PlayerState, connection: PlayerConnectio
     }
 }
 
-/** The artwork's first colourful shade (or Sonora's accent): the progress line and the ring in the dock's moat. */
+/** The artwork's first colourful shade (or Radioly's accent): the progress line and the ring in the dock's moat. */
 @Composable
 private fun rememberArtAccent(uri: android.net.Uri?): androidx.compose.runtime.State<androidx.compose.ui.graphics.Color> {
     val accent = MaterialTheme.colorScheme.primary

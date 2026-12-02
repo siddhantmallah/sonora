@@ -150,7 +150,7 @@ interface LyricsDao {
     suspend fun delete(id: Long)
 }
 
-/** A listen imported from another music service (Spotify, Apple Music, Last.fm…), kept apart from Sonora's own history. */
+/** A listen imported from another music service (Spotify, Apple Music, Last.fm…), kept apart from Radioly's own history. */
 @Entity(tableName = "external_plays", indices = [Index("source"), Index("playedAt")])
 data class ExternalPlayEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,

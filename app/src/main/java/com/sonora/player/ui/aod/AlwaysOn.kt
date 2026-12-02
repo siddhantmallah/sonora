@@ -74,7 +74,7 @@ import java.util.Date
 import kotlin.random.Random
 
 /**
- * Sonora's always-on face: a big clock, the song and the line being sung, on pure black so an OLED screen stays
+ * Radioly's always-on face: a big clock, the song and the line being sung, on pure black so an OLED screen stays
  * almost entirely off. Everything drifts a few pixels every minute so nothing burns in. Used both as an Activity (from
  * the player or Settings) and as Android's screen saver while charging ([SonoraDream]).
  */
@@ -270,7 +270,7 @@ class AlwaysOnActivity : ComponentActivity() {
     }
 }
 
-/** The same face as Android's screen saver (Settings → Display → Screen saver → Sonora), shown while charging or docked. */
+/** The same face as Android's screen saver (Settings → Display → Screen saver → Radioly), shown while charging or docked. */
 class SonoraDream : DreamService(), LifecycleOwner, SavedStateRegistryOwner {
     private val registry = LifecycleRegistry(this)
     private val saved = SavedStateRegistryController.create(this)

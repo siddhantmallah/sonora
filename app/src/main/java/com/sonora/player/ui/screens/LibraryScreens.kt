@@ -403,7 +403,7 @@ private fun FoldersTab(vm: MainViewModel, actions: UiActions) {
         com.sonora.player.ui.components.AppDialog(
             onDismissRequest = { hiding = null },
             title = { Text("Hide “${path.substringAfterLast('/')}”?") },
-            text = { Text("Songs in this folder and its subfolders won't appear in Sonora. Files are not deleted. Undo any time in Settings → Hidden folders.") },
+            text = { Text("Songs in this folder and its subfolders won't appear in Radioly. Files are not deleted. Undo any time in Settings → Hidden folders.") },
             confirmButton = { com.sonora.player.ui.components.AppButton(small = true, onClick = { vm.c.settings.excludeFolder(path, true); hiding = null }) { Text("Hide") } },
             dismissButton = { com.sonora.player.ui.components.AppButton(small = true, solid = false, onClick = { hiding = null }) { Text("Cancel") } },
         )
@@ -430,7 +430,8 @@ private fun PlaylistsTab(vm: MainViewModel, actions: UiActions) {
             val dls by vm.downloadedTracks.collectAsStateWithLifecycle()
             val tiles = listOf(
                 ShortcutItem("Liked songs", null, liked = true, sub = if (liked.isEmpty()) "Tap ♥ on a song" else songCount(liked.size)) { actions.liked() },
-                ShortcutItem("Downloads", null, icon = L.drawable.lucide_ic_circle_arrow_down, sub = if (dls.isEmpty()) "Play without signal" else songCount(dls.size)) { actions.downloads() },
+                if (com.sonora.player.BuildConfig.YOUTUBE) ShortcutItem("Downloads", null, icon = L.drawable.lucide_ic_circle_arrow_down, sub = if (dls.isEmpty()) "Play without signal" else songCount(dls.size)) { actions.downloads() }
+                else ShortcutItem("Radio", null, icon = L.drawable.lucide_ic_radio, sub = "Live stations, near and far") { actions.radio() },
                 ShortcutItem("Your Replay", null, replay = true, sub = "Your listening, looked back") { actions.replay() },
                 ShortcutItem("New playlist", null, icon = L.drawable.lucide_ic_plus, sub = if (playlists.isEmpty()) "Make your own mix" else "${playlists.size} so far") { creating = true },
             )
@@ -459,7 +460,7 @@ private fun PlaylistsTab(vm: MainViewModel, actions: UiActions) {
                 }
             }
         }
-        if (signedIn) {
+        if (com.sonora.player.BuildConfig.YOUTUBE && signedIn) {
             item {
                 com.sonora.player.ui.components.SectionHeader("YouTube Music")
                 Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -496,7 +497,7 @@ private fun PlaylistsTab(vm: MainViewModel, actions: UiActions) {
                     }
                 }
             }
-        } else {
+        } else if (com.sonora.player.BuildConfig.YOUTUBE) {
             item {
                 ListRow("Connect YouTube Music", "Sign in to see your playlists here", null, fallback = L.drawable.lucide_ic_log_in) { actions.ytLogin() }
             }
@@ -708,7 +709,7 @@ fun ArtistScreen(vm: MainViewModel, name: String, actions: UiActions) {
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
     HeroStatusBar(list)
     if (artist == null) {
-        MissingPage("No songs by $name on your phone", "Search YouTube Music to hear more from them.", actions, search = true)
+        MissingPage("No songs by $name on your phone", if (com.sonora.player.BuildConfig.YOUTUBE) "Search YouTube Music to hear more from them." else "Search to find them, or a station that plays them.", actions, search = true)
         return
     }
     val tracks = remember(artist) { artist.songs.map { com.sonora.player.data.Track.Local(it) } }
@@ -994,7 +995,7 @@ private fun songCount(n: Int) = if (n == 1) "1 song" else "$n songs"
 private fun tileColours(item: ShortcutItem): List<Color> = when {
     item.liked -> listOf(Color(0xFFFF5E7E), Color(0xFFE0123F))
     item.replay -> listOf(Color(0xFF9D7BFF), Color(0xFF5B2EE0))
-    item.icon == L.drawable.lucide_ic_circle_arrow_down -> listOf(Color(0xFF2FD3B4), Color(0xFF0B8C7E))
+    item.icon == L.drawable.lucide_ic_circle_arrow_down || item.icon == L.drawable.lucide_ic_radio -> listOf(Color(0xFF2FD3B4), Color(0xFF0B8C7E))
     else -> listOf(Color(0xFFFFB054), Color(0xFFF2672E))
 }
 

@@ -72,7 +72,7 @@ import java.text.DateFormat
 import java.util.Date
 import com.composables.icons.lucide.R as L
 
-/** Set by MainActivity: shrink Sonora into a picture-in-picture window (Map mode). */
+/** Set by MainActivity: shrink Radioly into a picture-in-picture window (Map mode). */
 var enterMapMode: (() -> Unit)? = null
 /** Whether leaving the app should automatically switch to Map mode (true while Driving mode is open). */
 var autoMapMode: Boolean = false
@@ -123,7 +123,7 @@ fun DriveScreen(vm: MainViewModel, actions: UiActions) {
         if (r.resultCode == Activity.RESULT_OK && !text.isNullOrBlank()) vm.playVoiceQuery(text)
     }
     val openMaps: () -> Unit = {
-        // Map mode: Sonora floats over the map.
+        // Map mode: Radioly floats over the map.
         enterMapMode?.invoke()
         runCatching {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -207,7 +207,7 @@ fun DriveScreen(vm: MainViewModel, actions: UiActions) {
                         LiveWeatherChip()
                         LiveRiderChip()
                     }
-                    // Live traffic works out of the box (Sonora's built-in key); the chip just turns it on and off.
+                    // Live traffic works out of the box (Radioly's built-in key); the chip just turns it on and off.
                     val trafficLive = trafficKey(appSettings) != null
                     if (hasBuiltInTraffic || appSettings.tomtomKey.isNotBlank()) Text(
                         if (trafficLive) "Traffic on" else "Traffic off",
@@ -398,7 +398,7 @@ private fun ProgressLine(vm: MainViewModel, colors: List<Color>) {
     }
 }
 
-/** Shown on the map when Sonora only has your approximate location: no speed, and the map can't follow you. */
+/** Shown on the map when Radioly only has your approximate location: no speed, and the map can't follow you. */
 @Composable
 private fun PreciseLocationChip(onClick: () -> Unit) {
     Row(

@@ -15,8 +15,8 @@ android {
         applicationId = "com.sonora.player"
         minSdk = 26
         targetSdk = 36
-        versionCode = 27
-        versionName = "1.6.6"
+        versionCode = 28
+        versionName = "1.7.0"
         // Service keys built into the app, read from secrets.properties (kept out of Git). Users never enter them.
         val secrets = Properties().apply {
             val f = rootProject.file("secrets.properties")
@@ -44,6 +44,29 @@ android {
                 keyAlias = keyProps.getProperty("keyAlias")
                 keyPassword = keyProps.getProperty("keyPassword")
             }
+        }
+    }
+
+    // Two builds of the same app:
+    //  github: the full app, sideloaded from GitHub Releases / radioly.com. YouTube Music, offline downloads and the
+    //          self-updater live here only.
+    //  play:   the Google Play build. No YouTube, no downloads, no self-updating, no install permissions (Play
+    //          policy), its own app id so it installs beside the GitHub build. Internet radio is in both.
+    // The flags are compile-time constants, so R8 strips every YouTube and updater path out of the play build.
+    flavorDimensions += "store"
+    productFlavors {
+        create("github") {
+            dimension = "store"
+            buildConfigField("boolean", "YOUTUBE", "true")
+            buildConfigField("boolean", "SELF_UPDATE", "true")
+            buildConfigField("boolean", "PLAY", "false")
+        }
+        create("play") {
+            dimension = "store"
+            applicationId = "com.radioly.app"
+            buildConfigField("boolean", "YOUTUBE", "false")
+            buildConfigField("boolean", "SELF_UPDATE", "false")
+            buildConfigField("boolean", "PLAY", "true")
         }
     }
 
@@ -104,6 +127,8 @@ dependencies {
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.session)
     implementation(libs.androidx.media3.cast)
+    // Internet radio: many stations stream HLS.
+    implementation(libs.androidx.media3.hls)
     implementation(libs.androidx.ui.text.google.fonts)
     implementation(libs.maplibre.android)
     implementation(libs.androidx.glance.appwidget)
@@ -117,8 +142,8 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.coroutines.guava)
 
-    // YouTube Music
-    implementation(libs.newpipe.extractor)
+    // YouTube Music (GitHub build only: Play doesn't allow it)
+    "githubImplementation"(libs.newpipe.extractor)
     implementation(libs.okhttp)
     implementation(libs.androidx.media3.okhttp)
     implementation(libs.coil.network.okhttp)

@@ -25,7 +25,7 @@ import kotlin.math.sqrt
  * the song so quiet songs still move) and [beat] flicks to 1 on a kick and decays. Both are State read only while
  * drawing, so the screens they move are redrawn, never recomposed.
  *
- * It listens to Sonora's own audio tap. When it can't (battery saver's audio offload, casting), it breathes slowly
+ * It listens to Radioly's own audio tap. When it can't (battery saver's audio offload, casting), it breathes slowly
  * on its own instead, so the glass still feels alive while music plays. Paused, it settles to 0.
  */
 @Stable

@@ -9,7 +9,7 @@ import androidx.compose.ui.graphics.toArgb
 
 /**
  * The most colourful shade of [uri]'s artwork, for the app to take on while it plays; null for no artwork or
- * artwork that's all greys (Sonora keeps its own volt then).
+ * artwork that's all greys (Radioly keeps its own volt then).
  */
 @Composable
 fun rememberMusicAccent(uri: Uri?): Color? {

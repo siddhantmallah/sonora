@@ -57,8 +57,8 @@ import com.sonora.player.ui.components.LIcon
 import com.sonora.player.ui.components.bounceClick
 
 /*
- * Context, everywhere: the small pieces of UI through which each part of Sonora adapts to the moment. Home shows what
- * Sonora noticed (the time, the weather, your headphones, the connection, your habit at this hour); Search suggests
+ * Context, everywhere: the small pieces of UI through which each part of Radioly adapts to the moment. Home shows what
+ * Radioly noticed (the time, the weather, your headphones, the connection, your habit at this hour); Search suggests
  * searches for right now; Library, Liked songs and Downloads each get a card written for this moment. All of it
  * comes from ContextEngine and changes by itself as the moment does.
  */
@@ -76,7 +76,7 @@ fun SensingDot(color: Color, modifier: Modifier = Modifier) {
 }
 
 /**
- * What Sonora noticed about this moment, as a line of chips. Each chip keeps its place and rolls over to its new
+ * What Radioly noticed about this moment, as a line of chips. Each chip keeps its place and rolls over to its new
  * wording when the moment changes ("Tuesday afternoon" → "Tuesday evening").
  */
 @Composable

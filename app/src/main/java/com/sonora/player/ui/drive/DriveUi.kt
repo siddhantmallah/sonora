@@ -167,7 +167,7 @@ fun AlertBanner(alerts: List<String>, modifier: Modifier = Modifier) {
     )
 }
 
-/** Your trip in Sonora: what's left, when you'll arrive, tolls, and voice guidance from Google Maps. */
+/** Your trip in Radioly: what's left, when you'll arrive, tolls, and voice guidance from Google Maps. */
 @Composable
 fun TripBar(t: TripState, modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -189,7 +189,7 @@ fun TripBar(t: TripState, modifier: Modifier = Modifier) {
             )
         }
         SmallAction(L.drawable.lucide_ic_volume_2, "Voice") {
-            // Google Maps speaks the turns; Sonora keeps the map and music. ("l" = two-wheeler mode where Maps has it.)
+            // Google Maps speaks the turns; Radioly keeps the map and music. ("l" = two-wheeler mode where Maps has it.)
             val uri = Uri.parse("google.navigation:q=${t.dest.lat},${t.dest.lon}&mode=${if (t.bike) "l" else "d"}")
             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri).setPackage("com.google.android.apps.maps").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 .onFailure { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
@@ -234,7 +234,7 @@ private fun SmallAction(icon: Int, label: String, onClick: () -> Unit) {
     }
 }
 
-/** "Where to?": search a place and choose car or bike; Sonora draws the route on its map. */
+/** "Where to?": search a place and choose car or bike; Radioly draws the route on its map. */
 @Composable
 fun WhereToSheet(tomtomKey: String?, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
@@ -389,7 +389,7 @@ fun WhereToSheet(tomtomKey: String?, onDismiss: () -> Unit) {
 }
 
 /**
- * The traffic key the map uses: Sonora's own built-in key (nothing for you to set up), or one you pasted yourself,
+ * The traffic key the map uses: Radioly's own built-in key (nothing for you to set up), or one you pasted yourself,
  * or none (traffic colours off; the delay from your nav app's arrival time still shows).
  */
 fun trafficKey(s: com.sonora.player.data.AppSettings): String? =

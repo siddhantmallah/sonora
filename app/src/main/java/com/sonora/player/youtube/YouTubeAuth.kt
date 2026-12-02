@@ -18,12 +18,14 @@ class YouTubeAuth(context: Context) {
     private val _account = MutableStateFlow(loadAccount())
     val account: StateFlow<YtAccount?> = _account.asStateFlow()
 
-    private val _signedIn = MutableStateFlow(hasSession(prefs.getString(KEY_COOKIE, null)))
+    // The Play build has no YouTube sign-in at all.
+    private val _signedIn = MutableStateFlow(com.sonora.player.BuildConfig.YOUTUBE && hasSession(prefs.getString(KEY_COOKIE, null)))
     val signedIn: StateFlow<Boolean> = _signedIn.asStateFlow()
 
     val cookie: String? get() = prefs.getString(KEY_COOKIE, null)?.takeIf(::hasSession)
 
     fun saveCookie(cookie: String) {
+        if (!com.sonora.player.BuildConfig.YOUTUBE) return
         prefs.edit().putString(KEY_COOKIE, cookie).apply()
         _signedIn.value = hasSession(cookie)
     }

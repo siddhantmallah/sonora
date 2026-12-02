@@ -24,7 +24,7 @@ import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** A newer Sonora on GitHub Releases. */
+/** A newer Radioly on GitHub Releases. */
 data class UpdateInfo(val version: String, val notes: String, val apkUrl: String, val sizeBytes: Long, val pageUrl: String)
 
 sealed interface UpdateState {
@@ -35,15 +35,15 @@ sealed interface UpdateState {
     data class Downloading(val info: UpdateInfo, val progress: Float) : UpdateState
     /** Downloaded; Android's installer takes it from here (and asks the user to confirm). */
     data class Installing(val info: UpdateInfo) : UpdateState
-    /** Android needs "Install unknown apps" allowed for Sonora first. */
+    /** Android needs "Install unknown apps" allowed for Radioly first. */
     data class NeedsPermission(val info: UpdateInfo) : UpdateState
     data class Failed(val message: String, val info: UpdateInfo? = null) : UpdateState
 }
 
 /**
- * Sonora updates itself from its GitHub Releases: checks the latest release, downloads the APK and hands it to
+ * Radioly updates itself from its GitHub Releases: checks the latest release, downloads the APK and hands it to
  * Android's package installer. Android only accepts it as an update when it's signed with the same key as the
- * installed app, so a tampered APK can't replace Sonora.
+ * installed app, so a tampered APK can't replace Radioly.
  */
 class Updater(private val context: Context, private val http: OkHttpClient) {
     private val _state = MutableStateFlow<UpdateState>(UpdateState.Idle)
@@ -91,7 +91,7 @@ class Updater(private val context: Context, private val http: OkHttpClient) {
 
     fun canInstall(): Boolean = Build.VERSION.SDK_INT < 26 || context.packageManager.canRequestPackageInstalls()
 
-    /** Opens Android's "Install unknown apps" switch for Sonora. */
+    /** Opens Android's "Install unknown apps" switch for Radioly. */
     fun openInstallPermission() {
         runCatching {
             context.startActivity(
@@ -122,7 +122,7 @@ class Updater(private val context: Context, private val http: OkHttpClient) {
 
     private suspend fun downloadThenInstall(info: UpdateInfo) {
         val dir = File(context.cacheDir, "updates")
-        val out = File(dir, "Sonora-${info.version}.apk")
+        val out = File(dir, "Radioly-${info.version}.apk")
         val file = withContext(Dispatchers.IO) {
             runCatching {
                 dir.apply { mkdirs(); listFiles()?.forEach { it.delete() } }
@@ -223,7 +223,7 @@ class InstallResultReceiver : BroadcastReceiver() {
                 val confirm = (if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
                 else intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT))?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     ?: return failed(context, "Install didn't finish (no confirm screen)")
-                // Android blocks activity starts from the background (silently), so when Sonora isn't on screen the
+                // Android blocks activity starts from the background (silently), so when Radioly isn't on screen the
                 // confirm screen waits behind a notification instead.
                 val shown = appOnScreen() && runCatching { context.startActivity(confirm) }.isSuccess
                 // With notifications off too, nothing would ever ask: let Settings offer "Try again" instead of
@@ -245,7 +245,7 @@ class InstallResultReceiver : BroadcastReceiver() {
         runCatching { (context.applicationContext as com.sonora.player.SonoraApp).container.updater.onInstallFailed(message) }
     }
 
-    /** Whether one of Sonora's screens is in front (a playback service alone doesn't count). */
+    /** Whether one of Radioly's screens is in front (a playback service alone doesn't count). */
     private fun appOnScreen(): Boolean = runCatching {
         val info = android.app.ActivityManager.RunningAppProcessInfo()
         android.app.ActivityManager.getMyMemoryState(info)
@@ -254,7 +254,7 @@ class InstallResultReceiver : BroadcastReceiver() {
 }
 
 /**
- * Sonora just replaced itself. When the update came from the in-app updater (which installs quietly and closes the
+ * Radioly just replaced itself. When the update came from the in-app updater (which installs quietly and closes the
  * app), a notification says it's done and opens the new version, where What's new is waiting.
  */
 class UpdatedReceiver : BroadcastReceiver() {
@@ -273,7 +273,7 @@ class UpdatedReceiver : BroadcastReceiver() {
         )
         val n = androidx.core.app.NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(com.sonora.player.R.drawable.ic_stat_sonora)
-            .setContentTitle("Sonora updated to ${BuildConfig.VERSION_NAME}")
+            .setContentTitle("Radioly updated to ${BuildConfig.VERSION_NAME}")
             .setContentText("Tap to open it and see what's new")
             .setContentIntent(open)
             .setAutoCancel(true)
@@ -290,7 +290,7 @@ class UpdatedReceiver : BroadcastReceiver() {
         private fun ensureChannel(nm: android.app.NotificationManager) {
             nm.createNotificationChannel(
                 android.app.NotificationChannel(CHANNEL, "App updates", android.app.NotificationManager.IMPORTANCE_DEFAULT)
-                    .apply { description = "When Sonora has updated itself" },
+                    .apply { description = "When Radioly has updated itself" },
             )
         }
 
@@ -305,7 +305,7 @@ class UpdatedReceiver : BroadcastReceiver() {
             val pi = PendingIntent.getActivity(context, 8, confirm, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             val n = androidx.core.app.NotificationCompat.Builder(context, CHANNEL)
                 .setSmallIcon(com.sonora.player.R.drawable.ic_stat_sonora)
-                .setContentTitle("Sonora update ready")
+                .setContentTitle("Radioly update ready")
                 .setContentText("Tap to finish installing it")
                 .setContentIntent(pi)
                 .setAutoCancel(true)

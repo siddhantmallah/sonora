@@ -142,7 +142,7 @@ class AmbientRepository(private val context: Context, private val http: OkHttpCl
     }
 
     private fun get(url: String): String =
-        http.newCall(Request.Builder().url(url).header("User-Agent", "Sonora/0.1 (Android)").build()).execute().use { r ->
+        http.newCall(Request.Builder().url(url).header("User-Agent", "Radioly/0.1 (Android)").build()).execute().use { r ->
             if (!r.isSuccessful) error("HTTP ${r.code}")
             r.body.string()
         }

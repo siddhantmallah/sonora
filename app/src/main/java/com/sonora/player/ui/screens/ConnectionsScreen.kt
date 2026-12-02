@@ -79,7 +79,7 @@ fun ConnectionsScreen(vm: MainViewModel, actions: UiActions) {
     // One row per app: what it shows and what tapping it does.
     data class Entry(val name: String, val color: Long, val line: String, val on: Boolean, val tap: () -> Unit)
     val entries = buildList {
-        add(Entry("YouTube Music", 0xFFFF0033, if (ytSignedIn) "Signed in · history used live" else "Sign in to use your history", ytSignedIn) {
+        if (com.sonora.player.BuildConfig.YOUTUBE) add(Entry("YouTube Music", 0xFFFF0033, if (ytSignedIn) "Signed in · history used live" else "Sign in to use your history", ytSignedIn) {
             if (!ytSignedIn) actions.ytLogin()
         })
         Services.forEach { s ->
@@ -276,7 +276,7 @@ private fun ServiceSheet(vm: MainViewModel, s: Service, onDismiss: () -> Unit) {
                 var clientId by remember { mutableStateOf(vm.c.connections.spotifyClientId) }
                 Text("SIGN IN", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
-                    "Spotify needs a free Client ID for apps like Sonora: open developer.spotify.com/dashboard → Create app → " +
+                    "Spotify needs a free Client ID for apps like Radioly: open developer.spotify.com/dashboard → Create app → " +
                         "add the Redirect URI below → tick \"Web API\" → copy the Client ID here.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -308,7 +308,7 @@ private fun ServiceSheet(vm: MainViewModel, s: Service, onDismiss: () -> Unit) {
                 var key by remember { mutableStateOf("") }
                 Text("SIGN IN", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
-                    "Enter your Last.fm username and an API key (free at last.fm/api/account/create). Sonora reads your public scrobbles.",
+                    "Enter your Last.fm username and an API key (free at last.fm/api/account/create). Radioly reads your public scrobbles.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(8.dp))

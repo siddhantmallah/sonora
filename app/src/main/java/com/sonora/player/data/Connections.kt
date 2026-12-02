@@ -50,7 +50,8 @@ val Services = listOf(
     Service("Amazon Music", "Amazon Music", 0xFF25D1DA,
         "amazon.com → Request your data → Digital music. Import the listening-history CSV from the download."),
     Service("YouTube", "YouTube (Takeout)", 0xFFFF0000,
-        "takeout.google.com → YouTube and YouTube Music → History (JSON). Import watch-history.json. Your YouTube Music account history is already used when you're signed in."),
+        "takeout.google.com → YouTube and YouTube Music → History (JSON). Import watch-history.json." +
+            if (com.sonora.player.BuildConfig.YOUTUBE) " Your YouTube Music account history is already used when you're signed in." else ""),
     Service("Deezer", "Deezer", 0xFFA238FF,
         "Deezer → Settings → Privacy → My personal data. Open the .xlsx, save the listening-history sheet as CSV, and import it."),
     Service("SoundCloud", "SoundCloud", 0xFFFF5500,

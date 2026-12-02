@@ -71,7 +71,7 @@ fun UpdatePanel(updater: Updater) {
 private fun UpdateBody(state: UpdateState, updater: Updater, start: (UpdateInfo) -> Unit) {
     when (state) {
         is UpdateState.Available -> {
-            Text("Sonora ${state.info.version} is ready to install.", style = MaterialTheme.typography.titleMedium)
+            Text("Radioly ${state.info.version} is ready to install.", style = MaterialTheme.typography.titleMedium)
             shortNotes(state.info.notes).takeIf { it.isNotBlank() }?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 6, overflow = TextOverflow.Ellipsis)
             }
@@ -80,18 +80,18 @@ private fun UpdateBody(state: UpdateState, updater: Updater, start: (UpdateInfo)
             }
         }
         is UpdateState.Downloading -> {
-            Text("Downloading Sonora ${state.info.version}…", style = MaterialTheme.typography.bodyMedium)
+            Text("Downloading Radioly ${state.info.version}…", style = MaterialTheme.typography.bodyMedium)
             LinearProgressIndicator(progress = { state.progress }, modifier = Modifier.fillMaxWidth())
             Text("${(state.progress * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         is UpdateState.Installing -> Text(
-            "Installing the update. Sonora closes for a moment; a notification lets you know when the new version is ready. " +
+            "Installing the update. Radioly closes for a moment; a notification lets you know when the new version is ready. " +
                 "(On some phones Android still shows a confirm screen: tap Update there.)",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         is UpdateState.NeedsPermission -> {
             Text(
-                "To update itself, Sonora needs \"Install unknown apps\" allowed. Turn it on, then come back here and the update continues.",
+                "To update itself, Radioly needs \"Install unknown apps\" allowed. Turn it on, then come back here and the update continues.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             AppButton(small = true, onClick = { updater.openInstallPermission() }) { Text("Allow installs") }
@@ -130,7 +130,7 @@ fun UpdatePrompt(updater: Updater) {
     val busy = state is UpdateState.Downloading
     AlertDialog(
         onDismissRequest = { if (!busy) { updater.snooze(info.version); open = false } },
-        title = { Text("Sonora ${info.version} is here") },
+        title = { Text("Radioly ${info.version} is here") },
         text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { UpdateBody(state, updater) { scope.launch { updater.downloadAndInstall(it) } } } },
         confirmButton = {
             if (state is UpdateState.Installing) TextButton(onClick = { open = false }) { Text("OK") }

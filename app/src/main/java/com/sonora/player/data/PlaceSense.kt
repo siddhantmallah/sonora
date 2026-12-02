@@ -31,14 +31,14 @@ data class PlaceMood(
     val where: String,
     /** The mix name: "Focus at work", "Beach vibes"… */
     val mix: String,
-    /** What to search for (Sonora adds your languages and taste). */
+    /** What to search for (Radioly adds your languages and taste). */
     val query: String,
     /** The place's own name when it has one ("Juhu Beach", "Taj Lands End"). */
     val name: String? = null,
 )
 
 /**
- * Where you are, as a mood. Home and Office are the spots you saved in Settings; anywhere else Sonora asks
+ * Where you are, as a mood. Home and Office are the spots you saved in Settings; anywhere else Radioly asks
  * OpenStreetMap what's around you (beach, hotel, gym, café, park, airport, station, campus, mall…) and checks the
  * altitude for hills. Only an approximate position goes out (to Overpass and Open-Meteo); your saved places stay on
  * the phone.
@@ -107,7 +107,7 @@ object PlaceSense {
             nwr(around:250,$la,$lo)[natural=water];
         );out tags center 40;"""
         val body = http.newCall(
-            Request.Builder().url("https://overpass-api.de/api/interpreter").header("User-Agent", "Sonora/1.5 (Android music player)")
+            Request.Builder().url("https://overpass-api.de/api/interpreter").header("User-Agent", "Radioly/1.5 (Android music player)")
                 .post(FormBody.Builder().add("data", q).build()).build(),
         ).execute().use { r -> if (!r.isSuccessful) error("HTTP ${r.code}"); r.body.string() }
         val tags = JSONObject(body).getJSONArray("elements").let { a -> (0 until a.length()).mapNotNull { a.getJSONObject(it).optJSONObject("tags") } }

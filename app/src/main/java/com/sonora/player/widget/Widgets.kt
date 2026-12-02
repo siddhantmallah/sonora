@@ -400,7 +400,7 @@ private fun BarLayout(data: WidgetData, m: Metrics) {
             ArtImage(data, GlanceModifier.size(m.dp(art)).cornerRadius(m.dp(art * 0.22f)).clickable(actionStartActivity<MainActivity>()))
             Spacer(GlanceModifier.width(m.dp(p)))
             if (showText) Column(GlanceModifier.defaultWeight().clickable(actionStartActivity<MainActivity>())) {
-                Text(data.title ?: "Sonora", maxLines = 1, style = TextStyle(color = White, fontSize = m.sp(title), fontWeight = FontWeight.Bold))
+                Text(data.title ?: "Radioly", maxLines = 1, style = TextStyle(color = White, fontSize = m.sp(title), fontWeight = FontWeight.Bold))
                 Text(data.artist ?: "Tap play for your music", maxLines = 1, style = TextStyle(color = Soft, fontSize = m.sp(title * 0.8f)))
             } else Spacer(GlanceModifier.defaultWeight())
             if ("like" in shown && data.title != null) LikeButton(data, m.px(icon))
@@ -433,7 +433,7 @@ private fun PosterLayout(data: WidgetData, m: Metrics) {
         Column(GlanceModifier.fillMaxSize().padding(m.dp(p))) {
             Spacer(GlanceModifier.defaultWeight())
             if (full) {
-                Text(data.title ?: "Sonora", maxLines = if (twoLines) 2 else 1, style = TextStyle(color = White, fontSize = m.sp(fs), fontWeight = FontWeight.Bold))
+                Text(data.title ?: "Radioly", maxLines = if (twoLines) 2 else 1, style = TextStyle(color = White, fontSize = m.sp(fs), fontWeight = FontWeight.Bold))
                 Text(data.artist ?: "Tap play for your music", maxLines = 1, style = TextStyle(color = Soft, fontSize = m.sp(fs * 0.78f)))
                 if (next) upcoming(data).firstOrNull()?.let {
                     Text("Next · $it", maxLines = 1, modifier = GlanceModifier.padding(top = m.dp(3f)), style = TextStyle(color = Faint, fontSize = m.sp(fs * 0.66f)))
@@ -448,7 +448,7 @@ private fun PosterLayout(data: WidgetData, m: Metrics) {
             } else {
                 Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(GlanceModifier.defaultWeight().clickable(actionStartActivity<MainActivity>())) {
-                        Text(data.title ?: "Sonora", maxLines = 1, style = TextStyle(color = White, fontSize = m.sp(fs), fontWeight = FontWeight.Bold))
+                        Text(data.title ?: "Radioly", maxLines = 1, style = TextStyle(color = White, fontSize = m.sp(fs), fontWeight = FontWeight.Bold))
                         Text(data.artist ?: "Tap play", maxLines = 1, style = TextStyle(color = Soft, fontSize = m.sp(fs * 0.78f)))
                     }
                     Spacer(GlanceModifier.width(m.dp(6f)))
@@ -483,7 +483,7 @@ private fun MediumLayout(data: WidgetData, m: Metrics) {
             Spacer(GlanceModifier.width(m.dp(p)))
             Column(GlanceModifier.defaultWeight().fillMaxHeight()) {
                 Column(GlanceModifier.fillMaxWidth().defaultWeight().clickable(actionStartActivity<MainActivity>()), verticalAlignment = Alignment.CenterVertically) {
-                    Text(data.title ?: "Sonora", maxLines = titleLines, style = TextStyle(color = White, fontSize = m.sp(fs), fontWeight = FontWeight.Bold))
+                    Text(data.title ?: "Radioly", maxLines = titleLines, style = TextStyle(color = White, fontSize = m.sp(fs), fontWeight = FontWeight.Bold))
                     Text(data.artist ?: "Tap play for your music", maxLines = 1, style = TextStyle(color = Soft, fontSize = m.sp(fs * 0.8f)))
                     if (showNext) upcoming(data).firstOrNull()?.let {
                         Text("Up next · $it", maxLines = 1, modifier = GlanceModifier.padding(top = m.dp(4f)), style = TextStyle(color = Faint, fontSize = m.sp(fs * 0.68f)))
@@ -667,7 +667,7 @@ private fun ArtImage(data: WidgetData, modifier: GlanceModifier) {
     }
 }
 
-/** A solid circle in the album's bright colour (Sonora's volt when there's no cover), black icon on top. */
+/** A solid circle in the album's bright colour (Radioly's volt when there's no cover), black icon on top. */
 @Composable
 private fun PlayButton(data: WidgetData, size: Int) {
     Box(

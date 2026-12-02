@@ -182,7 +182,7 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
 
     /** A library write that fails (e.g. the phone's storage is full) says so instead of crashing the app. */
     private val storageGuard = kotlinx.coroutines.CoroutineExceptionHandler { _, e ->
-        android.util.Log.w("Sonora", "Couldn't save", e)
+        android.util.Log.w("Radioly", "Couldn't save", e)
         com.sonora.player.ui.fluid.Island.say(c.app, "Couldn't save that. Your phone's storage may be full.")
     }
 
@@ -303,7 +303,7 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
                     // With two or more sources, recommend from the artists you love everywhere.
                     val own = runCatching { c.history.since(now - 180L * 86_400_000) }.getOrDefault(emptyList())
                     val bySource = buildMap<String, List<com.sonora.player.data.db.PlayEventEntity>> {
-                        if (own.isNotEmpty()) put("Sonora", own)
+                        if (own.isNotEmpty()) put("Radioly", own)
                         if (ytHistory.isNotEmpty()) put("YouTube Music", ytHistory)
                         external.groupBy({ it.second }, { it.first }).forEach { (k, v) -> put(k, v) }
                     }
@@ -397,9 +397,33 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
     }
 
     // ---- Sky Mix: music for the weather, time of day and your taste
+    /** Plays radio stations as a queue (next / previous move between them) and remembers the one you chose. */
+    fun playStations(stations: List<com.sonora.player.data.Station>, index: Int = 0) {
+        if (stations.isEmpty()) return
+        val i = index.coerceIn(0, stations.lastIndex)
+        // The player service adds each station to Recent (and counts the play) once it actually starts playing.
+        c.playerConnection.playItems(stations.map { it.toMediaItem() }, i, false)
+    }
+
+    /** A mood ("rainy day songs", "gym workout songs") as live radio: stations tagged for it, near you first. */
+    private suspend fun playRadioMood(label: String, query: String) {
+        val tags = com.sonora.player.data.RadioMoods.tagsFor(query)
+        val country = java.util.Locale.getDefault().country.takeIf { it.length == 2 }
+        val near = c.radio.byTags(tags, country, limit = 10)
+        val stations = (near + c.radio.byTags(tags, null, limit = 20)).distinctBy { it.uuid }.take(20)
+        if (stations.isEmpty()) {
+            com.sonora.player.ui.fluid.Island.say(c.app, "Couldn't reach the radio right now")
+            return
+        }
+        playStations(stations, 0)
+        com.sonora.player.ui.fluid.Island.say(c.app, "$label · ${stations.first().name}")
+    }
+
     fun playSkyMix(label: String, query: String) = viewModelScope.launch {
         // Sky Mix searches online; without internet, play what's saved instead.
         if (!online.value) { shuffleOffline(); return@launch }
+        // The Play build has no YouTube: the sky's mood plays as a matching radio station.
+        if (!com.sonora.player.BuildConfig.YOUTUBE) { playRadioMood(label, query); return@launch }
         val langs = (_feed.value.profile.languages.map { it.name } +
             listOfNotNull(if (java.util.Locale.getDefault().country == "IN") "Hindi" else null)).distinct().take(2)
         val queries = if (langs.isEmpty()) listOf(query) else langs.map { "$query $it" } + query
@@ -446,7 +470,7 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
         }
     }
 
-    // ---- On this day: what you played a year ago (Sonora history + imported apps)
+    // ---- On this day: what you played a year ago (Radioly history + imported apps)
     private val _onThisDay = MutableStateFlow<List<com.sonora.player.data.Track>>(emptyList())
     val onThisDay: StateFlow<List<com.sonora.player.data.Track>> = _onThisDay
 
@@ -462,7 +486,7 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
         _onThisDay.value = tracks
     }
 
-    // ---- Song Story: your personal history with a song, across Sonora and imported apps
+    // ---- Song Story: your personal history with a song, across Radioly and imported apps
     suspend fun songStory(mediaId: String?, title: String, artist: String): SongStory = kotlinx.coroutines.withContext(Dispatchers.Default) {
         val own = c.history.since(0).filter { (mediaId != null && it.mediaId == mediaId) }
         val norm = { s: String -> s.lowercase().filter { it.isLetterOrDigit() } }
@@ -470,7 +494,7 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
         val na = norm(artist.substringBefore(","))
         val ext = c.external.since(0).filter { norm(com.sonora.player.lyrics.LyricsRepository.cleanTitle(it.title)) == nt && (na.isBlank() || norm(it.artist).contains(na) || na.contains(norm(it.artist))) }
         data class P(val at: Long, val ms: Long, val src: String, val skipped: Boolean)
-        val plays = own.map { P(it.playedAt, it.listenedMs, if (it.mediaId.startsWith("yt:")) "Sonora (YouTube Music)" else "Sonora", it.skipped) } +
+        val plays = own.map { P(it.playedAt, it.listenedMs, if (it.mediaId.startsWith("yt:")) "Radioly (YouTube Music)" else "Radioly", it.skipped) } +
             ext.map { P(it.playedAt, it.msPlayed, it.source, false) }
         val heard = plays.filter { !it.skipped }
         val cal = java.util.Calendar.getInstance()
@@ -478,7 +502,7 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
             cal.timeInMillis = p.at
             when (cal.get(java.util.Calendar.HOUR_OF_DAY)) { in 5..11 -> "in the morning"; in 12..16 -> "in the afternoon"; in 17..21 -> "in the evening"; else -> "late at night" }
         }
-        // Rank among everything you've played (Sonora only, for a fair comparison).
+        // Rank among everything you've played (Radioly only, for a fair comparison).
         val all = c.history.since(0).filter { !it.skipped }.groupingBy { it.mediaId }.eachCount()
         val mine = all[mediaId] ?: 0
         val rank = if (mine == 0) null else all.values.count { it > mine } + 1
@@ -533,7 +557,7 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
         }
     }
 
-    /** "Recently played": Sonora's own history merged with your YouTube Music history, newest first. */
+    /** "Recently played": Radioly's own history merged with your YouTube Music history, newest first. */
     /** A playable track for something in your listening history (phone song or YouTube Music). */
     // ------------------------------------------------------------ Right now (generated Home)
 
@@ -555,7 +579,7 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
     }
 
     /**
-     * This moment as Sonora sees it (time, weather, where the sound goes, connection, your habits, your library),
+     * This moment as Radioly sees it (time, weather, where the sound goes, connection, your habits, your library),
      * worked out once and shared by every part of the app that adapts to it.
      */
     private val nowInput: StateFlow<com.sonora.player.data.NowInput?> = kotlinx.coroutines.flow.combine(
@@ -592,7 +616,7 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
 
     /** Home's "Right now": a few cards generated for this moment by [com.sonora.player.data.ContextEngine]. */
     val nowCards: StateFlow<List<com.sonora.player.data.NowCard>> = fromMoment(emptyList(), com.sonora.player.data.ContextEngine::generate)
-    /** What Sonora noticed about this moment (the chips over "Right now"). */
+    /** What Radioly noticed about this moment (the chips over "Right now"). */
     val nowSignals: StateFlow<List<com.sonora.player.data.Signal>> = fromMoment(emptyList(), com.sonora.player.data.ContextEngine::signals)
     /** Searches that fit this moment, for the top of Search. */
     val searchIdeas: StateFlow<List<com.sonora.player.data.SearchIdea>> = fromMoment(emptyList(), com.sonora.player.data.ContextEngine::searchIdeas)
@@ -782,7 +806,7 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
     }
 
     /**
-     * The yearly Recap: this year's listening from Sonora, imported apps and the YouTube Music account history the
+     * The yearly Recap: this year's listening from Radioly, imported apps and the YouTube Music account history the
      * home feed already read. Worked out once, off the main thread, when the Recap opens (nothing runs before that).
      */
     @Volatile private var recapHistoryPage: com.sonora.player.youtube.YtPage? = null
@@ -836,7 +860,7 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
     /** Liked songs from both sources: phone favourites and liked YouTube tracks. */
     val likedTracks: StateFlow<List<com.sonora.player.data.Track>> = combine(songs, favorites, yt.liked, yt.metaLoaded) { songs, favs, ytLiked, _ ->
         val local = songs.filter { it.id in favs }.map { com.sonora.player.data.Track.Local(it) }
-        // YouTube Music's own order (newest like first), then songs hearted in Sonora that YouTube doesn't list yet.
+        // YouTube Music's own order (newest like first), then songs hearted in Radioly that YouTube doesn't list yet.
         val ordered = ytLiked.filter { YtIds.statsId(it.mediaId) in favs }
         val seen = ordered.map { it.videoId }.toHashSet()
         val extra = yt.knownSongs().filter { it.videoId !in seen && YtIds.statsId(it.mediaId) in favs }
@@ -862,8 +886,8 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
     }
 
     /**
-     * Mirrors the account's liked songs into Sonora's hearts: new likes are added, and songs unliked on YouTube
-     * since the last sync are un-hearted. Songs hearted only in Sonora are left alone.
+     * Mirrors the account's liked songs into Radioly's hearts: new likes are added, and songs unliked on YouTube
+     * since the last sync are un-hearted. Songs hearted only in Radioly are left alone.
      */
     private suspend fun syncYtLikes() {
         val before = yt.liked.value.map { it.videoId }.toSet()

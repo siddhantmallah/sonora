@@ -26,6 +26,9 @@ import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.drm.DrmSessionManagerProvider
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import com.sonora.player.youtube.InnerTube
 import com.sonora.player.youtube.ResolvedStream
 import com.sonora.player.youtube.YtIds
@@ -102,14 +105,14 @@ class PlaybackService : MediaLibraryService() {
         val tap = c.audioTap
         c.dsp.apply(settings)
         scope.launch { c.settings.state.collect { c.dsp.apply(it) } }
-        // Bit-perfect only switches Sonora's processing off while a USB DAC is actually the output.
+        // Bit-perfect only switches Radioly's processing off while a USB DAC is actually the output.
         scope.launch {
             c.output.state.collect {
                 c.dsp.usbOutput = it.type == OutputType.USB
                 c.dsp.apply(c.settings.state.value)
             }
         }
-        // Sonora's audio stage first (Enhance, pre-amp, balance, mono; a plain copy when all off), then the tap that
+        // Radioly's audio stage first (Enhance, pre-amp, balance, mono; a plain copy when all off), then the tap that
         // feeds the visualizer (so it shows what you actually hear), then the mixer's bass knob.
         val renderers = renderers(settings.hiResOutput) { arrayOf(DspProcessor(c.dsp), TapProcessor(tap), MixEqProcessor(mainMix)) }
 
@@ -123,7 +126,7 @@ class PlaybackService : MediaLibraryService() {
             )
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(buildDataSourceFactory()))
+            .setMediaSourceFactory(mediaSourceFactory())
             .build()
 
         player.skipSilenceEnabled = settings.skipSilence
@@ -229,7 +232,8 @@ class PlaybackService : MediaLibraryService() {
         // Casting. The phone serves local songs and relays YouTube to the TV; CastPlayer hands playback over to a
         // Chromecast / Google TV and back by itself (the hub rewrites the queue so the TV can reach every song).
         val castServer = com.sonora.player.cast.CastServer(this, c.http) { vid ->
-            runCatching { c.youtube.resolver.resolve(vid, dataSaver = false, forCast = true).url }.getOrNull()
+            if (!com.sonora.player.BuildConfig.YOUTUBE) null
+            else runCatching { c.youtube.resolver.resolve(vid, dataSaver = false, forCast = true).url }.getOrNull()
         }
         castHub = com.sonora.player.cast.CastHub(this, castServer, c.http)
         castPlayer = runCatching {
@@ -240,7 +244,7 @@ class PlaybackService : MediaLibraryService() {
                 .setTransferCallback { from, to -> castHub.transfer(from, to) }
                 .build()
         }.onFailure { android.util.Log.d("SonoraCast", "Cast unavailable: ${it.message}") }.getOrNull()
-        // What the system's now-playing card sees: Sonora's player, plus the Lyrics / More line when you ask for it.
+        // What the system's now-playing card sees: Radioly's player, plus the Lyrics / More line when you ask for it.
         val sessionPlayer = InfoPlayer(castPlayer ?: player)
         castHub.sessionPlayer = sessionPlayer
         nowInfo = NowPlayingInfo(this, scope, sessionPlayer)
@@ -281,7 +285,31 @@ class PlaybackService : MediaLibraryService() {
         restoreQueue()
     }
 
-    // ---------------------------------------------------------------- data sources (local + YouTube)
+    // ---------------------------------------------------------------- data sources (local + YouTube + radio)
+
+    /**
+     * Songs go through the cached sources below. Internet radio is live: it must never touch the disk cache (it would
+     * fill it with an endless stream), and stations get Radioly's own user agent, as Radio Browser asks.
+     */
+    private fun mediaSourceFactory(): MediaSource.Factory {
+        val songs = DefaultMediaSourceFactory(buildDataSourceFactory())
+        val radio = DefaultMediaSourceFactory(
+            OkHttpDataSource.Factory(c.http).setUserAgent("Radioly/${com.sonora.player.BuildConfig.VERSION_NAME} (https://radioly.com)"),
+        )
+        return object : MediaSource.Factory {
+            override fun setDrmSessionManagerProvider(provider: DrmSessionManagerProvider): MediaSource.Factory = apply {
+                songs.setDrmSessionManagerProvider(provider); radio.setDrmSessionManagerProvider(provider)
+            }
+            override fun setLoadErrorHandlingPolicy(policy: LoadErrorHandlingPolicy): MediaSource.Factory = apply {
+                songs.setLoadErrorHandlingPolicy(policy); radio.setLoadErrorHandlingPolicy(policy)
+            }
+            override fun getSupportedTypes(): IntArray = songs.supportedTypes
+            override fun createMediaSource(mediaItem: MediaItem): MediaSource =
+                if (isRadio(mediaItem.mediaId)) radio.createMediaSource(mediaItem) else songs.createMediaSource(mediaItem)
+        }
+    }
+
+    private fun isRadio(mediaId: String?) = mediaId?.startsWith("radio:") == true
 
     /**
      * content:// and file:// play directly; http(s) goes through a disk cache; "ytm:<videoId>" is resolved
@@ -317,6 +345,8 @@ class PlaybackService : MediaLibraryService() {
                 (streamUri.getQueryParameter("clen")?.let { "-$it" } ?: "")
             spec.buildUpon().setUri(Uri.parse(stream.url)).setKey("yt:$videoId:$variant").build()
         }
+        // No YouTube in the Play build, so no offline store either.
+        if (!com.sonora.player.BuildConfig.YOUTUBE) return base
         // Downloaded songs are read straight from the offline store (no network, no URL resolution);
         // the store is read-only here so streaming never fills it.
         return CacheDataSource.Factory()
@@ -360,7 +390,7 @@ class PlaybackService : MediaLibraryService() {
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
                 /* handleAudioFocus = */ false,
             )
-            .setMediaSourceFactory(DefaultMediaSourceFactory(buildDataSourceFactory()))
+            .setMediaSourceFactory(mediaSourceFactory())
             .build()
         // Same audio session as the main player, so the equalizer and effects shape both decks the same way.
         deck.setAudioSessionId(player.audioSessionId)
@@ -376,11 +406,17 @@ class PlaybackService : MediaLibraryService() {
     /** Expired / rejected YouTube URL → re-resolve once; otherwise skip the broken track. */
     private fun recoverFromError(error: PlaybackException) {
         val item = player.currentMediaItem ?: return
+        // A station dropped (flaky stream, lost signal): try it once more before moving to the next one.
+        if (isRadio(item.mediaId) && retried.add(item.mediaId)) {
+            scope.launch { delay(1500); if (player.currentMediaItem?.mediaId == item.mediaId) { player.prepare(); player.play() } }
+            return
+        }
         val videoId = YtIds.videoId(item.mediaId)
         // Lost the connection mid-stream: every streamed song after this one would fail the same way, and skipping
         // through them all would throw away your place in the queue. Stay on this song and carry on once the phone
         // is back online.
-        if (videoId != null && !c.network.online.value && isNetworkDown(error) && !c.downloads.isDownloaded(videoId)) {
+        if (videoId != null && !c.network.online.value && isNetworkDown(error) &&
+            !(com.sonora.player.BuildConfig.YOUTUBE && c.downloads.isDownloaded(videoId))) {
             if (networkWait?.isActive != true) networkWait = scope.launch {
                 delay(2000)
                 c.network.online.first { it }
@@ -388,7 +424,7 @@ class PlaybackService : MediaLibraryService() {
             }
             return
         }
-        if (videoId != null && retried.add(videoId)) {
+        if (com.sonora.player.BuildConfig.YOUTUBE && videoId != null && retried.add(videoId)) {
             c.youtube.resolver.invalidate(videoId)
             player.prepare()
             player.play()
@@ -488,6 +524,12 @@ class PlaybackService : MediaLibraryService() {
             while (true) {
                 delay(1000)
                 if (!player.isPlaying) continue
+                // A station that's actually playing (not just queued or restored) goes to Recent and is counted once.
+                player.currentMediaItem?.takeIf { isRadio(it.mediaId) && it.mediaId != radioCounted }?.let { item ->
+                    radioCounted = item.mediaId
+                    (com.sonora.player.data.Station.fromMediaItem(item)
+                        ?: com.sonora.player.data.RadioIds.uuid(item.mediaId)?.let { c.radio.station(it) })?.let { c.radio.played(it) }
+                }
                 listenedMs += 1000
                 sinceFlush += 1000
                 // The queue is otherwise saved on song changes and pauses: if the process dies mid-song (an update
@@ -521,6 +563,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private var historyRowPending = false
+    private var radioCounted: String? = null
     /** Bumped each time a listen is closed, so a late insert result can tell it belongs to an earlier song. */
     private var historyGen = 0
 
@@ -576,11 +619,13 @@ class PlaybackService : MediaLibraryService() {
 
     private fun onTrackChanged(item: MediaItem?) {
         finishHistory()
-        historyItem = item
+        // A radio station isn't a song: it stays out of play history, Recap and scrobbles.
+        historyItem = item?.takeUnless { isRadio(it.mediaId) }
+        if (item?.mediaId != radioCounted) radioCounted = null
         historyStartedAt = System.currentTimeMillis()
         startHistoryTicker()
         mixer.onTrackChanged()
-        item?.mediaMetadata?.let { md ->
+        item?.takeUnless { isRadio(it.mediaId) }?.mediaMetadata?.let { md ->
             c.scope.launch { c.scrobbler.nowPlaying(md.title?.toString().orEmpty(), md.artist?.toString().orEmpty(), md.albumTitle?.toString()) }
         }
         val songId = item?.mediaId?.toLongOrNull()
@@ -861,6 +906,12 @@ class PlaybackService : MediaLibraryService() {
         if (id.startsWith("content://") || id.startsWith("file://")) {
             return item.buildUpon().setUri(Uri.parse(id)).build()
         }
+        // A station: from the item itself (sent by the app) or, for a restored queue, from favourites / recent.
+        if (isRadio(id)) {
+            val station = com.sonora.player.data.Station.fromMediaItem(item)
+                ?: com.sonora.player.data.RadioIds.uuid(id)?.let { c.radio.station(it) }
+            return station?.toMediaItem() ?: item
+        }
         return item
     }
 
@@ -872,9 +923,15 @@ class PlaybackService : MediaLibraryService() {
             val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
                 .add(sleepCommand)
                 .add(favoriteCommand)
-                .add(SessionCommand(Commands.SET_OUTPUT, Bundle.EMPTY))
-                .add(SessionCommand(Commands.CAST_DLNA, Bundle.EMPTY))
-                .add(SessionCommand(Commands.STOP_CAST, Bundle.EMPTY))
+                .apply {
+                    // Routing audio and casting to an address are Radioly's own: other apps that connect to the
+                    // session (Android Auto, watches, the system's media controls) get playback controls only.
+                    if (controller.packageName == packageName) {
+                        add(SessionCommand(Commands.SET_OUTPUT, Bundle.EMPTY))
+                        add(SessionCommand(Commands.CAST_DLNA, Bundle.EMPTY))
+                        add(SessionCommand(Commands.STOP_CAST, Bundle.EMPTY))
+                    }
+                }
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(commands)
@@ -898,7 +955,7 @@ class PlaybackService : MediaLibraryService() {
                     else setSleepTimer(args.getInt(Commands.ARG_MINUTES, 0), args.getBoolean(Commands.ARG_END_OF_TRACK, false))
                 }
                 Commands.SET_OUTPUT -> {
-                    // Route Sonora's audio to a specific output (-1 = let Android decide).
+                    // Route Radioly's audio to a specific output (-1 = let Android decide).
                     val id = args.getInt(Commands.ARG_DEVICE_ID, -1)
                     val device = if (id < 0) null else getSystemService(android.media.AudioManager::class.java)
                         .getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { it.id == id }
@@ -926,7 +983,7 @@ class PlaybackService : MediaLibraryService() {
                             .onFailure { android.util.Log.w("SonoraStats", "favourite not saved", it) }.getOrNull() ?: return@launch
                         setFavoriteState(fav)
                         // Mirror the heart to a YouTube Music "like" when signed in.
-                        YtIds.videoId(mediaId)?.let { c.youtube.setLiked(it, fav) }
+                        if (com.sonora.player.BuildConfig.YOUTUBE) YtIds.videoId(mediaId)?.let { c.youtube.setLiked(it, fav) }
                     }
                 }
             }
@@ -962,7 +1019,7 @@ class PlaybackService : MediaLibraryService() {
             browser: MediaSession.ControllerInfo,
             params: LibraryParams?,
         ): ListenableFuture<LibraryResult<MediaItem>> =
-            Futures.immediateFuture(LibraryResult.ofItem(browsableItem(ROOT, "Sonora"), params))
+            Futures.immediateFuture(LibraryResult.ofItem(browsableItem(ROOT, "Radioly"), params))
 
         override fun onGetItem(
             session: MediaLibrarySession,

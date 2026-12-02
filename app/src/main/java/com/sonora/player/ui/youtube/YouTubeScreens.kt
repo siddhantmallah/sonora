@@ -520,7 +520,7 @@ fun YtLoginScreen(vm: MainViewModel, actions: UiActions) {
     Column(Modifier.fillMaxSize()) {
         DetailTopBar(actions::back)
         Text(
-            "Sign in with Google. Sonora keeps only your music.youtube.com session on this phone and never sees your password.",
+            "Sign in with Google. Radioly keeps only your music.youtube.com session on this phone and never sees your password.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
         )

@@ -452,23 +452,23 @@ object DriveSession {
     }
 
     internal fun get(url: String): String =
-        (http ?: OkHttpClient()).newCall(Request.Builder().url(url).header("User-Agent", "Sonora/1.5 (Android music player)").build())
+        (http ?: OkHttpClient()).newCall(Request.Builder().url(url).header("User-Agent", "Radioly/1.5 (Android music player)").build())
             .execute().use { r -> if (!r.isSuccessful) error("HTTP ${r.code}"); r.body.string() }
 
     /** Where a link ends up after its redirects (for shared map links). */
     internal fun resolve(url: String): String =
-        (http ?: OkHttpClient()).newCall(Request.Builder().url(url).header("User-Agent", "Mozilla/5.0 (Linux; Android 14) Sonora/1.5").build())
+        (http ?: OkHttpClient()).newCall(Request.Builder().url(url).header("User-Agent", "Mozilla/5.0 (Linux; Android 14) Radioly/1.5").build())
             .execute().use { r -> r.request.url.toString() }
 
     internal fun post(url: String, overpass: String): String =
         (http ?: OkHttpClient()).newCall(
-            Request.Builder().url(url).header("User-Agent", "Sonora/1.5 (Android music player)")
+            Request.Builder().url(url).header("User-Agent", "Radioly/1.5 (Android music player)")
                 .post(okhttp3.FormBody.Builder().add("data", overpass).build()).build(),
         ).execute().use { r -> if (!r.isSuccessful) error("HTTP ${r.code}"); r.body.string() }
 
     internal fun postJson(url: String, json: String): String =
         (http ?: OkHttpClient()).newCall(
-            Request.Builder().url(url).header("User-Agent", "Sonora/1.5 (Android music player)")
+            Request.Builder().url(url).header("User-Agent", "Radioly/1.5 (Android music player)")
                 .post(json.toRequestBody("application/json".toMediaType())).build(),
         ).execute().use { r -> if (!r.isSuccessful) error("HTTP ${r.code}"); r.body.string() }
 }

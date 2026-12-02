@@ -17,7 +17,7 @@ import androidx.compose.ui.platform.LocalContext
 /** Speed (km/h) above which you're clearly in a car or on a bike, not walking or jogging. */
 private const val DRIVING_KMH = 20f
 
-/** After Sonora opens Driving mode once, it waits for the trip to end (2 min below walking pace) before doing it again. */
+/** After Radioly opens Driving mode once, it waits for the trip to end (2 min below walking pace) before doing it again. */
 private object AutoDriveMemory {
     var openedThisTrip = false
     var slowSince = 0L
@@ -25,7 +25,7 @@ private object AutoDriveMemory {
 
 /**
  * Opens Driving mode by itself when music is playing and you're moving faster than 20 km/h for a few seconds (GPS).
- * Only while Sonora is on screen: Android doesn't let an app watch your speed or open screens from the background.
+ * Only while Radioly is on screen: Android doesn't let an app watch your speed or open screens from the background.
  * If you leave Driving mode, it won't reopen until that trip is over.
  */
 @SuppressLint("MissingPermission")
@@ -34,7 +34,7 @@ fun AutoDriveWatcher(active: Boolean, inDrive: Boolean, onDriving: () -> Unit) {
     val context = LocalContext.current
     val open = rememberUpdatedState(onDriving)
     val alreadyThere = rememberUpdatedState(inDrive)
-    // Re-checked every time Sonora comes back to the front, so allowing precise location (in Driving mode or in
+    // Re-checked every time Radioly comes back to the front, so allowing precise location (in Driving mode or in
     // Android's settings) starts the watcher without waiting for playback to stop and start again.
     var precise by remember { mutableStateOf(hasPreciseLocation(context)) }
     androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {

@@ -94,7 +94,7 @@ fun SettingsScreen(vm: MainViewModel, actions: UiActions) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { confirmSignOut = false },
             title = { Text("Sign out of YouTube Music?") },
-            text = { Text("Your YouTube playlists, likes and history will disappear from Sonora until you sign in again.") },
+            text = { Text("Your YouTube playlists, likes and history will disappear from Radioly until you sign in again.") },
             confirmButton = {
                 com.sonora.player.ui.components.AppButton(small = true, onClick = {
                     confirmSignOut = false
@@ -122,7 +122,8 @@ fun SettingsScreen(vm: MainViewModel, actions: UiActions) {
         // Quick tiles, like Home's.
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(
-                ShortcutItem("Downloads", null, icon = L.drawable.lucide_ic_circle_arrow_down) { actions.downloads() },
+                if (com.sonora.player.BuildConfig.YOUTUBE) ShortcutItem("Downloads", null, icon = L.drawable.lucide_ic_circle_arrow_down) { actions.downloads() }
+                else ShortcutItem("Radio", null, icon = L.drawable.lucide_ic_radio) { actions.radio() },
                 ShortcutItem("Equalizer", null, icon = L.drawable.lucide_ic_sliders_horizontal) { actions.equalizer() },
                 ShortcutItem("Driving mode", null, icon = L.drawable.lucide_ic_car) { actions.drive() },
                 ShortcutItem("Your Replay", null, replay = true) { actions.replay() },
@@ -133,7 +134,7 @@ fun SettingsScreen(vm: MainViewModel, actions: UiActions) {
 
         IosGroup(
             "Accounts", largeTitle = true,
-            footer = "YouTube Music uses its unofficial web API, which isn't permitted by YouTube's terms. For personal use only.",
+            footer = if (com.sonora.player.BuildConfig.YOUTUBE) "YouTube Music uses its unofficial web API, which isn't permitted by YouTube's terms. For personal use only." else null,
         ) {
             row {
                 IosRow(
@@ -142,6 +143,7 @@ fun SettingsScreen(vm: MainViewModel, actions: UiActions) {
                     detail = if (sources.isEmpty()) null else "${sources.size}",
                 ) { actions.connections() }
             }
+            if (com.sonora.player.BuildConfig.YOUTUBE) {
             row { IosToggleRow("Data saver on mobile data", L.drawable.lucide_ic_signal, IosColors.Green, s.ytDataSaver) { set.set(Keys.ytDataSaver, it) } }
             row { IosToggleRow("Data saver on Wi-Fi", L.drawable.lucide_ic_wifi, IosColors.Blue, s.ytDataSaverWifi) { set.set(Keys.ytDataSaverWifi, it) } }
             row { IosToggleRow("Endless autoplay", L.drawable.lucide_ic_infinity, IosColors.Purple, s.ytAutoplay, subtitle = "Keep the music going with similar songs") { set.set(Keys.ytAutoplay, it) } }
@@ -155,6 +157,7 @@ fun SettingsScreen(vm: MainViewModel, actions: UiActions) {
                 IosToggleRow("Video artwork on mobile data", L.drawable.lucide_ic_signal, IosColors.Orange, s.videoArtMobile, subtitle = "Uses about 10 MB a song") {
                     set.set(Keys.videoArtMobile, it)
                 }
+            }
             }
         }
 
@@ -208,7 +211,7 @@ fun SettingsScreen(vm: MainViewModel, actions: UiActions) {
                 }
             }
             if (Build.VERSION.SDK_INT >= 31) {
-                row { IosToggleRow("Material You colours", L.drawable.lucide_ic_palette, IosColors.Orange, s.dynamicColor, subtitle = "Use your wallpaper's colours instead of Sonora's") { set.set(Keys.dynamicColor, it) } }
+                row { IosToggleRow("Material You colours", L.drawable.lucide_ic_palette, IosColors.Orange, s.dynamicColor, subtitle = "Use your wallpaper's colours instead of Radioly's") { set.set(Keys.dynamicColor, it) } }
             }
             if (!s.dynamicColor) row {
                 IosToggleRow("Colours follow the music", L.drawable.lucide_ic_droplet, IosColors.Pink, s.musicTint, subtitle = "The app takes on the colours of the song that's playing") {
@@ -219,7 +222,7 @@ fun SettingsScreen(vm: MainViewModel, actions: UiActions) {
                 IosToggleRow("Glass moves with the music", L.drawable.lucide_ic_audio_waveform, IosColors.Purple, s.breathe, subtitle = "Buttons, rings and cards breathe with the beat while music plays") {
                     set.set(Keys.breathe, it)
                 }
-                IosToggleRow("Wave to control", L.drawable.lucide_ic_hand, IosColors.Teal, s.waveControl, subtitle = "Wave a hand over the top of the phone to skip; hold it there to pause or play. Uses the proximity sensor, only while Sonora is open") {
+                IosToggleRow("Wave to control", L.drawable.lucide_ic_hand, IosColors.Teal, s.waveControl, subtitle = "Wave a hand over the top of the phone to skip; hold it there to pause or play. Uses the proximity sensor, only while Radioly is open") {
                     set.set(Keys.waveControl, it)
                 }
             }
@@ -242,7 +245,7 @@ fun SettingsScreen(vm: MainViewModel, actions: UiActions) {
                         com.sonora.player.ui.drive.openAppSettings(ctx)
                     }
                 }
-                IosToggleRow("Open Driving mode when you drive", L.drawable.lucide_ic_gauge, IosColors.Blue, s.autoDrive, subtitle = "Music playing and over 20 km/h, while Sonora is open") {
+                IosToggleRow("Open Driving mode when you drive", L.drawable.lucide_ic_gauge, IosColors.Blue, s.autoDrive, subtitle = "Music playing and over 20 km/h, while Radioly is open") {
                     set.set(Keys.autoDrive, it)
                     val precise = androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.ACCESS_FINE_LOCATION) ==
                         android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -270,7 +273,7 @@ fun SettingsScreen(vm: MainViewModel, actions: UiActions) {
         IosGroup(
             "Now playing", largeTitle = true,
             footer = "Lyrics on the pill: the line being sung shows under the song title on your notification, lock screen and Now Bar. " +
-                "Always-On: a dim clock, the song and its lyrics on black, drifting so nothing burns in. Pick Sonora as the " +
+                "Always-On: a dim clock, the song and its lyrics on black, drifting so nothing burns in. Pick Radioly as the " +
                 "screen saver and it shows by itself while your phone charges.",
         ) {
             row { IosToggleRow("Music for where you are", L.drawable.lucide_ic_navigation, IosColors.Teal, s.placeMixes, subtitle = "Home, office, beach, gym, café… a mix that suits it") { set.set(Keys.placeMixes, it) } }
@@ -292,7 +295,7 @@ fun SettingsScreen(vm: MainViewModel, actions: UiActions) {
                         ) {
                             placeScope.launch {
                                 val ok = com.sonora.player.data.PlaceSense.saveHere(context, set, key)
-                                com.sonora.player.ui.fluid.Island.say(context, if (ok) "$label saved" else "Couldn't get your location. Allow location for Sonora and try again.")
+                                com.sonora.player.ui.fluid.Island.say(context, if (ok) "$label saved" else "Couldn't get your location. Allow location for Radioly and try again.")
                             }
                         }
                     }
@@ -301,7 +304,7 @@ fun SettingsScreen(vm: MainViewModel, actions: UiActions) {
             row { IosToggleRow("Lyrics on the now-playing pill", L.drawable.lucide_ic_mic_vocal, IosColors.Pink, s.cardLyrics, subtitle = "The sung line under the title") { set.set(Keys.cardLyrics, it) } }
             row { IosRow("Always-On screen", L.drawable.lucide_ic_clock, IosColors.Purple, subtitle = "Open it now") { com.sonora.player.ui.aod.AlwaysOnActivity.open(context) } }
             row {
-                IosRow("Use as screen saver", L.drawable.lucide_ic_moon, IosColors.Blue, subtitle = "Display → Screen saver → Sonora") {
+                IosRow("Use as screen saver", L.drawable.lucide_ic_moon, IosColors.Blue, subtitle = "Display → Screen saver → Radioly") {
                     runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_DREAM_SETTINGS)) }
                 }
             }
@@ -316,7 +319,7 @@ fun SettingsScreen(vm: MainViewModel, actions: UiActions) {
         }
 
         IosGroup(
-            "Sonora Enhance", largeTitle = true,
+            "Radioly Enhance", largeTitle = true,
             footer = if (s.bitPerfectUsb) "Turns itself off while a USB DAC plays bit-perfect: nothing touches the samples. On Bluetooth and speakers it works as normal."
             else "Lossy audio (streams, MP3, AAC, Opus) loses its top end and some sparkle. Enhance regenerates the highs " +
                 "the codec cut off, adds a touch of warmth and width, and stops anything from clipping. It can't turn a " +
@@ -429,11 +432,21 @@ fun SettingsScreen(vm: MainViewModel, actions: UiActions) {
             row { ListenBrainzRow(vm) }
         }
 
-        IosGroup("Updates", largeTitle = true, footer = "Updates come from Sonora's GitHub releases and install in the background. Android only accepts them when they're signed by Sonora.") {
-            row { com.sonora.player.ui.components.UpdatePanel(vm.c.updater) }
+        IosGroup(
+            if (com.sonora.player.BuildConfig.SELF_UPDATE) "Updates" else "About", largeTitle = true,
+            footer = if (com.sonora.player.BuildConfig.SELF_UPDATE) "Updates come from Radioly's GitHub releases and install in the background. Android only accepts them when they're signed by Radioly." else null,
+        ) {
+            if (com.sonora.player.BuildConfig.SELF_UPDATE) row { com.sonora.player.ui.components.UpdatePanel(vm.c.updater) }
             row {
-                IosRow("What's new", L.drawable.lucide_ic_sparkles, IosColors.Pink, subtitle = "What's new and fixed in Sonora ${com.sonora.player.BuildConfig.VERSION_NAME}") {
+                IosRow("What's new", L.drawable.lucide_ic_sparkles, IosColors.Pink, subtitle = "What's new and fixed in Radioly ${com.sonora.player.BuildConfig.VERSION_NAME}") {
                     com.sonora.player.ui.components.WhatsNewUi.show(androidx.compose.ui.geometry.Offset(0.5f, 0.8f))
+                }
+            }
+            row {
+                IosRow("Privacy policy", L.drawable.lucide_ic_shield_check, IosColors.Green, subtitle = "What Radioly keeps on your phone, and what it asks other services") {
+                    runCatching {
+                        context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://radioly.com/privacy")))
+                    }
                 }
             }
         }
@@ -669,24 +682,27 @@ private fun SettingsHero(
                 )
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    if (signedIn) name ?: "Your Google account" else "Welcome to Sonora",
+                    if (signedIn) name ?: "Your Google account" else "Welcome to Radioly",
                     color = Color.White, style = MaterialTheme.typography.headlineLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
                     maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
                 Text(
-                    if (signedIn) "YouTube Music · signed in" else "Sign in to bring your YouTube Music feed, likes and history",
+                    if (signedIn) "YouTube Music · signed in"
+                    else if (com.sonora.player.BuildConfig.YOUTUBE) "Sign in to bring your YouTube Music feed, likes and history"
+                    else "Your music, the radio, and the sky outside",
                     color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodyLarge, maxLines = 2,
                 )
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         Modifier.height(44.dp).clip(RoundedCornerShape(50)).background(Color.White)
-                            .clickable { if (signedIn) actions.connections() else actions.ytLogin() }.padding(horizontal = 18.dp),
+                            .clickable { if (signedIn || !com.sonora.player.BuildConfig.YOUTUBE) actions.connections() else actions.ytLogin() }.padding(horizontal = 18.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        LIcon(if (signedIn) L.drawable.lucide_ic_link else L.drawable.lucide_ic_log_in, null, tint = Color.Black, size = 18.dp)
+                        val connect = signedIn || !com.sonora.player.BuildConfig.YOUTUBE
+                        LIcon(if (connect) L.drawable.lucide_ic_link else L.drawable.lucide_ic_log_in, null, tint = Color.Black, size = 18.dp)
                         Spacer(Modifier.width(8.dp))
-                        Text(if (signedIn) "Connected apps" else "Sign in", color = Color.Black, style = MaterialTheme.typography.labelLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                        Text(if (connect) "Connected apps" else "Sign in", color = Color.Black, style = MaterialTheme.typography.labelLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
                     }
                     if (signedIn) {
                         Row(

@@ -15,8 +15,6 @@ import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
-data class ResolvedStream(val url: String, val mimeType: String?, val bitrate: Int, val codec: String?, val expiresAt: Long)
-
 /**
  * Turns a YouTube video id into a direct, playable audio URL. NewPipe Extractor does the hard part
  * (signature / throttling deobfuscation) and is updated quickly when YouTube changes things.

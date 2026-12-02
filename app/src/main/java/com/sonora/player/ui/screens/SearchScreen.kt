@@ -204,7 +204,8 @@ fun SearchScreen(vm: MainViewModel, actions: UiActions) {
             when (m) {
                 0 -> SearchHome(vm, actions, history, ::submit)
                 1 -> Suggestions(vm, actions, query, ::submit) { query = it }
-                else -> SearchResults(vm, actions, submitted)
+                // The Play build searches your phone and the radio; the GitHub build searches YouTube Music too.
+                else -> if (com.sonora.player.BuildConfig.YOUTUBE) SearchResults(vm, actions, submitted) else PlaySearch(vm, actions, submitted)
             }
         }
         }
@@ -371,11 +372,16 @@ private fun SearchHome(vm: MainViewModel, actions: UiActions, history: SearchHis
         item { SectionHeader("Browse") }
         item {
             Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BrowseCard("Charts", "Top songs and artists", L.drawable.lucide_ic_trending_up, Modifier.weight(1f)) {
-                    actions.yt(com.sonora.player.youtube.YtBrowse.CHARTS)
-                }
-                BrowseCard("Explore", "New releases and moods", L.drawable.lucide_ic_compass, Modifier.weight(1f)) {
-                    actions.yt(com.sonora.player.youtube.YtBrowse.EXPLORE)
+                if (com.sonora.player.BuildConfig.YOUTUBE) {
+                    BrowseCard("Charts", "Top songs and artists", L.drawable.lucide_ic_trending_up, Modifier.weight(1f)) {
+                        actions.yt(com.sonora.player.youtube.YtBrowse.CHARTS)
+                    }
+                    BrowseCard("Explore", "New releases and moods", L.drawable.lucide_ic_compass, Modifier.weight(1f)) {
+                        actions.yt(com.sonora.player.youtube.YtBrowse.EXPLORE)
+                    }
+                } else {
+                    BrowseCard("Radio", "Live stations, near and far", L.drawable.lucide_ic_radio, Modifier.weight(1f)) { actions.radio() }
+                    BrowseCard("Liked songs", "Everything you've hearted", L.drawable.lucide_ic_heart, Modifier.weight(1f)) { actions.liked() }
                 }
             }
         }
@@ -385,15 +391,16 @@ private fun SearchHome(vm: MainViewModel, actions: UiActions, history: SearchHis
             // Only once you're on Search: it's built beside Home at launch, and two dozen searches then would crowd
             // Home's own loading (and tune the moods before your taste profile has loaded).
             val tabActive = com.sonora.player.ui.fluid.LocalTabActive.current
-            LaunchedEffect(tabActive) { if (tabActive) vm.loadMoods(moods.map { Triple(it.name, it.query, it.personal) }) }
+            LaunchedEffect(tabActive) { if (tabActive && com.sonora.player.BuildConfig.YOUTUBE) vm.loadMoods(moods.map { Triple(it.name, it.query, it.personal) }) }
         }
         items(moods.chunked(moodCols)) { row ->
             Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { m ->
                     val card = moodCards[m.name]
                     MoodTile(m, card, Modifier.weight(1f)) {
-                        // Open the mood's best playlist; otherwise search for it.
-                        card?.playlistId?.let { actions.yt(it) } ?: onQuery(m.query)
+                        // Open the mood's best playlist; otherwise search for it. The Play build tunes in a station for it.
+                        if (!com.sonora.player.BuildConfig.YOUTUBE) vm.playSkyMix(m.name, m.query)
+                        else card?.playlistId?.let { actions.yt(it) } ?: onQuery(m.query)
                     }
                 }
                 repeat(moodCols - row.size) { Spacer(Modifier.weight(1f)) }
@@ -735,7 +742,7 @@ private fun LibrarySearch(vm: MainViewModel, actions: UiActions, query: String) 
 
     if (terms.isNotEmpty() && songHits.isEmpty() && albumHits.isEmpty() && artistHits.isEmpty()) {
         EmptyState(L.drawable.lucide_ic_search_x, "Not in your library", "Nothing matches “$query” on this phone.") {
-            com.sonora.player.ui.components.AppButton(small = true, solid = false, onClick = { vm.searchYouTube.value = true }) { Text("Search YouTube Music instead") }
+            if (com.sonora.player.BuildConfig.YOUTUBE) com.sonora.player.ui.components.AppButton(small = true, solid = false, onClick = { vm.searchYouTube.value = true }) { Text("Search YouTube Music instead") }
         }
         return
     }
@@ -758,7 +765,7 @@ private fun LibrarySearch(vm: MainViewModel, actions: UiActions, query: String) 
                 SongRow(song, { vm.play(songHits, i) }, actions.song, isCurrent = player.songId == song.id)
             }
         }
-        if (terms.isEmpty()) {
+        if (terms.isEmpty() && com.sonora.player.BuildConfig.YOUTUBE) {
             item {
                 Row(Modifier.fillMaxWidth().clickable { vm.searchYouTube.value = true }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     LIcon(L.drawable.lucide_ic_youtube, null, tint = MaterialTheme.colorScheme.primary)
@@ -773,6 +780,73 @@ private fun LibrarySearch(vm: MainViewModel, actions: UiActions, query: String) 
     }
 }
 
+
+/** The Play build's search: radio stations by name or genre, and the music on this phone. */
+@Composable
+private fun PlaySearch(vm: MainViewModel, actions: UiActions, query: String) {
+    val songs by vm.songs.collectAsStateWithLifecycle()
+    val albums by vm.albums.collectAsStateWithLifecycle()
+    val artists by vm.artists.collectAsStateWithLifecycle()
+    val player by vm.player.collectAsStateWithLifecycle()
+    val favorites by vm.c.radio.favorites.collectAsStateWithLifecycle()
+    val terms = remember(query) { norm(query).split(' ').filter { it.isNotBlank() } }
+    val songHits = remember(terms, songs) {
+        if (terms.isEmpty()) emptyList() else songs.filter { s -> val hay = norm("${s.title} ${s.artist} ${s.album}"); terms.all { it in hay } }
+            .sortedBy { if (norm(it.title).startsWith(terms.first())) 0 else 1 }.take(40)
+    }
+    val albumHits = remember(terms, albums) {
+        if (terms.isEmpty()) emptyList() else albums.filter { a -> val hay = norm("${a.title} ${a.artist}"); terms.all { it in hay } }.take(8)
+    }
+    val artistHits = remember(terms, artists) {
+        if (terms.isEmpty()) emptyList() else artists.filter { a -> val hay = norm(a.name); terms.all { it in hay } }.take(8)
+    }
+    // Stations named like the search, then stations tagged with it ("jazz", "lofi", "bollywood").
+    var stations by remember(query) { mutableStateOf<List<com.sonora.player.data.Station>?>(null) }
+    LaunchedEffect(query) {
+        val q = query.trim()
+        if (q.isEmpty()) { stations = emptyList(); return@LaunchedEffect }
+        val named = vm.c.radio.search(q, limit = 20)
+        val tagged = vm.c.radio.byTag(q.lowercase(), limit = 20)
+        stations = (named + tagged).distinctBy { it.uuid }.take(30)
+    }
+    val found = stations
+    if (found != null && found.isEmpty() && songHits.isEmpty() && albumHits.isEmpty() && artistHits.isEmpty()) {
+        EmptyState(L.drawable.lucide_ic_search_x, "No results", "No station or song on this phone matches “$query”.") {
+            com.sonora.player.ui.components.AppButton(small = true, solid = false, onClick = { actions.radio() }) { Text("Browse radio") }
+        }
+        return
+    }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = com.sonora.player.ui.components.bottomBarSpace())) {
+        if (found == null) item(key = "loading") { com.sonora.player.ui.components.SectionHeader("Stations") }
+        else if (found.isNotEmpty()) {
+            item(key = "st-h") { SectionHeader("Stations") }
+            itemsIndexed(found, key = { _, st -> "st-${st.uuid}" }) { i, st ->
+                com.sonora.player.ui.radio.StationRow(
+                    st, playing = player.mediaId == st.mediaId, favorite = favorites.any { it.uuid == st.uuid },
+                    onClick = { vm.playStations(found, i) }, onFavorite = { vm.c.radio.toggleFavorite(st) },
+                )
+            }
+        }
+        if (artistHits.isNotEmpty()) {
+            item { SectionHeader("Artists") }
+            items(artistHits, key = { "ar-${it.name}" }) { a ->
+                ListRow(a.name, "${a.songs.size} songs", a.artUri, CircleShape, L.drawable.lucide_ic_mic_vocal) { actions.artist(a.name) }
+            }
+        }
+        if (albumHits.isNotEmpty()) {
+            item { SectionHeader("Albums") }
+            items(albumHits, key = { "al-${it.id}" }) { a ->
+                ListRow(a.title, a.artist, a.artUri, fallback = L.drawable.lucide_ic_disc_3) { actions.album(a.id) }
+            }
+        }
+        if (songHits.isNotEmpty()) {
+            item { SectionHeader("On this phone") }
+            itemsIndexed(songHits, key = { _, s -> "s-${s.id}" }) { i, song ->
+                SongRow(song, { vm.play(songHits, i) }, actions.song, isCurrent = player.songId == song.id)
+            }
+        }
+    }
+}
 
 /** Search without internet: your downloads and the music on this phone. */
 @Composable

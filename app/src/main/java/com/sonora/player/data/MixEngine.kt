@@ -51,7 +51,7 @@ class MixEngine(
     @Volatile var lastProfile: TasteProfile? = null
         private set
 
-    /** [extra]: listens from outside Sonora (e.g. the user's YouTube Music account history). */
+    /** [extra]: listens from outside Radioly (e.g. the user's YouTube Music account history). */
     suspend fun profile(extra: List<PlayEventEntity> = emptyList()): TasteProfile {
         val now = System.currentTimeMillis()
         val events = history.since(now - 120L * 86_400_000) + extra
@@ -185,7 +185,7 @@ class MixEngine(
     }
 
     /**
-     * "Across your apps": artists you play in two or more places (Sonora, YouTube Music, Spotify, Apple Music…),
+     * "Across your apps": artists you play in two or more places (Radioly, YouTube Music, Spotify, Apple Music…),
      * the strongest signal of what you really love, turned into a radio blend.
      */
     suspend fun crossApp(bySource: Map<String, List<PlayEventEntity>>, p: TasteProfile): SmartMix? = coroutineScope {

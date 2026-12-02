@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy Policy · Radioly</title>
+<meta name="description" content="How the Radioly music player handles your data: no accounts, no ads, no analytics, and listening history that stays on your phone.">
+<meta name="theme-color" content="#07080c">
+<link rel="icon" href="assets/icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&family=Unbounded:wght@500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="nav">
+  <div class="nav-inner">
+    <a class="brand" href="index.html"><img src="assets/icon.png" alt=""><span>Radioly</span></a>
+    <a class="btn btn-volt btn-sm" href="index.html#download">Download</a>
+  </div>
+</header>
+
+<main class="legal">
+  <div class="wrap">
+    <span class="eyebrow">Privacy policy</span>
+    <h1>Your music stays yours.</h1>
+    <p class="muted">Last updated 2 December 2026. Applies to both versions of the Radioly app for Android, the one on Google Play and the full version downloaded from radioly.com (formerly called Sonora), and to radioly.com. Where something applies to only one version, it says so.</p>
+
+    <h2>The short version</h2>
+    <ul>
+      <li>Radioly has no accounts of its own and no servers of its own. We, the developer, never receive your data.</li>
+      <li>There are no ads, no analytics and no tracking or crash-reporting SDKs in the app.</li>
+      <li>Your library, listening history, likes, playlists and Recap are stored only on your phone.</li>
+      <li>Some features ask outside services for information (the weather for your area, lyrics for a song, a list of radio stations). Those requests go straight from your phone to that service and are listed below.</li>
+    </ul>
+
+    <h2>What stays on your phone</h2>
+    <p>Radioly keeps a local database on your device with your play history, play counts, likes, playlists, favourite and recent radio stations, downloads (full version), Driving mode trips and settings. It's used for features like Recap, Your Replay, mixes and suggestions, and it's worked out entirely on the phone. It is not uploaded anywhere by Radioly.</p>
+    <p>If you saved a Home or Work place, those coordinates are kept on the phone too.</p>
+    <p>Android may include this data in your own device backup (for example your Google account backup) if you have backups switched on; that's handled by Android under your backup settings, not by us.</p>
+
+    <h2>Permissions and why</h2>
+    <div class="table-scroll">
+    <table>
+      <tr><th>Permission</th><th>What it's for</th></tr>
+      <tr><td>Music and audio files</td><td>To find and play the songs stored on your phone.</td></tr>
+      <tr><td>Location (approximate or precise, only while you use the app)</td><td>The weather, the sky and air quality on Home, place-based mixes, and your speed, map and route in Driving mode. You can say no and pick a city instead; the rest of the app works without it.</td></tr>
+      <tr><td>Notifications</td><td>The now-playing controls, plus download progress and update notices in the full version.</td></tr>
+      <tr><td>Nearby devices / Bluetooth</td><td>To show which headphones or speaker you're on and its codec, and to find TVs and speakers to cast to on your network.</td></tr>
+      <tr><td>Notification access (optional, off unless you turn it on)</td><td>In Driving mode, to show the next turn from your navigation app next to the music. Radioly reads only navigation notifications, on the phone, and never stores or sends them.</td></tr>
+      <tr><td>Proximity sensor</td><td>"Wave to control": skipping or pausing with a wave of your hand, only while Radioly is open. You can turn it off in Settings.</td></tr>
+      <tr><td>Install other apps (full version only)</td><td>Only for Radioly to install its own updates. The Google Play version doesn't ask for this: Google Play updates it.</td></tr>
+    </table>
+    </div>
+
+    <h2>Services Radioly talks to</h2>
+    <p>When you use these features, your phone sends a request directly to the service. Like any internet request, the service sees your IP address. Radioly doesn't add an identifier for you.</p>
+    <div class="table-scroll">
+    <table>
+      <tr><th>Service</th><th>When</th><th>What's sent</th></tr>
+      <tr><td>Open-Meteo (weather, air quality, elevation)</td><td>Home's sky, weather and air quality</td><td>Your approximate coordinates</td></tr>
+      <tr><td>Overpass (OpenStreetMap)</td><td>Place mixes: noticing you're at a park, a gym or the beach. While Home is open, every few minutes. Off until you turn it on in the Google Play version; you can turn it off in Settings in either version.</td><td>Your coordinates</td></tr>
+      <tr><td>OpenStreetMap services: Nominatim, Photon, Overpass, Valhalla, OpenFreeMap tiles</td><td>Place names, nearby places, routes and the map in Driving mode</td><td>Coordinates or a place you searched for</td></tr>
+      <tr><td>TomTom</td><td>Traffic and speed limits in Driving mode</td><td>Coordinates along your route</td></tr>
+      <tr><td>LRCLIB</td><td>Lyrics</td><td>The title, artist and length of the song playing</td></tr>
+      <tr><td>Radio Browser (radio-browser.info)</td><td>When you browse, search or play radio</td><td>What you searched for, or the mood, genre or country you're browsing (your country comes from your phone's language and region settings, not your location). When you start a station, its ID, so the directory can count how often it's played.</td></tr>
+      <tr><td>Radio stations</td><td>While you listen to a station</td><td>A request for the station's stream, sent to that station's own server</td></tr>
+      <tr><td>GitHub (full version only)</td><td>Checking for and downloading updates</td><td>Nothing beyond the request itself</td></tr>
+      <tr><td>Google Cast and devices on your network</td><td>When you cast</td><td>The song you're casting, sent to the TV or speaker you choose</td></tr>
+      <tr><td>Last.fm, ListenBrainz, Spotify</td><td>Only if you connect them yourself in Settings › Connections</td><td>Scrobbles you choose to send, or a request to import your own history</td></tr>
+      <tr><td>Your YouTube Music account (full version only)</td><td>Only if you sign in</td><td>Requests to YouTube Music to search, play, like songs, build mixes (which can include looking up the titles of songs on your phone) and show your own playlists, likes and history. You sign in on Google's sign-in page shown inside the app; Radioly doesn't read your password and keeps the session only on your phone.</td></tr>
+    </table>
+    </div>
+    <p>Each of these services has its own privacy policy, which applies to what it receives.</p>
+
+    <h2>What we don't do</h2>
+    <ul>
+      <li>We don't sell, share or rent any data, because we never have it.</li>
+      <li>We don't show ads or use advertising IDs.</li>
+      <li>We don't build a profile of you outside your own phone.</li>
+    </ul>
+
+    <h2>Deleting your data</h2>
+    <p>Everything Radioly keeps is on your phone. To delete it, clear Radioly's storage in Android Settings › Apps › Radioly › Storage, or uninstall the app. In the full version, signing out of YouTube Music in Radioly's Settings removes that session from the phone. Disconnecting a service in Settings › Connections removes its keys.</p>
+
+    <h2>Children</h2>
+    <p>Radioly is a general audience music player and isn't directed at children under 13.</p>
+
+    <h2>This website</h2>
+    <p>radioly.com is a static site with no cookies, no analytics and no forms. Fonts are loaded from Google Fonts, which sees your IP address when it serves them.</p>
+
+    <h2>Changes and contact</h2>
+    <p>If this policy changes, the new version goes on this page with a new date, and anything significant is called out in the app's What's new. Questions? Write to <a href="mailto:privacy@radioly.com">privacy@radioly.com</a>.</p>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div>
+      <a class="brand" href="index.html"><img src="assets/icon.png" alt="">Radioly</a>
+      <p class="fine">© 2026 Radioly. Other names and marks belong to their owners; Radioly isn't affiliated with or endorsed by them.</p>
+    </div>
+    <nav aria-label="Footer"><a href="index.html">Home</a><a href="index.html#download">Download</a></nav>
+  </div>
+</footer>
+</body>
+</html>

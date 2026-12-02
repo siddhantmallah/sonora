@@ -103,15 +103,35 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
     val trending by vm.trending.collectAsStateWithLifecycle()
     val context = androidx.compose.ui.platform.LocalContext.current
     var hasLocation by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(vm.c.ambient.hasPermission()) }
+    var locationNote by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val askLocation = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
     ) { granted ->
         hasLocation = granted
         if (granted) vm.refreshWeather(force = true)
-        // Denied for good: the dialog won't show again, so take you to Sonora's settings page instead.
+        // Denied for good: the dialog won't show again, so take you to Radioly's settings page instead.
         else if (com.sonora.player.ui.drive.locationBlocked(context)) com.sonora.player.ui.drive.openAppSettings(context)
     }
-    // Allowed (or taken away) in Android's settings while Sonora was in the background.
+    if (locationNote) com.sonora.player.ui.components.AppDialog(
+        onDismissRequest = { locationNote = false },
+        title = { Text("Use your location?") },
+        text = {
+            Text(
+                "Radioly uses your approximate location, only while you use the app, to show the weather, sky and air " +
+                    "quality on Home and, if you turn it on in Settings, mixes for places " +
+                    "like the gym or the beach. Your coordinates are sent to Open-Meteo for the weather and to " +
+                    "OpenStreetMap for places, never to us, and aren't stored anywhere but your phone.",
+            )
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = {
+                locationNote = false
+                askLocation.launch(android.Manifest.permission.ACCESS_COARSE_LOCATION)
+            }) { Text("Continue") }
+        },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = { locationNote = false }) { Text("Not now") } },
+    )
+    // Allowed (or taken away) in Android's settings while Radioly was in the background.
     androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
         val now = vm.c.ambient.hasPermission()
         if (now && !hasLocation) vm.refreshWeather(force = true)
@@ -219,7 +239,11 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
                     avatar = account?.photo?.takeIf { signedIn },
                     hasLocation = hasLocation,
                     onAvatar = actions::settings,
-                    onEnableWeather = { askLocation.launch(android.Manifest.permission.ACCESS_COARSE_LOCATION) },
+                    onEnableWeather = {
+                        // Play build: say plainly what location is used for before Android asks (prominent disclosure).
+                        if (com.sonora.player.BuildConfig.PLAY) locationNote = true
+                        else askLocation.launch(android.Manifest.permission.ACCESS_COARSE_LOCATION)
+                    },
                     onSkyMix = { label, query -> vm.playSkyMix(label, query) },
                     onLiked = actions::liked,
                     onDrive = actions::drive,
@@ -290,7 +314,10 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
                 flowItem(list, jelly, key = "picks-loading") { LoadingRow() }
             }
 
-            // ---- Recently played (Sonora + your YouTube Music history)
+            // ---- Live radio: stations for this part of the day, and the most played where you are.
+            if (online) flowItem(list, jelly, key = "radio") { HomeRadio(vm, actions) }
+
+            // ---- Recently played (Radioly + your YouTube Music history)
             // Offline, only what can still play.
             val recent = if (online) feed.recent else feed.recent.filter { vm.playableOffline(it) }
             if (recent.isNotEmpty()) {
@@ -401,7 +428,7 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
                 flowItem(list, jelly, key = "added") { AlbumRow(recentAlbums, actions) }
             }
 
-            if (online && !signedIn) {
+            if (com.sonora.player.BuildConfig.YOUTUBE && online && !signedIn) {
                 flowItem(list, jelly, key = "signin") {
                     Surface(
                         onClick = actions::ytLogin,
@@ -822,6 +849,30 @@ private fun PlaceCard(p: com.sonora.player.data.PlaceMood, firstName: String?, o
 }
 
 
+/** Home's radio: a shelf for this part of the day and one of the stations most played in your country. */
+@Composable
+private fun HomeRadio(vm: MainViewModel, actions: com.sonora.player.ui.UiActions) {
+    val hour = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
+    val (label, mood) = when (hour) {
+        in 5..11 -> "Morning radio" to "fresh morning songs"
+        in 12..16 -> "Afternoon radio" to "feel good afternoon songs"
+        in 17..21 -> "Evening radio" to "evening chill songs"
+        else -> "Late-night radio" to "late night songs"
+    }
+    val country = remember { java.util.Locale.getDefault().country.takeIf { it.length == 2 } }
+    val forNow by androidx.compose.runtime.produceState(emptyList<com.sonora.player.data.Station>(), mood) {
+        value = vm.c.radio.byTags(com.sonora.player.data.RadioMoods.tagsFor(mood), limit = 16)
+    }
+    val near by androidx.compose.runtime.produceState(emptyList<com.sonora.player.data.Station>(), country) {
+        value = vm.c.radio.top(country, limit = 16)
+    }
+    val place = remember(country) { country?.let { java.util.Locale("", it).displayCountry }?.takeIf { it.isNotBlank() } }
+    Column {
+        if (forNow.isNotEmpty()) com.sonora.player.ui.radio.RadioShelf(label, forNow, vm, onSeeAll = actions::radio)
+        if (near.isNotEmpty()) com.sonora.player.ui.radio.RadioShelf(if (place != null) "Popular in $place" else "Popular radio", near, vm, onSeeAll = actions::radio)
+    }
+}
+
 /** Shown at the top of Home without internet: what still plays, one tap to play it. */
 @Composable
 private fun OfflineCard(downloads: Int, onPhone: Int, onDownloads: () -> Unit, onShuffle: () -> Unit) {
@@ -840,12 +891,12 @@ private fun OfflineCard(downloads: Int, onPhone: Int, onDownloads: () -> Unit, o
                 listOfNotNull(
                     downloads.takeIf { it > 0 }?.let { "$it downloaded" },
                     onPhone.takeIf { it > 0 }?.let { "$it on this phone" },
-                ).joinToString(" · ").ifBlank { "Download songs to play them anywhere" },
+                ).joinToString(" · ").ifBlank { if (com.sonora.player.BuildConfig.YOUTUBE) "Download songs to play them anywhere" else "Songs saved on this phone play anywhere" },
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         if (downloads + onPhone > 0) com.sonora.player.ui.components.AppButton(small = true, onClick = onShuffle) {
             LIcon(L.drawable.lucide_ic_shuffle, null, size = 16.dp); Spacer(Modifier.width(6.dp)); Text("Shuffle")
-        } else com.sonora.player.ui.components.AppButton(small = true, solid = false, onClick = onDownloads) { Text("Downloads") }
+        } else if (com.sonora.player.BuildConfig.YOUTUBE) com.sonora.player.ui.components.AppButton(small = true, solid = false, onClick = onDownloads) { Text("Downloads") }
     }
 }

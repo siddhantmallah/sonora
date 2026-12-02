@@ -371,7 +371,7 @@ private fun ReplayCard(s: ReplayStats, period: String) {
             Text(vibe, color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(18.dp))
-        Text("Made with ♥ by Mr.Blanko · Sonora", color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.labelMedium)
+        Text("Made with ♥ by Mr.Blanko · Radioly", color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.labelMedium)
     }
 }
 

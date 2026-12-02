@@ -165,7 +165,7 @@ fun OutputPill(vm: MainViewModel, onClick: () -> Unit) {
 }
 
 /**
- * Sonora's own "Playing on" sheet (liquid glass, inside the player): the device you're listening on, big in the
+ * Radioly's own "Playing on" sheet (liquid glass, inside the player): the device you're listening on, big in the
  * middle with its codec, a thick glass volume bar, then where else the sound can go (phone, Bluetooth, wired, USB,
  * TVs and speakers to cast to).
  */

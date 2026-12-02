@@ -4,7 +4,7 @@ import android.content.Context
 import com.sonora.player.BuildConfig
 
 /**
- * What changed in each Sonora release, shipped inside the app so it reads the same offline. After an update, Home
+ * What changed in each Radioly release, shipped inside the app so it reads the same offline. After an update, Home
  * shows a bubble that opens the newest entry; Settings › What's new opens it any time.
  *
  * Add the new release at the top of [releases] whenever versionName is bumped.
@@ -13,13 +13,37 @@ object WhatsNew {
     data class Item(val title: String, val detail: String)
     data class Release(val version: String, val date: String, val headline: String, val new: List<Item>, val fixed: List<Item>)
 
-    val releases: List<Release> = listOf(
+    /** The Play build starts its own history at its first release (the GitHub build's notes cover features it doesn't have). */
+    val releases: List<Release> get() = if (BuildConfig.PLAY) playReleases else fullReleases
+
+    private val playReleases: List<Release> = listOf(
+        Release(
+            "1.7.0", "2 Dec 2026", "Welcome to Radioly",
+            new = listOf(
+                Item("Live radio", "Tens of thousands of stations from around the world: by mood, genre or country, with your favourites and recent stations a tap away. Home finds radio for the time of day."),
+                Item("A sky that's really outside", "Home follows the sun, clouds and rain where you are. Sky Mix tunes in to the weather."),
+                Item("Your music, beautifully", "Synced lyrics, neon visualizers, Smart mix, Radioly Enhance, Driving mode, casting and your yearly Recap."),
+            ),
+            fixed = emptyList(),
+        ),
+    )
+
+    private val fullReleases: List<Release> = listOf(
+        Release(
+            "1.7.0", "2 Dec 2026", "Sonora is now Radioly",
+            new = listOf(
+                Item("A new name", "Sonora is now Radioly. Same app, same music, same settings: your library, likes, playlists, downloads and history all stay just as they were."),
+                Item("Live radio", "Tens of thousands of stations from around the world, by mood, genre or country. Find it in Library and Search, and Home has radio for the time of day."),
+                Item("radioly.com", "Radioly has a home on the web at radioly.com, with every release and what's new."),
+            ),
+            fixed = emptyList(),
+        ),
         Release(
             "1.6.6", "1 Dec 2026", "Your 2026 Recap, wave to play, and an app that knows the moment",
             new = listOf(
-                Item("Your yearly Recap", "All December, Home has your 2026 in music: top songs, artists and albums, your on-repeat day, your week, a song for every season, where your music came from and your listener type, from Sonora and your YouTube Music history. Tap “Play with sound” and each story plays its own song; share any story, or the summary card, as an image."),
+                Item("Your yearly Recap", "All December, Home has your 2026 in music: top songs, artists and albums, your on-repeat day, your week, a song for every season, where your music came from and your listener type, from Radioly and your YouTube Music history. Tap “Play with sound” and each story plays its own song; share any story, or the summary card, as an image."),
                 Item("Wave to control", "Wave a hand over the top of the phone to skip, hold it there to pause or play. A drop of liquid reaches out of the screen right under the sensor (the top, or the side in landscape) to answer your hand. In the Recap a wave turns the story. Turn it off in Settings › Appearance."),
-                Item("Context everywhere", "Home shows what Sonora noticed (the time, the weather, your headphones, the connection). Search suggests searches for right now, and Library, Liked songs and Downloads each get a card for this moment, like your evening songs or what plays offline."),
+                Item("Context everywhere", "Home shows what Radioly noticed (the time, the weather, your headphones, the connection). Search suggests searches for right now, and Library, Liked songs and Downloads each get a card for this moment, like your evening songs or what plays offline."),
                 Item("A livelier sky", "Weather, air quality and Sky Mix are lit liquid glass: the weather is a little moving picture, the air quality a filling gauge, the heart beats and the car drives."),
                 Item("New Library cards", "Liked songs, Downloads, Your Replay and New playlist are bright cards of liquid colour with moving icons and what's inside."),
             ),
@@ -41,7 +65,7 @@ object WhatsNew {
                 Item("Covers", "Always fly from the card you tapped, and the player grows from the right spot in landscape."),
                 Item("Right now", "No more cards for untagged songs, and your habits follow your own time zone."),
                 Item("Readability", "Blue and violet accents are lighter in dark mode."),
-                Item("Shortcuts", "Opening Sonora from a launcher shortcut no longer crashes on a cold start."),
+                Item("Shortcuts", "Opening Radioly from a launcher shortcut no longer crashes on a cold start."),
             ),
         ),
         Release(
@@ -68,7 +92,7 @@ object WhatsNew {
             ),
             fixed = listOf(
                 Item("Video artwork", "Shows up after a quick skip, picks up again after you seek to the end and back, and never mixes Wi-Fi and mobile-data copies."),
-                Item("Battery", "The seek bar, lyrics and the rings in the dock stop updating while Sonora is in the background."),
+                Item("Battery", "The seek bar, lyrics and the rings in the dock stop updating while Radioly is in the background."),
                 Item("Top picks", "A card only becomes your play/pause when you actually started that mix."),
                 Item("Casting", "A song you add while casting stays in your queue when you stop, a queue changed on a TV comes back right, and the heart doesn't flip back."),
                 Item("Location", "Closing the permission dialog the first time no longer sends you to Android's settings."),
@@ -86,8 +110,8 @@ object WhatsNew {
             ),
             fixed = listOf(
                 Item("Crashes", "No more crashes on lyrics with a double space, importing a damaged history file, tapping an artist with no name, or editing the queue while casting to a TV."),
-                Item("Casting", "Songs you add while casting now reach your Chromecast or Google TV. Swiping Sonora away no longer stops casting, and the sleep timer pauses the TV."),
-                Item("Updates", "A download no longer gets stuck at 100% if you leave Settings, and you get a notification to confirm when Sonora is in the background."),
+                Item("Casting", "Songs you add while casting now reach your Chromecast or Google TV. Swiping Radioly away no longer stops casting, and the sleep timer pauses the TV."),
+                Item("Updates", "A download no longer gets stuck at 100% if you leave Settings, and you get a notification to confirm when Radioly is in the background."),
                 Item("Liked songs", "A dropped connection no longer takes hearts off your songs, and signing out clears your YouTube likes."),
                 Item("Playback", "The sleep timer's fade always restores the volume, end-of-track sleep works with mixing, and repeat-all no longer loops forever when nothing can play."),
                 Item("Lists and search", "Long playlists keep loading as you scroll, and a quick change of search filter no longer shows an error."),
@@ -112,7 +136,7 @@ object WhatsNew {
         Release(
             "1.5.9", "30 Nov 2026", "A liquid look, and a note after every update",
             new = listOf(
-                Item("What's new, after every update", "When Sonora updates, a bubble flows out on Home. Tap it to see what's new and what's fixed, like this. It's in Settings too."),
+                Item("What's new, after every update", "When Radioly updates, a bubble flows out on Home. Tap it to see what's new and what's fixed, like this. It's in Settings too."),
                 Item("A liquid look", "Cards are poured around soft cut-outs where their buttons sit: play/pause in the mini player, the queue in the player, play on Top picks, and the labels on Library. Press one and the cut-out closes in around it, then wobbles back."),
                 Item("A search bar that flows", "Start typing and a round search button splits off the bar like a drop."),
                 Item("Smoother pages", "Pages slide in on springs, and tabs rise softly into place."),
@@ -179,7 +203,7 @@ object WhatsNew {
     private fun prefs(c: Context) = c.getSharedPreferences("whats_new", Context.MODE_PRIVATE)
 
     /**
-     * True the first time Sonora opens after an update (not after a fresh install, which has nothing "new" to show).
+     * True the first time Radioly opens after an update (not after a fresh install, which has nothing "new" to show).
      */
     fun justUpdated(c: Context): Boolean {
         val seen = prefs(c).getInt("seen_code", 0)

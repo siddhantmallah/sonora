@@ -92,14 +92,14 @@ fun locationBlocked(context: Context): Boolean {
     return noRationale && askedBefore
 }
 
-/** Sonora's page in Android's settings (permissions), for when the permission dialog won't show any more. */
+/** Radioly's page in Android's settings (permissions), for when the permission dialog won't show any more. */
 fun openAppSettings(context: Context) {
     runCatching {
         context.startActivity(
             android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", context.packageName, null))
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
         )
-        // Sonora is leaving the screen for Android's settings, so this one stays a toast.
+        // Radioly is leaving the screen for Android's settings, so this one stays a toast.
         android.widget.Toast.makeText(context, "Turn on Location under Permissions", android.widget.Toast.LENGTH_LONG).show()
     }
 }
@@ -346,7 +346,7 @@ fun JourneyCard(j: Journey, modifier: Modifier = Modifier, large: Boolean = fals
     }
 }
 
-/** Shown in place of the journey until you let Sonora read your navigation app's directions. */
+/** Shown in place of the journey until you let Radioly read your navigation app's directions. */
 @Composable
 fun JourneyAccessChip(modifier: Modifier = Modifier) {
     val context = LocalContext.current

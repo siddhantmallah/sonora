@@ -103,7 +103,7 @@ class MixEqProcessor(private val p: MixParams) : BaseAudioProcessor() {
 }
 
 /**
- * Sonora's mixer, a two-deck auto-DJ.
+ * Radioly's mixer, a two-deck auto-DJ.
  *
  * Near the end of a song, a second deck (same audio session, so your EQ and effects sound identical) starts the same
  * song silently, locks onto the main player sample-close by nudging its tempo while muted, and takes the song over

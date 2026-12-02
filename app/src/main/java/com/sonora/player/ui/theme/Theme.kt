@@ -21,9 +21,9 @@ import androidx.compose.ui.unit.sp
 import com.sonora.player.data.AppSettings
 import com.sonora.player.data.ThemeMode
 
-/** Sonora brand colours. */
+/** Radioly brand colours. */
 object Brand {
-    /** Sonora's accent: an electric volt yellow. Black text and icons sit on it. */
+    /** Radioly's accent: an electric volt yellow. Black text and icons sit on it. */
     val Volt = Color(0xFFEFFF1A)
     /** The same hue, deep enough to read as text on white. */
     val VoltInk = Color(0xFF5A6400)
@@ -48,7 +48,7 @@ object Brand {
     val LightSeparator = Color(0xFFC6C6C8)
 }
 
-/** Sonora's dark palette; also used for glass sheets on the player. */
+/** Radioly's dark palette; also used for glass sheets on the player. */
 val DarkScheme = darkColorScheme(
     primary = Brand.Volt,
     onPrimary = Color.Black,
@@ -181,14 +181,14 @@ fun SonoraTheme(settings: AppSettings, accent: Color? = null, content: @Composab
             dark -> DarkScheme
             else -> LightScheme
         }
-        // "Pure black" only matters for Material You; the Sonora dark theme is already true black.
+        // "Pure black" only matters for Material You; the Radioly dark theme is already true black.
         if (dark && settings.amoled && settings.dynamicColor) {
             b = b.copy(background = Color.Black, surface = Color.Black, surfaceContainerLowest = Color.Black)
         }
         b
     }
     // The music tints the app: the accent, the selected tab's drop, toggles and rings take on the colours of the
-    // song that's playing (Sonora's own volt when nothing is).
+    // song that's playing (Radioly's own volt when nothing is).
     val useTint = accent != null && !settings.dynamicColor
     val target = androidx.compose.runtime.remember(base, if (useTint) accent else null, dark) {
         val t = if (useTint) tintScheme(base, accent!!, dark) else base
@@ -218,8 +218,8 @@ fun SonoraTheme(settings: AppSettings, accent: Color? = null, content: @Composab
 }
 
 /**
- * Sonora's scheme in the colours of [accent]: a vivid tone of its hue for highlights (bright on dark, deep for text
- * on light), with ink chosen for contrast. Greys and near-blacks keep Sonora's own volt.
+ * Radioly's scheme in the colours of [accent]: a vivid tone of its hue for highlights (bright on dark, deep for text
+ * on light), with ink chosen for contrast. Greys and near-blacks keep Radioly's own volt.
  */
 fun tintScheme(base: ColorScheme, accent: Color, dark: Boolean): ColorScheme {
     val hsv = FloatArray(3)

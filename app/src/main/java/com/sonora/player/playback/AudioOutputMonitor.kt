@@ -120,10 +120,10 @@ class AudioOutputMonitor(private val context: Context) {
         }
     }
 
-    /** Output the user picked for Sonora in the Connected device sheet (-1 = automatic). */
+    /** Output the user picked for Radioly in the Connected device sheet (-1 = automatic). */
     @Volatile var preferredDeviceId: Int = -1
 
-    /** Outputs Sonora can play to right now, best first. */
+    /** Outputs Radioly can play to right now, best first. */
     fun availableOutputs(): List<OutputChoice> {
         val seen = HashSet<String>()
         return am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).mapNotNull { d ->
@@ -142,7 +142,7 @@ class AudioOutputMonitor(private val context: Context) {
     fun refresh() {
         val outputs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
         fun find(vararg types: Int) = outputs.firstOrNull { it.type in types }
-        // A manual choice wins: show the device the user routed Sonora to.
+        // A manual choice wins: show the device the user routed Radioly to.
         val preferred = outputs.firstOrNull { it.id == preferredDeviceId }
         if (preferred != null && preferred.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) {
             _state.value = OutputInfo(OutputType.SPEAKER, "This phone")

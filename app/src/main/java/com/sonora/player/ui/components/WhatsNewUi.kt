@@ -85,7 +85,7 @@ object WhatsNewUi {
 private val Ink = Color(0xFF0B0C10)
 
 /**
- * Hosts What's new above the whole app: checks once whether Sonora was just updated (Home then offers the bubble),
+ * Hosts What's new above the whole app: checks once whether Radioly was just updated (Home then offers the bubble),
  * and pours the page out of its origin as a growing drop when opened.
  */
 @Composable
@@ -232,7 +232,7 @@ private fun TopChips(release: WhatsNew.Release, latest: Boolean, onNext: () -> U
             verticalArrangement = Arrangement.Center,
         ) {
             Text(if (latest) "Updated to" else "Earlier update", color = Color.Black.copy(alpha = 0.55f), fontSize = 12.sp)
-            Text("Sonora ${release.version}", color = Color.Black, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text("Radioly ${release.version}", color = Color.Black, fontSize = 16.sp, fontWeight = FontWeight.Bold)
         }
         // Glass pill: how much changed, and the way to earlier updates.
         Row(
@@ -259,7 +259,7 @@ private fun TopChips(release: WhatsNew.Release, latest: Boolean, onNext: () -> U
 
 private fun Modifier.clip50() = this.clip(RoundedCornerShape(50))
 
-/** The release's headline on a card of light, with a soft bite out of its corner where Sonora's name sits. */
+/** The release's headline on a card of light, with a soft bite out of its corner where Radioly's name sits. */
 @Composable
 private fun HeroCard(release: WhatsNew.Release) {
     val shape = NotchShape(corner = 30.dp, fillet = 16.dp, topEnd = 112.dp to 46.dp)
@@ -288,7 +288,7 @@ private fun HeroCard(release: WhatsNew.Release) {
         ) {
             LIcon(L.drawable.lucide_ic_sparkles, null, tint = Color.White, size = 16.dp)
             Spacer(Modifier.width(6.dp))
-            Text("Sonora", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text("Radioly", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
         }
     }
 }

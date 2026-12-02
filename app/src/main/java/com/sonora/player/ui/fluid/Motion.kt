@@ -46,7 +46,7 @@ import kotlin.math.hypot
 import kotlin.math.sin
 
 /*
- * How Sonora moves: pages pour out of where you touched, cards give under your finger and wobble back, lists stretch
+ * How Radioly moves: pages pour out of where you touched, cards give under your finger and wobble back, lists stretch
  * like liquid when you fling them and ease rows in as they arrive. All of it is springs, so nothing stops dead.
  */
 

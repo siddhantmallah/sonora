@@ -154,7 +154,7 @@ class DlnaControl(private val http: OkHttpClient, val device: DlnaDevice) {
 }
 
 /**
- * A Media3 [Player] that plays the queue on a DLNA renderer, so the notification, lock screen and Sonora's own
+ * A Media3 [Player] that plays the queue on a DLNA renderer, so the notification, lock screen and Radioly's own
  * controls work unchanged while casting. Polls the TV once a second for position and state and moves to the next
  * song when one finishes.
  */

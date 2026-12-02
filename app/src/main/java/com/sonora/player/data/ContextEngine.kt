@@ -9,7 +9,7 @@ import com.sonora.player.playback.PlayerState
 import java.util.Calendar
 import kotlin.math.abs
 
-/** What Sonora can see about this moment, for [ContextEngine]. */
+/** What Radioly can see about this moment, for [ContextEngine]. */
 data class NowInput(
     val now: Long,
     val player: PlayerState,
@@ -29,7 +29,7 @@ data class NowInput(
     val downloaded: Set<String> = emptySet(),
 )
 
-/** One thing Sonora noticed about this moment, shown as a small chip ("Tuesday evening", "Galaxy Buds", "Offline"). */
+/** One thing Radioly noticed about this moment, shown as a small chip ("Tuesday evening", "Galaxy Buds", "Offline"). */
 @Immutable
 data class Signal(val id: String, val icon: Int, val label: String)
 
@@ -37,7 +37,7 @@ data class Signal(val id: String, val icon: Int, val label: String)
 @Immutable
 data class SearchIdea(val label: String, val query: String, val icon: Int, val why: String)
 
-/** The parts of Sonora that adapt to the moment, each with a card of its own. */
+/** The parts of Radioly that adapt to the moment, each with a card of its own. */
 enum class Section { LIBRARY, LIKED, DOWNLOADS }
 
 /** One card on Home's "Right now", generated for this moment. */
@@ -65,9 +65,9 @@ sealed interface NowAction {
 }
 
 /**
- * Sonora's sense of the moment: reads the time, the weather, where the sound is going, the connection and your own
+ * Radioly's sense of the moment: reads the time, the weather, where the sound is going, the connection and your own
  * listening habits, and writes the few cards worth showing right now, most fitting first. Nothing leaves the phone;
- * it's all worked out from what Sonora already knows.
+ * it's all worked out from what Radioly already knows.
  */
 object ContextEngine {
     private const val DAY = 86_400_000L
@@ -222,7 +222,7 @@ object ContextEngine {
 
     // ------------------------------------------------------------------ the rest of the app
 
-    /** What Sonora noticed about this moment, for the chips over Home's "Right now". */
+    /** What Radioly noticed about this moment, for the chips over Home's "Right now". */
     fun signals(i: NowInput): List<Signal> {
         val cal = Calendar.getInstance().apply { timeInMillis = i.now }
         val hour = cal.get(Calendar.HOUR_OF_DAY)

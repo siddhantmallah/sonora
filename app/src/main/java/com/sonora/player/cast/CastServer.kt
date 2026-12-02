@@ -19,7 +19,7 @@ import java.util.UUID
 import java.util.concurrent.Executors
 
 /**
- * A tiny HTTP server on the phone, so a TV can fetch what Sonora plays: your local songs (read straight from
+ * A tiny HTTP server on the phone, so a TV can fetch what Radioly plays: your local songs (read straight from
  * storage) and YouTube audio (relayed through the phone, which also sidesteps stream URLs that only work for the
  * device that asked). Runs only while casting, on your Wi-Fi address, behind a random path token.
  *
@@ -77,8 +77,12 @@ class CastServer(
         uri ?: return null
         if (uri.scheme == "http" || uri.scheme == "https") return uri
         val b = base ?: return null
+        // Only artwork handed out here can be fetched: the art route never opens an arbitrary content:// address.
+        sharedArt += uri.toString()
         return android.net.Uri.parse("$b/art?u=" + android.net.Uri.encode(uri.toString()))
     }
+
+    private val sharedArt: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
     /** MIME type of a local song (what MediaStore recorded), for the cast receiver. */
     fun mimeFor(mediaId: String): String {
@@ -168,7 +172,7 @@ class CastServer(
     }
 
     private fun serveArt(uri: String, head: Boolean, out: OutputStream) {
-        if (!uri.startsWith("content://")) return notFound(out)
+        if (!uri.startsWith("content://") || uri !in sharedArt) return notFound(out)
         val bytes = runCatching { context.contentResolver.openInputStream(android.net.Uri.parse(uri))?.use { it.readBytes() } }.getOrNull()
             ?: return notFound(out)
         out.write("HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray())

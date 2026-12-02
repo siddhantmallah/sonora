@@ -159,7 +159,7 @@ import com.composables.icons.lucide.R as L
  * song of its own through the normal player (the top artist's favourite on the artist slide, the busiest month's on
  * the month slide…), starting a little way in, with the top songs queued behind so the music carries on. Slides move on by themselves every few seconds; tap the right side for the next one, the left for
  * the one before, hold anywhere to pause, and swipe down (or Back) to close. Every slide, and the summary card at
- * the end, can be shared as a picture with Sonora's name on it.
+ * the end, can be shared as a picture with Radioly's name on it.
  *
  * The numbers are worked out once, off the main thread, when the page opens ([MainViewModel.yearRecap]); while the
  * Recap is closed nothing about it runs at all. With the phone's animations turned off, things simply fade in.
@@ -469,7 +469,7 @@ private fun Stories(d: RecapData, vm: MainViewModel, actions: UiActions, reduced
                 shape = RoundedCornerShape(28.dp)
             },
     ) {
-        // Everything in here (backdrop, slide, Sonora's name) is what a shared slide looks like.
+        // Everything in here (backdrop, slide, Radioly's name) is what a shared slide looks like.
         Box(
             Modifier.fillMaxSize().drawWithContent {
                 slideLayer.record { this@drawWithContent.drawContent() }
@@ -597,7 +597,7 @@ private fun RoundIcon(@DrawableRes icon: Int, label: String, onClick: () -> Unit
     ) { LIcon(icon, label, tint = Color.White, size = 18.dp) }
 }
 
-/** Sonora's sun, drawn from the launcher icon's own layers (the middle of the adaptive icon, as the launcher shows it). */
+/** Radioly's sun, drawn from the launcher icon's own layers (the middle of the adaptive icon, as the launcher shows it). */
 @Composable
 private fun SonoraLogo(size: Dp) {
     Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.28f))) {
@@ -613,7 +613,7 @@ private fun Wordmark(modifier: Modifier = Modifier) {
     Row(modifier.clearAndSetSemantics { }, verticalAlignment = Alignment.CenterVertically) {
         SonoraLogo(36.dp)
         Spacer(Modifier.width(10.dp))
-        Text("Sonora", color = Color.White.copy(alpha = 0.95f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black, maxLines = 1)
+        Text("Radioly", color = Color.White.copy(alpha = 0.95f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black, maxLines = 1)
     }
 }
 
@@ -837,8 +837,8 @@ private fun IntroSlide(r: Recap, canPlay: Boolean, reduced: Boolean, onSound: ()
         Spacer(Modifier.height(14.dp))
         Body(
             when {
-                r.empty -> "Sonora didn't hear much from you this year, so this one is short. Here's what there is."
-                r.sparse -> "It was a quiet year in Sonora, so this one is short. Every listen is in here."
+                r.empty -> "Radioly didn't hear much from you this year, so this one is short. Here's what there is."
+                r.sparse -> "It was a quiet year in Radioly, so this one is short. Every listen is in here."
                 else -> "What you played, when you played it, and who you kept coming back to."
             },
             appear(450, reduced), reduced,
@@ -882,7 +882,7 @@ private fun MinutesSlide(r: Recap, reduced: Boolean) {
             Headline("A quiet year", appear(100, reduced), reduced)
             Spacer(Modifier.height(14.dp))
             Body(
-                "Sonora hasn't heard you play anything in ${r.year} yet. Play a few songs and come back: your Recap fills in as you listen.",
+                "Radioly hasn't heard you play anything in ${r.year} yet. Play a few songs and come back: your Recap fills in as you listen.",
                 appear(300, reduced), reduced,
             )
             return@Column
@@ -1205,7 +1205,7 @@ private fun DiscoveriesSlide(r: Recap, reduced: Boolean) {
         Spacer(Modifier.height(14.dp))
         Body(
             if (r.historyBefore) "Artists you had never played before ${r.year}. These are the ones you kept."
-            else "This was Sonora's first year with you, so everyone you played counts as a discovery.",
+            else "This was Radioly's first year with you, so everyone you played counts as a discovery.",
             appear(if (reduced) 0 else 1200, reduced), reduced,
         )
         if (r.discoveries.isNotEmpty()) {
@@ -1412,7 +1412,7 @@ private fun SeasonRow(year: Int, quarter: Int, s: com.sonora.player.data.SeasonS
 
 /**
  * How you listened: where the music came from (YouTube Music, songs on the phone, other apps) as one bar filling
- * in, then the songs that were new this year, what YouTube Music added from outside Sonora, and skips.
+ * in, then the songs that were new this year, what YouTube Music added from outside Radioly, and skips.
  */
 @Composable
 private fun SourcesSlide(r: Recap, reduced: Boolean) {
@@ -1428,7 +1428,7 @@ private fun SourcesSlide(r: Recap, reduced: Boolean) {
     val tiles = remember(r) {
         listOfNotNull(
             if (r.historyBefore && r.newSongs > 0) nf.format(r.newSongs) to (if (r.newSongs == 1) "song you'd never played before" else "songs you'd never played before") else null,
-            if (r.accountListens > 0) nf.format(r.accountListens) to "played on YouTube Music outside Sonora" else null,
+            if (r.accountListens > 0) nf.format(r.accountListens) to "played on YouTube Music outside Radioly" else null,
             if (r.started >= 20) "${(r.skipped * 100f / r.started).roundToInt()}%" to "of the songs you started, skipped" else null,
         ).take(2)
     }
@@ -1583,7 +1583,7 @@ private fun OutroSlide(
     }
 }
 
-/** The year on one card: what you'd post. Sonora's logo and name are on it, so it's clear where it came from. */
+/** The year on one card: what you'd post. Radioly's logo and name are on it, so it's clear where it came from. */
 @Composable
 private fun SummaryCard(r: Recap, modifier: Modifier = Modifier) {
     val nf = remember { NumberFormat.getIntegerInstance() }
@@ -1603,7 +1603,7 @@ private fun SummaryCard(r: Recap, modifier: Modifier = Modifier) {
             SonoraLogo(56.dp)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Text("Sonora", color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black, maxLines = 1)
+                Text("Radioly", color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black, maxLines = 1)
                 Text("My ${r.year} Recap", color = Dim, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
             }
         }

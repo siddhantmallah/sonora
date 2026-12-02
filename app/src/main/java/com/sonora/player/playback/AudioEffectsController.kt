@@ -30,7 +30,7 @@ data class EqInfo(
 /**
  * Owns the Android audio effects attached to the player's audio session: a multi-band equalizer,
  * bass boost, virtualizer (spatial widening) and loudness enhancer. Also tells system-wide EQ apps
- * (Wavelet, Dolby, device EQs) about the session so they can process Sonora's audio too.
+ * (Wavelet, Dolby, device EQs) about the session so they can process Radioly's audio too.
  */
 class AudioEffectsController(
     private val context: Context,

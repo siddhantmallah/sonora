@@ -204,7 +204,7 @@ fun NowPlayingScreen(
     val deckFor = state.currentIndex
     val deckShift = { if (trackSwipe.currentIndex == deckFor) trackSwipe.offset.value else 0f }
     val localSong: Song? = vm.song(state.songId)
-    val ytSong = state.youtubeId?.let { vm.yt.song(it) }
+    val ytSong = if (com.sonora.player.BuildConfig.YOUTUBE) state.youtubeId?.let { vm.yt.song(it) } else null
     // YouTube tracks get a Song stand-in so lyrics, favorites and stats work the same way.
     val song: Song? = localSong ?: remember(state.mediaId, state.durationMs) { vm.nowPlayingAsSong() }
     val scope = rememberCoroutineScope()
@@ -327,7 +327,7 @@ fun NowPlayingScreen(
             coverShift = deckShift,
             // Hidden, nobody can push the deck: don't load the neighbours' covers on every song change.
             prevArt = if (awake) trackSwipe.prevEntry?.artUri else null, nextArt = if (awake) trackSwipe.nextEntry?.artUri else null,
-            overCover = { VideoArtLayer(vm, state, active = awake && pager.currentPage == 0 && !sheetOpen) },
+            overCover = { if (com.sonora.player.BuildConfig.YOUTUBE) VideoArtLayer(vm, state, active = awake && pager.currentPage == 0 && !sheetOpen) },
         )
         // Visualizer / lyrics pages dim the artwork progressively as you swipe to them.
         Box(
@@ -536,7 +536,7 @@ fun NowPlayingScreen(
 
                 // ---- Seek bar + quality badge (Apple puts "Lossless" right under the scrubber)
                 Spacer(Modifier.height(10.dp))
-                SeekBar(position, state.durationMs, state.isPlaying, live, colors, frozen = sheetOpen) { conn.seekTo(it) }
+                SeekBar(position, state.durationMs, state.isPlaying, live, colors, frozen = sheetOpen, isLive = com.sonora.player.data.RadioIds.isRadio(state.mediaId)) { conn.seekTo(it) }
                 if (state.audio.summary != null) {
                     Box(Modifier.fillMaxWidth().padding(top = 2.dp), contentAlignment = Alignment.Center) {
                         QualityChip(state) { sheet = Sheet.AUDIO }
@@ -697,6 +697,8 @@ fun SeekBar(
     colors: List<Color>,
     /** True while something covers the bar (a glass sheet): the wave and thumb rest until it's gone. */
     frozen: Boolean = false,
+    /** A live stream (internet radio): no length to seek through. */
+    isLive: Boolean = false,
     onSeek: (Long) -> Unit,
 ) {
     var drag by remember { mutableStateOf<Float?>(null) }
@@ -733,7 +735,7 @@ fun SeekBar(
     // Reused every frame instead of building a new path each time.
     val wavePath = remember { androidx.compose.ui.graphics.Path() }
     val gradient = remember(colors) {
-        // Black-and-white or washed-out artwork would give a grey wave; use Sonora's own colours instead.
+        // Black-and-white or washed-out artwork would give a grey wave; use Radioly's own colours instead.
         val hsv = FloatArray(3)
         val colourful = colors.any { c ->
             android.graphics.Color.colorToHSV(c.toArgb(), hsv)
@@ -815,9 +817,14 @@ fun SeekBar(
             }
         }
         Row(Modifier.fillMaxWidth()) {
-            Text(formatDuration(shownSec * 1000), style = MaterialTheme.typography.labelSmall, color = White.copy(alpha = 0.65f))
-            Spacer(Modifier.weight(1f))
-            Text("-" + formatDuration((duration - shownSec * 1000).coerceAtLeast(0)), style = MaterialTheme.typography.labelSmall, color = White.copy(alpha = 0.65f))
+            if (isLive) {
+                // A live stream (radio) has no length: say so instead of 0:00 / -0:00.
+                Text("● LIVE", style = MaterialTheme.typography.labelSmall, color = White.copy(alpha = 0.8f))
+            } else {
+                Text(formatDuration(shownSec * 1000), style = MaterialTheme.typography.labelSmall, color = White.copy(alpha = 0.65f))
+                Spacer(Modifier.weight(1f))
+                Text("-" + formatDuration((duration - shownSec * 1000).coerceAtLeast(0)), style = MaterialTheme.typography.labelSmall, color = White.copy(alpha = 0.65f))
+            }
         }
     }
 }
@@ -2057,7 +2064,7 @@ private fun LandscapeStage(
                 val liked = com.sonora.player.youtube.YtIds.statsId(state.mediaId) in favorites
                 IconButton(onClick = { vm.toggleFavoriteMedia(state.mediaId) }) { com.sonora.player.ui.components.FavoriteHeart(liked, size = 24.dp) }
             }
-            SeekBar(position, state.durationMs, state.isPlaying, live, colors, frozen = sheetOpen) { conn.seekTo(it) }
+            SeekBar(position, state.durationMs, state.isPlaying, live, colors, frozen = sheetOpen, isLive = com.sonora.player.data.RadioIds.isRadio(state.mediaId)) { conn.seekTo(it) }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { conn.toggleShuffle() }) {
                     LIcon(L.drawable.lucide_ic_shuffle, "Shuffle", tint = if (state.shuffle) White else White.copy(alpha = 0.45f), size = 20.dp)

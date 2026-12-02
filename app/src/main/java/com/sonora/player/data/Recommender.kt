@@ -4,7 +4,7 @@ import com.sonora.player.youtube.YtSong
 import java.util.Locale
 
 /**
- * Turns raw "song radio" candidates into a list that fits *you*. YouTube's radio for one song is generic; Sonora pools
+ * Turns raw "song radio" candidates into a list that fits *you*. YouTube's radio for one song is generic; Radioly pools
  * radio from several of your songs and re-ranks every candidate against your taste profile:
  *
  *  - Agreement: a song that comes up in the radio of two or three of your seeds is a much safer bet than one that

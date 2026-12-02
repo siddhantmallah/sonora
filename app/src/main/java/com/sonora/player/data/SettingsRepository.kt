@@ -26,7 +26,7 @@ enum class SongSort(val label: String) {
 
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    /** Material You wallpaper colours instead of the Sonora palette (off by default since the redesign). */
+    /** Material You wallpaper colours instead of the Radioly palette (off by default since the redesign). */
     val dynamicColor: Boolean = false,
     val amoled: Boolean = false,
     val artworkTheme: Boolean = true,
@@ -68,7 +68,7 @@ data class AppSettings(
     // Playback extras
     val crossfadeSec: Int = 6,
     val listenBrainzToken: String = "",
-    // Sonora's own audio stage (see playback/SonoraDsp.kt)
+    // Radioly's own audio stage (see playback/SonoraDsp.kt)
     /** 0 = off, 1 = auto (lossy sources only), 2 = always. */
     val enhanceMode: Int = 1,
     /** 0..100 */
@@ -93,7 +93,8 @@ data class AppSettings(
     /** Open Driving mode by itself when music plays and you move faster than 20 km/h. */
     val autoDrive: Boolean = true,
     /** Music for where you are (home, office, beach, gym…). */
-    val placeMixes: Boolean = true,
+    // Off by default in the Play build: it sends your coordinates to OpenStreetMap every few minutes while Home is open.
+    val placeMixes: Boolean = !com.sonora.player.BuildConfig.PLAY,
     /** Your home and office as "lat,lon" (on the phone only), or empty. */
     val homePlace: String = "",
     val officePlace: String = "",
@@ -106,7 +107,7 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
 
     object Keys {
         val themeMode = stringPreferencesKey("theme_mode")
-        // New key so existing installs switch to the Sonora palette after the redesign.
+        // New key so existing installs switch to the Radioly palette after the redesign.
         val dynamicColor = booleanPreferencesKey("dynamic_color_v2")
         val amoled = booleanPreferencesKey("amoled")
         val artworkTheme = booleanPreferencesKey("artwork_theme")

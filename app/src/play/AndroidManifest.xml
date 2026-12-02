@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Google Play build: Play updates the app, so no install permissions or updater receivers; no YouTube
+     downloads, so no download service or its foreground-service type. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" tools:node="remove" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" tools:node="remove" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" tools:node="remove" />
+
+    <application>
+        <receiver android:name=".data.InstallResultReceiver" tools:node="remove" />
+        <receiver android:name=".data.UpdatedReceiver" tools:node="remove" />
+        <service android:name=".playback.SonoraDownloadService" tools:node="remove" />
+    </application>
+</manifest>

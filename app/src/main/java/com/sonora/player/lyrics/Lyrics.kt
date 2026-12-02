@@ -78,7 +78,7 @@ object LrcParser {
             return Lyrics(lines, synced = false, source = source)
         }
         val fileOffset = offsetTag.find(text)?.groupValues?.get(1)?.toLongOrNull() ?: 0
-        // Sonora's own tag for slowed / sped-up versions: original timings × factor.
+        // Radioly's own tag for slowed / sped-up versions: original timings × factor.
         val tempo = tempoTag.find(text)?.groupValues?.get(1)?.toDoubleOrNull()?.takeIf { it in 0.4..2.5 } ?: 1.0
         data class Raw(val time: Long, val body: String)
         val raws = ArrayList<Raw>()
@@ -347,7 +347,7 @@ class LyricsRepository(private val dao: LyricsDao, private val settings: Setting
         return try {
             c.connectTimeout = 8000
             c.readTimeout = 10000
-            c.setRequestProperty("User-Agent", "Sonora Music Player/0.1 (Android)")
+            c.setRequestProperty("User-Agent", "Radioly Music Player/0.1 (Android)")
             if (c.responseCode == 200) c.inputStream.bufferedReader().use { it.readText() } else null
         } catch (_: Exception) {
             null

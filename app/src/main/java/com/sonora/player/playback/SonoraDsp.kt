@@ -20,7 +20,7 @@ import kotlin.math.tanh
 /**
  * Live settings for [DspProcessor], shared between the settings screen and the audio thread.
  *
- * Sonora Enhance can't add back what a lossy codec threw away (re-encoding a 128 kbps stream at 320 kbps just makes
+ * Radioly Enhance can't add back what a lossy codec threw away (re-encoding a 128 kbps stream at 320 kbps just makes
  * a bigger copy of the same sound). What it does instead is what good hardware "enhancers" do:
  *  - restores the sparkle codecs cut off above ~15 kHz by regenerating it from the upper mids (a gentle exciter),
  *  - adds a touch of low-end warmth and stereo width,
@@ -88,7 +88,7 @@ private class Biquad {
 }
 
 /**
- * Sonora's own audio stage: pre-amp, Enhance, balance, mono and a safety limiter. Passes audio straight through
+ * Radioly's own audio stage: pre-amp, Enhance, balance, mono and a safety limiter. Passes audio straight through
  * (a plain copy) when nothing is switched on, so bit-perfect playback stays untouched.
  */
 @OptIn(UnstableApi::class)

@@ -55,7 +55,7 @@ class AppContainer(val app: Application) {
     val output = AudioOutputMonitor(app)
     val queueStore = QueueStore(app)
     val audioTap = com.sonora.player.playback.AudioTap()
-    /** Live settings for Sonora's audio stage (Enhance, pre-amp, balance, mono). */
+    /** Live settings for Radioly's audio stage (Enhance, pre-amp, balance, mono). */
     val dsp = com.sonora.player.playback.DspParams()
 
     val http: okhttp3.OkHttpClient = okhttp3.OkHttpClient.Builder()
@@ -67,6 +67,8 @@ class AppContainer(val app: Application) {
     }
     val mixes = com.sonora.player.data.MixEngine(youtube, library, history, stats)
     val ambient by lazy { com.sonora.player.data.AmbientRepository(app, http) }
+    /** Internet radio from the open Radio Browser directory (both builds). */
+    val radio = com.sonora.player.data.RadioRepository(app, http, scope)
     /** Self-update from GitHub Releases. */
     val updater by lazy { com.sonora.player.data.Updater(app, http) }
 

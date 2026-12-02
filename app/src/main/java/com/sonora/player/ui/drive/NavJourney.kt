@@ -38,7 +38,7 @@ data class Journey(
 )
 
 /**
- * Sonora's view of an ongoing journey. Filled by [NavListener] from the navigation app's own notification (Google
+ * Radioly's view of an ongoing journey. Filled by [NavListener] from the navigation app's own notification (Google
  * Maps, Waze, OsmAnd, Organic Maps, HERE, Sygic…): Google doesn't offer an API for this, but every nav app keeps a
  * notification with the next turn while it guides you. Only navigation notifications are read; nothing is stored.
  */
@@ -48,7 +48,7 @@ object NavJourney {
 
     internal fun set(j: Journey?) { _state.value = j }
 
-    /** Whether you've let Sonora see notifications (needed to read the journey). */
+    /** Whether you've let Radioly see notifications (needed to read the journey). */
     fun hasAccess(context: Context): Boolean =
         context.packageName in NotificationManagerCompat.getEnabledListenerPackages(context)
 
@@ -61,7 +61,7 @@ object NavJourney {
         runCatching { NotificationListenerService.requestRebind(ComponentName(context, NavListener::class.java)) }
     }
 
-    /** Opens Android's notification-access page (straight to Sonora where Android allows). */
+    /** Opens Android's notification-access page (straight to Radioly where Android allows). */
     fun requestAccess(context: Context) {
         val component = ComponentName(context, NavListener::class.java).flattenToString()
         val intent = if (Build.VERSION.SDK_INT >= 30) {

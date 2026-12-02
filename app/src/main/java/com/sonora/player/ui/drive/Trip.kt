@@ -23,7 +23,7 @@ import kotlin.math.min
 @Immutable
 data class Place(val name: String, val detail: String, val lat: Double, val lon: Double)
 
-/** A journey Sonora is drawing on its map: the whole route, how far along you are and what's left. */
+/** A journey Radioly is drawing on its map: the whole route, how far along you are and what's left. */
 @Immutable
 data class TripState(
     val dest: Place,

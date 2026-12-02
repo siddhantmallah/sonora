@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** Where Sonora is casting right now. */
+/** Where Radioly is casting right now. */
 data class CastTarget(val name: String, val kind: Kind) {
     enum class Kind { GOOGLE_CAST, DLNA }
 }
@@ -179,18 +179,26 @@ class CastHub(
 
     /** The same song, pointed at the phone's server, with artwork the TV can load. */
     private fun toRemoteItem(item: MediaItem): MediaItem? {
+        // A radio station is already on the internet: the TV plays its stream directly.
+        if (isRadio(item)) return item.buildUpon().setMimeType(item.localConfiguration?.mimeType ?: "audio/mpeg").build()
         val url = server.urlFor(item.mediaId) ?: return null
         val mime = if (item.mediaId.toLongOrNull() != null) server.mimeFor(item.mediaId) else "audio/mp4"
         val meta = item.mediaMetadata.buildUpon().setArtworkUri(server.artFor(item.mediaMetadata.artworkUri)).build()
         return MediaItem.Builder().setMediaId(item.mediaId).setUri(url).setMimeType(mime).setMediaMetadata(meta).build()
     }
 
+    private fun isRadio(item: MediaItem) = item.mediaId.startsWith("radio:")
+
     private fun describe(item: MediaItem): DlnaPlayer.Remote? {
-        val url = server.urlFor(item.mediaId) ?: return null
-        val mime = if (item.mediaId.toLongOrNull() != null) server.mimeFor(item.mediaId) else "audio/mp4"
+        val url = (if (isRadio(item)) item.localConfiguration?.uri?.toString() else server.urlFor(item.mediaId)) ?: return null
+        val mime = when {
+            isRadio(item) -> item.localConfiguration?.mimeType ?: "audio/mpeg"
+            item.mediaId.toLongOrNull() != null -> server.mimeFor(item.mediaId)
+            else -> "audio/mp4"
+        }
         val m = item.mediaMetadata
         return DlnaPlayer.Remote(
-            url, m.title?.toString() ?: "Sonora", m.artist?.toString() ?: "",
+            url, m.title?.toString() ?: "Radioly", m.artist?.toString() ?: "",
             server.artFor(m.artworkUri)?.toString(), mime,
         )
     }

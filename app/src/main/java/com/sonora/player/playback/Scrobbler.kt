@@ -53,7 +53,7 @@ class Scrobbler(private val http: OkHttpClient, private val settings: SettingsRe
         .apply { if (!album.isNullOrBlank()) put("release_name", album) }
         .put(
             "additional_info",
-            JSONObject().put("media_player", "Sonora").put("submission_client", "Sonora")
+            JSONObject().put("media_player", "Radioly").put("submission_client", "Radioly")
                 .apply { if (durationMs > 0) put("duration_ms", durationMs) },
         )
 
