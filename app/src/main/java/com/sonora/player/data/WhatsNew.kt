@@ -30,6 +30,13 @@ object WhatsNew {
 
     private val fullReleases: List<Release> = listOf(
         Release(
+            "1.7.1", "2 Dec 2026", "Station logos, done right",
+            new = emptyList(),
+            fixed = listOf(
+                Item("Radio logos", "A station's logo now sits whole on a light tile in the player, instead of being blown up into a blurry, cropped smear. Stations without a logo show a radio icon."),
+            ),
+        ),
+        Release(
             "1.7.0", "2 Dec 2026", "Sonora is now Radioly",
             new = listOf(
                 Item("A new name", "Sonora is now Radioly. Same app, same music, same settings: your library, likes, playlists, downloads and history all stay just as they were."),
