@@ -333,11 +333,14 @@ fun NowPlayingScreen(
             overCover = { if (com.sonora.player.BuildConfig.YOUTUBE) VideoArtLayer(vm, state, active = awake && pager.currentPage == 0 && !sheetOpen) },
         )
         // Visualizer / lyrics pages dim the artwork progressively as you swipe to them.
+        // A station's logo is a light tile in the middle of the screen, not full-bleed art: any of it showing through
+        // reads as a grey square behind the visualizer, so for radio the stage covers it completely.
+        val stageAlpha = if (com.sonora.player.data.RadioIds.isRadio(state.mediaId)) 1f else 0.93f
         Box(
             Modifier.fillMaxSize()
                 .graphicsLayer { alpha = if (landscape) 0f else (pager.currentPage + pager.currentPageOffsetFraction).coerceIn(0f, 1f) }
                 // Near-black stage so the neon visualizer pops (the lyrics page paints its own sky on top).
-                .drawBehind { drawRect(androidx.compose.ui.graphics.lerp(base.value, Color.Black, 0.8f).copy(alpha = 0.93f)) },
+                .drawBehind { drawRect(androidx.compose.ui.graphics.lerp(base.value, Color.Black, 0.8f).copy(alpha = stageAlpha)) },
         )
         // The lyrics page gets its own Home-style "sky": the album's colours as a slowly drifting gradient that replaces
         // the artwork, so the words always read first (like the hero on Home, but painted from this song).
