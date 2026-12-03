@@ -17,6 +17,12 @@ data class CastTarget(val name: String, val kind: Kind) {
     enum class Kind { GOOGLE_CAST, DLNA }
 }
 
+/** A Google Cast device in the "Cast to" list. */
+class CastRoute(val name: String, val select: () -> Unit)
+
+/** The Google Cast devices found right now, and how to leave the one in use ([GoogleCast.rememberRoutes]). */
+class CastRoutes(val routes: List<CastRoute>, val stop: () -> Unit)
+
 /** App-wide casting state, so the player screen can show "Playing on Living Room TV". */
 object CastState {
     private val _target = MutableStateFlow<CastTarget?>(null)
@@ -25,8 +31,8 @@ object CastState {
 }
 
 /**
- * Runs casting inside the playback service. Google Cast goes through Media3's CastPlayer (it hands playback between
- * the phone and the TV by itself; [transfer] rewrites the queue so the TV gets addresses it can reach). DLNA swaps the
+ * Runs casting inside the playback service. Google Cast goes through Media3's CastPlayer ([GoogleCast.wrap]; it hands
+ * playback between the phone and the TV by itself; [transfer] rewrites the queue so the TV gets addresses it can reach). DLNA swaps the
  * session over to a [DlnaPlayer] and back.
  */
 @OptIn(UnstableApi::class)
@@ -40,21 +46,6 @@ class CastHub(
     private var dlna: DlnaPlayer? = null
     /** What the session normally plays through (the CastPlayer, or the ExoPlayer when Cast isn't available). */
     var sessionPlayer: Player? = null
-
-    /**
-     * What the TV is sent for each song, whenever the queue changes while casting (not just at the hand-over): the
-     * song pointed at the phone's server. A song the TV can't reach still goes as itself, so one bad song can't stop
-     * the rest of the queue from loading (the TV just skips it).
-     */
-    val converter: androidx.media3.cast.MediaItemConverter = object : androidx.media3.cast.MediaItemConverter {
-        private val base = androidx.media3.cast.DefaultMediaItemConverter()
-        override fun toMediaQueueItem(item: MediaItem): com.google.android.gms.cast.MediaQueueItem {
-            val remote = runCatching { toRemoteItem(item) }.getOrNull()
-                ?: item.buildUpon().setMimeType(item.localConfiguration?.mimeType ?: "audio/mp4").build()
-            return base.toMediaQueueItem(remote)
-        }
-        override fun toMediaItem(mediaQueueItem: com.google.android.gms.cast.MediaQueueItem): MediaItem = base.toMediaItem(mediaQueueItem)
-    }
 
     /** TransferCallback for CastPlayer: phone → TV and TV → phone. */
     fun transfer(from: Player, to: Player) {
@@ -164,7 +155,7 @@ class CastHub(
 
     /** Ends a Google Cast session (playback comes back to the phone through [transfer]). */
     fun stopGoogleCast() {
-        runCatching { androidx.media3.cast.Cast.getSingletonInstance(context).endCurrentSession(true) }
+        GoogleCast.endSession(context)
     }
 
     fun release() {
@@ -173,12 +164,10 @@ class CastHub(
         CastState.set(null)
     }
 
-    private fun castDeviceName(): String? = runCatching {
-        androidx.media3.cast.Cast.getSingletonInstance(context).currentCastSession?.castDevice?.friendlyName
-    }.getOrNull()
+    private fun castDeviceName(): String? = GoogleCast.deviceName(context)
 
     /** The same song, pointed at the phone's server, with artwork the TV can load. */
-    private fun toRemoteItem(item: MediaItem): MediaItem? {
+    internal fun toRemoteItem(item: MediaItem): MediaItem? {
         // A radio station is already on the internet: the TV plays its stream directly.
         if (isRadio(item)) return item.buildUpon().setMimeType(item.localConfiguration?.mimeType ?: "audio/mpeg").build()
         val url = server.urlFor(item.mediaId) ?: return null

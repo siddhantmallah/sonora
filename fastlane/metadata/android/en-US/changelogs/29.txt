@@ -1,0 +1,1 @@
+• Radio logos, done right: a station's logo now sits whole on a light tile in the player instead of being blown up and cropped. Stations without a logo show a radio icon.

@@ -1,0 +1,32 @@
+AntiFeatures:
+  NonFreeNet:
+    en-US: Plays YouTube Music through an unofficial client (NewPipe Extractor). Optional
+      imports from Spotify and Last.fm.
+Categories:
+  - Local Media Player
+  - Online Media Player
+  - Radio
+License: GPL-3.0-or-later
+AuthorName: Mr.Blanko
+WebSite: https://radioly.com
+SourceCode: https://github.com/siddhantmallah/sonora
+IssueTracker: https://github.com/siddhantmallah/sonora/issues
+Changelog: https://github.com/siddhantmallah/sonora/releases
+
+AutoName: Radioly
+
+RepoType: git
+Repo: https://github.com/siddhantmallah/sonora.git
+
+Builds:
+  - versionName: 1.7.2
+    versionCode: 30
+    commit: FULL_COMMIT_SHA_OF_TAG_v1.7.2
+    subdir: app
+    gradle:
+      - fdroid
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags ^v[0-9.]+$
+CurrentVersion: 1.7.2
+CurrentVersionCode: 30

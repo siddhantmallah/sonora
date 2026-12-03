@@ -1,0 +1,3 @@
+• Sonora is now Radioly. Your library, likes, playlists, downloads and history stay as they were.
+• Live radio: tens of thousands of stations by mood, genre or country, with favourites and recents. Stations cast to your TV too, and the player shows LIVE.
+• Safer by default: only Radioly can change its audio output or start casting through its player, and your YouTube Music session and keys are left out of device backups.

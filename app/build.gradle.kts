@@ -31,7 +31,8 @@ android {
     packaging { jniLibs { useLegacyPackaging = true } }
 
     // Release signing: a private key kept out of Git (keystore.properties + sonora-release.jks in the project root).
-    // Without them (e.g. a fresh clone) release builds fall back to the debug key so they still install.
+    // Without them (e.g. a fresh clone) GitHub and Play release builds fall back to the debug key so they still
+    // install. The F-Droid build is left unsigned: F-Droid builds it from source and signs it itself.
     val keyProps = Properties().apply {
         val f = rootProject.file("keystore.properties")
         if (f.exists()) f.inputStream().use { load(it) }
@@ -53,10 +54,16 @@ android {
     //  play:   the Google Play build. No YouTube, no downloads, no self-updating, no install permissions (Play
     //          policy), its own app id so it installs beside the GitHub build. Internet radio is in both.
     // The flags are compile-time constants, so R8 strips every YouTube and updater path out of the play build.
+    //  fdroid: the GitHub app (same app id, YouTube Music and downloads) built only from free software, for F-Droid:
+    //          no Google Cast (Play services; DLNA casting stays) and no self-updater (F-Droid updates it).
+    // Google Cast lives in src/gms (GitHub and Play), with an empty stand-in in src/fdroid; the YouTube stream
+    // resolver lives in src/youtube (GitHub and F-Droid), with a stand-in in src/play.
+    val releaseSigning = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
     flavorDimensions += "store"
     productFlavors {
         create("github") {
             dimension = "store"
+            signingConfig = releaseSigning
             buildConfigField("boolean", "YOUTUBE", "true")
             buildConfigField("boolean", "SELF_UPDATE", "true")
             buildConfigField("boolean", "PLAY", "false")
@@ -64,10 +71,27 @@ android {
         create("play") {
             dimension = "store"
             applicationId = "com.radioly.app"
+            signingConfig = releaseSigning
             buildConfigField("boolean", "YOUTUBE", "false")
             buildConfigField("boolean", "SELF_UPDATE", "false")
             buildConfigField("boolean", "PLAY", "true")
         }
+        create("fdroid") {
+            dimension = "store"
+            buildConfigField("boolean", "YOUTUBE", "true")
+            buildConfigField("boolean", "SELF_UPDATE", "false")
+            buildConfigField("boolean", "PLAY", "false")
+        }
+    }
+    sourceSets {
+        named("github") { kotlin.directories += listOf("src/youtube/java", "src/gms/java") }
+        named("fdroid") { kotlin.directories += "src/youtube/java" }
+        named("play") { kotlin.directories += "src/gms/java" }
+    }
+
+    // No Google-encrypted dependency report inside APKs (F-Droid can't read it; Play still gets it in bundles).
+    dependenciesInfo {
+        includeInApk = false
     }
 
     buildTypes {
@@ -75,7 +99,6 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 
@@ -126,7 +149,9 @@ dependencies {
 
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.session)
-    implementation(libs.androidx.media3.cast)
+    // Google Cast runs on Play services: GitHub and Play builds only (the F-Droid build casts over DLNA).
+    "githubImplementation"(libs.androidx.media3.cast)
+    "playImplementation"(libs.androidx.media3.cast)
     // Internet radio: many stations stream HLS.
     implementation(libs.androidx.media3.hls)
     implementation(libs.androidx.ui.text.google.fonts)
@@ -142,8 +167,9 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.coroutines.guava)
 
-    // YouTube Music (GitHub build only: Play doesn't allow it)
+    // YouTube Music (GitHub and F-Droid builds: Play doesn't allow it)
     "githubImplementation"(libs.newpipe.extractor)
+    "fdroidImplementation"(libs.newpipe.extractor)
     implementation(libs.okhttp)
     implementation(libs.androidx.media3.okhttp)
     implementation(libs.coil.network.okhttp)

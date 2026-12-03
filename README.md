@@ -98,11 +98,13 @@ After that, Sonora **updates itself**: it checks this page for new releases and 
 Open the folder in Android Studio, or from a terminal:
 
 ```powershell
-.\gradlew.bat assembleRelease
-adb install -r app\build\outputs\apk\release\app-release.apk
+.\gradlew.bat assembleGithubRelease
+adb install -r app\build\outputs\apk\github\release\app-github-release.apk
 ```
 
-Release builds are signed with the key in `keystore.properties` / `sonora-release.jks` when they exist (both are kept out of Git). Without them a release build falls back to the debug key, so it still installs.
+There are three flavors: `github` (this APK, with Google Cast and the built-in updater), `fdroid` (the same app built only from free software, without Google Cast or the updater, for F-Droid and IzzyOnDroid; see [docs/fdroid](docs/fdroid/README.md)) and `play` (`com.radioly.app`, see [docs/play-store.md](docs/play-store.md)).
+
+GitHub and Play release builds are signed with the key in `keystore.properties` / `sonora-release.jks` when they exist (both are kept out of Git). Without them they fall back to the debug key, so they still install. `fdroid` release builds are left unsigned for F-Droid to sign.
 
 ## YouTube Music
 

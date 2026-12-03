@@ -335,32 +335,8 @@ private fun CastSection(vm: MainViewModel) {
     val context = LocalContext.current
     val dim = Color.White.copy(alpha = 0.62f)
     val casting by com.sonora.player.cast.CastState.target.collectAsStateWithLifecycle()
-    val router = remember { runCatching { androidx.mediarouter.media.MediaRouter.getInstance(context) }.getOrNull() }
-    val selector = remember {
-        androidx.mediarouter.media.MediaRouteSelector.Builder()
-            .addControlCategory(
-                com.google.android.gms.cast.CastMediaControlIntent.categoryForCast(
-                    com.google.android.gms.cast.CastMediaControlIntent.DEFAULT_MEDIA_RECEIVER_APPLICATION_ID,
-                ),
-            ).build()
-    }
-    var castRoutes by remember { mutableStateOf<List<androidx.mediarouter.media.MediaRouter.RouteInfo>>(emptyList()) }
-    DisposableEffect(router) {
-        val r = router
-        if (r == null) {
-            onDispose { }
-        } else {
-            fun refresh() { castRoutes = r.routes.filter { !it.isDefault && it.isEnabled && it.matchesSelector(selector) } }
-            val cb = object : androidx.mediarouter.media.MediaRouter.Callback() {
-                override fun onRouteAdded(router: androidx.mediarouter.media.MediaRouter, route: androidx.mediarouter.media.MediaRouter.RouteInfo) = refresh()
-                override fun onRouteRemoved(router: androidx.mediarouter.media.MediaRouter, route: androidx.mediarouter.media.MediaRouter.RouteInfo) = refresh()
-                override fun onRouteChanged(router: androidx.mediarouter.media.MediaRouter, route: androidx.mediarouter.media.MediaRouter.RouteInfo) = refresh()
-            }
-            r.addCallback(selector, cb, androidx.mediarouter.media.MediaRouter.CALLBACK_FLAG_PERFORM_ACTIVE_SCAN)
-            refresh()
-            onDispose { r.removeCallback(cb) }
-        }
-    }
+    val googleCast = com.sonora.player.cast.GoogleCast.rememberRoutes()
+    val castRoutes = googleCast.routes
     var dlna by remember { mutableStateOf<List<com.sonora.player.cast.DlnaDevice>>(emptyList()) }
     var searching by remember { mutableStateOf(true) }
     LaunchedEffect(Unit) {
@@ -384,18 +360,18 @@ private fun CastSection(vm: MainViewModel) {
         if (now != null) {
             OutputRow(now.name, "Playing here now · tap to stop casting", L.drawable.lucide_ic_cast, true, divider = castRoutes.isNotEmpty() || dlnaShown.isNotEmpty()) {
                 vm.c.playerConnection.stopCasting()
-                router?.unselect(androidx.mediarouter.media.MediaRouter.UNSELECT_REASON_STOPPED)
+                googleCast.stop()
             }
         }
         castRoutes.filter { it.name != now?.name }.forEachIndexed { i, route ->
             OutputRow(route.name, "Google Cast", L.drawable.lucide_ic_cast, false, divider = i < castRoutes.lastIndex || dlnaShown.isNotEmpty()) {
                 if (now?.kind == com.sonora.player.cast.CastTarget.Kind.DLNA) vm.c.playerConnection.stopCasting()
-                router?.selectRoute(route)
+                route.select()
             }
         }
         dlnaShown.filter { it.name != now?.name }.forEachIndexed { i, d ->
             OutputRow(d.name, "DLNA · smart TV / speaker", L.drawable.lucide_ic_tv, false, divider = i < dlnaShown.lastIndex) {
-                if (now?.kind == com.sonora.player.cast.CastTarget.Kind.GOOGLE_CAST) router?.unselect(androidx.mediarouter.media.MediaRouter.UNSELECT_REASON_STOPPED)
+                if (now?.kind == com.sonora.player.cast.CastTarget.Kind.GOOGLE_CAST) googleCast.stop()
                 vm.c.playerConnection.castToDlna(d)
             }
         }

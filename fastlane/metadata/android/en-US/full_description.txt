@@ -1,0 +1,29 @@
+Radioly is a music player for the songs on your phone, tens of thousands of internet radio stations and YouTube Music, with live visualizers, synced lyrics and sound settings for people who care how music sounds.
+
+<b>Play anything</b>
+• Your local library: songs, albums, artists, playlists, genres and folders, with fast accent-insensitive search
+• Internet radio from the community-run Radio Browser directory, by mood, genre or country
+• YouTube Music: search, browse, autoplay radio and offline downloads, with optional sign-in for your likes and playlists
+• Gapless playback, Smart mix (two decks that really overlap the end of one song with the start of the next), sleep timer, speed and pitch
+• Daily mixes, Your Replay and listening insights, worked out on your phone
+• Home-screen widgets, Android Auto, lock-screen and notification controls, with the sung lyric line on the now-playing card
+
+<b>Sound</b>
+• Enhance: restores some of the top end that lossy streams lose, with a soft limiter so nothing clips
+• Hi-res 32-bit float output, bit-perfect USB DAC mode, pre-amp, balance, mono, equalizer and bass boost
+• The real codec, sample rate and bitrate for every track
+
+<b>See and sing along</b>
+• Visualizers driven by the audio you are actually hearing
+• Time-synced lyrics from LRCLIB, embedded tags or .lrc files, with the sung word following the singer's voice
+• Always-On screen with a dim clock, the song and its lyrics
+
+<b>Cast and drive</b>
+• Cast to DLNA smart TVs and network speakers on your Wi-Fi; your queue comes back to the phone where it left off
+• Driving mode with big controls, a live OpenStreetMap map, routes, speed limits and weather ahead
+
+<b>About this build</b>
+This F-Droid build is made only from free software. It has no Google Cast (that needs Google Play services) and no built-in updater: F-Droid keeps it up to date. Live traffic in Driving mode is not available in this build.
+
+<b>Online services</b>
+Radioly works offline with your own music. Online features talk to these services: YouTube Music (unofficial client through NewPipe Extractor, not affiliated with or endorsed by YouTube or Google), Radio Browser, LRCLIB, Open-Meteo, OpenFreeMap, Photon, Valhalla, Nominatim and Overpass. Spotify and Last.fm imports and ListenBrainz scrobbling are optional and off until you connect them. Radioly has no ads, no analytics and no tracking.

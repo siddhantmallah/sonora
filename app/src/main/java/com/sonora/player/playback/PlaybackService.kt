@@ -81,7 +81,7 @@ class PlaybackService : MediaLibraryService() {
     private lateinit var player: ExoPlayer
     private lateinit var session: MediaLibrarySession
     // Casting: Google Cast via Media3's CastPlayer (wraps the ExoPlayer), DLNA via the hub.
-    private var castPlayer: androidx.media3.cast.CastPlayer? = null
+    private var castPlayer: Player? = null
     private lateinit var castHub: com.sonora.player.cast.CastHub
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val c by lazy { container }
@@ -236,14 +236,7 @@ class PlaybackService : MediaLibraryService() {
             else runCatching { c.youtube.resolver.resolve(vid, dataSaver = false, forCast = true).url }.getOrNull()
         }
         castHub = com.sonora.player.cast.CastHub(this, castServer, c.http)
-        castPlayer = runCatching {
-            androidx.media3.cast.CastPlayer.Builder(this)
-                .setLocalPlayer(player)
-                // Songs added or played while casting also need an address the TV can reach.
-                .setRemotePlayer(androidx.media3.cast.RemoteCastPlayer.Builder(this).setMediaItemConverter(castHub.converter).build())
-                .setTransferCallback { from, to -> castHub.transfer(from, to) }
-                .build()
-        }.onFailure { android.util.Log.d("SonoraCast", "Cast unavailable: ${it.message}") }.getOrNull()
+        castPlayer = com.sonora.player.cast.GoogleCast.wrap(this, player, castHub)
         // What the system's now-playing card sees: Radioly's player, plus the Lyrics / More line when you ask for it.
         val sessionPlayer = InfoPlayer(castPlayer ?: player)
         castHub.sessionPlayer = sessionPlayer

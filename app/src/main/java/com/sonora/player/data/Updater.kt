@@ -69,11 +69,13 @@ class Updater(private val context: Context, private val http: OkHttpClient) {
                     val assets = o.optJSONArray("assets")
                     var url: String? = null
                     var size = 0L
-                    if (assets != null) for (i in 0 until assets.length()) {
-                        val a = assets.getJSONObject(i)
-                        if (a.optString("name").endsWith(".apk", ignoreCase = true)) {
-                            url = a.getString("browser_download_url"); size = a.optLong("size"); break
-                        }
+                    // Radioly.apk is this (GitHub) build. A release may also carry other APKs (the free-software
+                    // build for IzzyOnDroid), so take that one by name, else the first APK as older releases had.
+                    val apks = if (assets == null) emptyList()
+                        else (0 until assets.length()).map { assets.getJSONObject(it) }
+                            .filter { it.optString("name").endsWith(".apk", ignoreCase = true) }
+                    (apks.firstOrNull { it.optString("name").equals("Radioly.apk", ignoreCase = true) } ?: apks.firstOrNull())?.let {
+                        url = it.getString("browser_download_url"); size = it.optLong("size")
                     }
                     if (url == null || !isNewer(tag, currentVersion)) UpdateState.UpToDate
                     else UpdateState.Available(UpdateInfo(tag, o.optString("body"), url, size, o.optString("html_url")))
