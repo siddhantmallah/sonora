@@ -30,6 +30,6 @@ AllowedAPKSigningKeys: 53b67a105eb7ef0a680a58e360971f8183fa937c61673609a7ccbb89d
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags ^v[0-9.]+$
-Binaries: https://github.com/siddhantmallah/sonora/releases/download/v%v/Radioly-fdroid.apk
+Binaries: https://github.com/siddhantmallah/sonora/releases/download/v%v/Radioly_fdroid.apk
 CurrentVersion: 1.7.3
 CurrentVersionCode: 31
