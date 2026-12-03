@@ -1,0 +1,1 @@
+• The visualizer plays on a clean, dark stage for radio stations: the station's logo tile no longer shows through behind it.

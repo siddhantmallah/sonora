@@ -30,6 +30,13 @@ object WhatsNew {
 
     private val fullReleases: List<Release> = listOf(
         Release(
+            "1.7.4", "3 Dec 2026", "A cleaner stage for radio",
+            new = emptyList(),
+            fixed = listOf(
+                Item("Visualizer on radio", "The visualizer now plays on a clean, dark stage for radio stations. The station's logo tile no longer shows through behind it as a grey square."),
+            ),
+        ),
+        Release(
             "1.7.3", "3 Dec 2026", "Radioly's new address",
             new = emptyList(),
             fixed = listOf(
