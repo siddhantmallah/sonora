@@ -66,7 +66,7 @@ p { margin: 0; }
   display: inline-flex; align-items: center; gap: 10px;
   padding: 14px 24px; border-radius: 999px;
   font-weight: 800; font-size: 1rem; text-decoration: none; border: 0; cursor: pointer;
-  transition: transform .25s cubic-bezier(.2,1.6,.4,1), box-shadow .25s;
+  transition: transform .25s cubic-bezier(.2,1.6,.4,1), box-shadow .25s, translate .35s cubic-bezier(.2,1,.3,1);
 }
 .btn:hover { transform: translateY(-2px) scale(1.03); }
 .btn:active { transform: scale(0.97); }
@@ -363,6 +363,7 @@ section { position: relative; }
 .features-head { text-align: center; max-width: 720px; margin-inline: auto; }
 .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 56px; }
 .feat {
+  position: relative;
   padding: 12px 12px 26px; border-radius: 26px; background: var(--card); border: 1px solid var(--line);
   transition: transform .45s cubic-bezier(.2,1.4,.4,1), border-color .3s;
 }
@@ -582,3 +583,48 @@ footer a:hover { color: var(--text); }
 .web-places a { text-decoration: none; font-weight: 800; padding: 12px 20px; border-radius: 999px; background: color-mix(in srgb, var(--pc) 16%, transparent); color: var(--pc); border: 1px solid color-mix(in srgb, var(--pc) 35%, transparent); transition: background .2s, color .2s; }
 .web-places a:hover { background: var(--pc); color: #0b0b10; }
 @media (max-width: 860px) { .web-card { grid-template-columns: 1fr; } .web-places { justify-content: flex-start; } }
+
+/* ---------- Motion details: scroll progress, the section you're in, the hero coming in ---------- */
+.progress { position: fixed; inset: 0 0 auto; height: 3px; z-index: 60; pointer-events: none; transform-origin: 0 50%; transform: scaleX(var(--p, 0));
+  background: linear-gradient(90deg, var(--pink), var(--violet) 55%, var(--volt)); box-shadow: 0 0 12px rgba(239,255,26,.35); }
+.nav-links a { position: relative; }
+.nav-links a::after { content: ""; position: absolute; left: 50%; right: 50%; bottom: -5px; height: 2px; border-radius: 2px; background: var(--volt); transition: left .35s cubic-bezier(.2,1,.3,1), right .35s cubic-bezier(.2,1,.3,1); }
+.nav-links a.on { color: var(--text); }
+.nav-links a.on::after { left: 0; right: 0; }
+
+@keyframes rise { from { opacity: 0; transform: translateY(26px); filter: blur(8px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes phone-in { from { opacity: 0; transform: translateY(70px) rotate(5deg) scale(.94); } to { opacity: 1; transform: none; } }
+@keyframes sheen { 0% { background-position: 100% 0; } 55%, 100% { background-position: 0 0; } }
+.hero h1, .hero .lede, .hero .hero-cta, .hero .hero-meta { animation: rise 1s cubic-bezier(.2,1,.3,1) both; }
+.hero .lede { animation-delay: .12s; }
+.hero .hero-cta { animation-delay: .22s; }
+.hero .hero-meta { animation-delay: .32s; }
+.hero h1 em {
+  background: linear-gradient(105deg, var(--volt) 35%, #fbffc8 47%, #b9fff3 51%, var(--volt) 63%) 100% 0 / 300% 100%;
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: sheen 6s 1.4s ease-in-out infinite;
+}
+.hero .tilt { animation: phone-in 1.2s .1s cubic-bezier(.2,1,.3,1) both; }
+.hero .phone { will-change: transform; }
+/* The light of the room moving across the glass as the phone leans toward the pointer */
+.glare { position: absolute; inset: 0; z-index: 3; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity .5s;
+  background: radial-gradient(70% 45% at var(--gx, 30%) var(--gy, 15%), rgba(255,255,255,.13), transparent 70%); }
+.glare.on { opacity: 1; }
+/* The orb's glow, beating at about 118 bpm */
+.orb-pulse { position: absolute; left: 49.05%; top: 29.4%; width: 80%; aspect-ratio: 1; translate: -50% -50%; border-radius: 50%; z-index: 1; pointer-events: none;
+  mix-blend-mode: screen; opacity: .55;
+  background: radial-gradient(closest-side, transparent 52%, rgba(255,128,205,.30) 60%, rgba(150,95,255,.18) 71%, rgba(80,230,220,.08) 80%, transparent 90%);
+  animation: beat 2.034s cubic-bezier(.2,.8,.3,1) infinite; }
+@keyframes beat {
+  0%, 50%, 100% { transform: scale(.95); opacity: .45; }
+  5%, 55% { transform: scale(1.05); opacity: .95; }
+  28%, 78% { transform: scale(.98); opacity: .6; }
+}
+/* A soft light that follows the pointer across a feature card */
+.feat::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity .35s;
+  background: radial-gradient(340px circle at var(--mx, 50%) var(--my, 0%), rgba(255,255,255,.07), transparent 62%); }
+.feat:hover::after { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .hero h1, .hero .lede, .hero .hero-cta, .hero .hero-meta, .hero .tilt { opacity: 1; transform: none; filter: none; }
+  .orb-pulse { display: none; }
+}

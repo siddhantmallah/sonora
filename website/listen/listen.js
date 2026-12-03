@@ -109,6 +109,48 @@ const PLACES = {
 };
 const ORDER = ['office', 'gym', 'cooking', 'relaxing', 'party'];
 const GENRE_NAME = { 'Hip-Hop/Rap': 'hip-hop', 'R&B/Soul': 'R&B and soul', 'Drum & Bass': 'drum and bass', 'Lo-Fi': 'lo-fi', 'Tech House': 'tech house', 'Pop': 'pop', 'House': 'house', 'Jazz': 'jazz', 'Ambient': 'ambient', 'Downtempo': 'downtempo', 'Trap': 'trap', 'Dubstep': 'dubstep', 'Funk': 'funk', 'Disco': 'disco', 'Acoustic': 'acoustic', 'Dancehall': 'dancehall', 'Classical': 'classical', 'Electronic': 'electronic' };
+/* Recent results are kept on this device for a few hours, so coming back shows songs and stations at once.
+ * Results older than an hour still show straight away while fresh ones load in the background for next time. */
+const CACHE = 'radioly.listen.cache.';
+const FRESH = 3600e3, KEEP = 12 * 3600e3;
+const forget = (all = false) => {
+  try {
+    Object.keys(localStorage).filter(k => k.startsWith(CACHE)).forEach(k => {
+      let at = 0; try { at = JSON.parse(localStorage.getItem(k)).at || 0; } catch {}
+      if (all || Date.now() - at > KEEP) localStorage.removeItem(k);
+    });
+  } catch {}
+};
+forget();
+const remember = async (key, make, useSaved = true) => {
+  let hit = null;
+  try { hit = JSON.parse(localStorage.getItem(CACHE + key) || 'null'); } catch {}
+  const age = hit ? Date.now() - hit.at : Infinity;
+  const run = () => make().then(v => {
+    if (v && v.length) {
+      const put = () => localStorage.setItem(CACHE + key, JSON.stringify({ at: Date.now(), v }));
+      try { put(); } catch { forget(true); try { put(); } catch {} }
+    }
+    return v;
+  });
+  if (useSaved && hit && hit.v && hit.v.length && age < KEEP) {
+    if (age > FRESH) run().catch(() => {});
+    return hit.v;
+  }
+  return run();
+};
+/** Resolves with every list once all are in, or a moment after the first non-empty one: one slow server shouldn't hold up the rest. */
+const soon = (ps, grace) => new Promise(done => {
+  const got = ps.map(() => null);
+  let left = ps.length, timer = 0;
+  const finish = () => { clearTimeout(timer); done(got.map(v => v || [])); };
+  if (!left) return finish();
+  ps.forEach((p, i) => p.then(v => {
+    got[i] = v; left--;
+    if (!left) finish();
+    else if (v && v.length && !timer) timer = setTimeout(finish, grace);
+  }));
+});
 const genreName = g => GENRE_NAME[g] || g.toLowerCase();
 const trendFor = (id, w) => PLACES[id].trendBy[w] || PLACES[id].trend;
 // The office has a day photo and a night one; the other places read right at any hour once graded.
@@ -780,11 +822,12 @@ const refreshMusic = async then => {
     shelfHTML('mix', `${P.name} mix`, `Songs for this ${WHEN_WORD[now]}, picked by mood.`) +
     genres.map((g, i) => shelfHTML(genreKeys[i], `Trending in ${genreName(g)}`, 'The most played this week.')).join('');
   flowSkeleton();
-  const trend = genres.map(g => trending(g).catch(() => []));
+  const trend = genres.map(g => remember(`t:${g}`, () => trending(g)).catch(() => []));
   trend.forEach((p, i) => p.then(ts => { if (my === gen) { lists[genreKeys[i]] = ts; fillRow(genreKeys[i]); } }));
-  const mixP = buildMix(place, now).catch(() => []);
+  // A mix that just ran out asks for a new one rather than the saved one.
+  const mixP = remember(`m:${place}:${now}`, () => buildMix(place, now), then !== 'mix').catch(() => []);
   mixP.then(m => { if (my !== gen) return; lists.mix = m; fillRow('mix'); if (then === 'mix' && m.length) load('mix', 0); });
-  const all = await Promise.all(trend);
+  const all = await soon(trend, 700);
   if (my !== gen) return;
   lists.flow = interleave(all);
   renderFlow(lists.flow, 5);
@@ -805,7 +848,7 @@ const refreshRadio = async () => {
   $('radioList').innerHTML = skeletonCards(8);
   $('radioNote').textContent = `Stations for ${PLACES[place].name.toLowerCase()}${COUNTRY_NAME ? `, ones in ${COUNTRY_NAME} first` : ''}.`;
   try {
-    const r = await buildRadio(place, now);
+    const r = await remember(`r:${place}:${now}:${COUNTRY || ''}`, () => buildRadio(place, now));
     if (radioFor !== key) return;
     lists.radio = r; renderStations();
   } catch {
@@ -1077,5 +1120,6 @@ showNow(null);
 paintSeek();
 refreshMusic();
 refreshRadio();
-// Warm the other places' photos once the page is settled, so switching is instant.
-setTimeout(() => ORDER.filter(id => id !== place).forEach(id => { const i = new Image(); i.src = PHOTO(id); }), 4000);
+// Warm the other places' photos once the page is settled and idle, so switching is instant without slowing the first load.
+const warmPhotos = () => ORDER.filter(id => id !== place).forEach(id => { const i = new Image(); i.fetchPriority = 'low'; i.decoding = 'async'; i.src = PHOTO(id); });
+setTimeout(() => (window.requestIdleCallback ? requestIdleCallback(warmPhotos, { timeout: 6000 }) : warmPhotos()), 5000);

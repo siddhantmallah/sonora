@@ -650,3 +650,101 @@ void main() {
     if (!reduce) setInterval(() => { if (!onScreen(sl)) return; rem -= 2.4; if (rem <= 0) rem = TOTAL; paint(); }, 100);
   }
 })();
+
+// ---------- Motion details: scroll progress, the section you're in, a phone that leans toward you, magnetic buttons ----------
+(() => {
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const fine = matchMedia('(hover: hover) and (pointer: fine)').matches;
+
+  // A thin bar under the top edge that fills as you read down the page
+  const bar = document.createElement('div');
+  bar.className = 'progress'; bar.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(bar);
+
+  // Phones in the sections drift a little against the scroll, so the page has depth
+  const phones = reduce ? [] : [...document.querySelectorAll('.section .phone')];
+  const drift = () => {
+    const mid = innerHeight / 2;
+    for (const p of phones) {
+      const r = p.getBoundingClientRect(), was = +(p.dataset.py || 0);
+      if (r.bottom < -200 || r.top > innerHeight + 200) continue;
+      const d = (r.top - was + r.height / 2 - mid) / innerHeight;
+      const y = Math.max(-40, Math.min(40, d * -48));
+      p.dataset.py = y.toFixed(1);
+      p.style.translate = `0 ${y.toFixed(1)}px`;
+    }
+  };
+  let queued = false;
+  const onScroll = () => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => {
+      queued = false;
+      const h = document.documentElement.scrollHeight - innerHeight;
+      bar.style.setProperty('--p', h > 0 ? Math.min(1, scrollY / h).toFixed(4) : '0');
+      drift();
+    });
+  };
+  addEventListener('scroll', onScroll, { passive: true });
+  addEventListener('resize', onScroll);
+  onScroll();
+
+  // The nav underlines the section you're reading
+  const links = [...document.querySelectorAll('.nav-links a[href^="#"]')];
+  const linkFor = new Map(links.map(a => [a.getAttribute('href').slice(1), a]));
+  const spy = new IntersectionObserver(es => es.forEach(e => {
+    if (!e.isIntersecting) return;
+    const a = linkFor.get(e.target.id);
+    links.forEach(l => l.classList.toggle('on', l === a));
+  }), { rootMargin: '-45% 0px -50% 0px' });
+  document.querySelectorAll('main > section, main > div').forEach(s => spy.observe(s));
+
+  // The hero phone floats, leans toward the pointer and catches the light
+  const hero = document.querySelector('.hero');
+  const phone = hero && hero.querySelector('.phone');
+  if (phone && !reduce) {
+    const glare = document.createElement('div');
+    glare.className = 'glare'; glare.setAttribute('aria-hidden', 'true');
+    phone.querySelector('.screen').appendChild(glare);
+    let aimX = 0, aimY = 0, rx = 0, ry = 0, raf = 0, shown = true;
+    if (fine) {
+      hero.addEventListener('pointermove', e => {
+        const r = phone.getBoundingClientRect();
+        aimY = Math.max(-1, Math.min(1, (e.clientX - (r.left + r.width / 2)) / (innerWidth / 2))) * 11;
+        aimX = Math.max(-1, Math.min(1, (e.clientY - (r.top + r.height / 2)) / (innerHeight / 2))) * -8;
+        glare.style.setProperty('--gx', `${((e.clientX - r.left) / r.width) * 100}%`);
+        glare.style.setProperty('--gy', `${((e.clientY - r.top) / r.height) * 100}%`);
+        glare.classList.add('on');
+      });
+      hero.addEventListener('pointerleave', () => { aimX = aimY = 0; glare.classList.remove('on'); });
+    }
+    const tick = now => {
+      raf = 0;
+      if (!shown || document.hidden) return;
+      rx += (aimX - rx) * 0.07; ry += (aimY - ry) * 0.07;
+      const fy = Math.sin(now / 1100) * 7;
+      phone.style.transform = `perspective(1300px) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg) translateY(${fy.toFixed(2)}px)`;
+      raf = requestAnimationFrame(tick);
+    };
+    const start = () => { if (!raf) raf = requestAnimationFrame(tick); };
+    new IntersectionObserver(([e]) => { shown = e.isIntersecting; if (shown) start(); }).observe(hero);
+    document.addEventListener('visibilitychange', start);
+  }
+
+  if (fine && !reduce) {
+    // Big buttons lean toward the pointer
+    document.querySelectorAll('.hero .btn, .download .btn-volt, .web-card .btn').forEach(b => {
+      b.addEventListener('pointermove', e => {
+        const r = b.getBoundingClientRect();
+        b.style.translate = `${(((e.clientX - r.left) / r.width) - 0.5) * 12}px ${(((e.clientY - r.top) / r.height) - 0.5) * 8}px`;
+      });
+      b.addEventListener('pointerleave', () => { b.style.translate = ''; });
+    });
+    // Feature cards: a soft light follows the pointer
+    document.querySelectorAll('.feat').forEach(c => c.addEventListener('pointermove', e => {
+      const r = c.getBoundingClientRect();
+      c.style.setProperty('--mx', `${e.clientX - r.left}px`);
+      c.style.setProperty('--my', `${e.clientY - r.top}px`);
+    }));
+  }
+})();
