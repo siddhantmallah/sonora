@@ -1,6 +1,6 @@
 # Radioly Connect
 
-A small browser extension for Chrome, Edge, Brave and other Chromium browsers. With it, [Radioly on the web](https://radioly.com/listen/) can:
+A small browser extension for Chrome, Edge, Brave and other Chromium browsers. With it, [Radioly on the web](https://radioly.in/listen/) can:
 
 - show the song playing in the music tabs you already have open, with its artwork
 - play, pause and skip them from the Radioly page
@@ -17,14 +17,14 @@ Until it's on the Chrome Web Store:
 2. Open `chrome://extensions` (in Edge, `edge://extensions`).
 3. Switch on **Developer mode**.
 4. Click **Load unpacked** and choose the `extension` folder.
-5. Open radioly.com/listen, go to **Connected tab**, and start a song in another tab.
+5. Open radioly.in/listen, go to **Connected tab**, and start a song in another tab.
 
 ## Files
 
 - `music.js` runs on the music sites: reads the media session, and takes play, pause, skip and search.
-- `bridge.js` runs on radioly.com: relays between the page and the extension.
+- `bridge.js` runs on radioly.in: relays between the page and the extension.
 - `background.js` keeps the list of music tabs.
 
 ## Publishing
 
-Zip the contents of this folder (with `manifest.json` at the top level) and upload it in the Chrome Web Store developer dashboard. For the "single purpose" field: *Shows and controls the music playing in the user's other tabs from radioly.com.* The only permission is `storage`, used to remember the open music tabs while the browser runs.
+Zip the contents of this folder (with `manifest.json` at the top level) and upload it in the Chrome Web Store developer dashboard. For the "single purpose" field: *Shows and controls the music playing in the user's other tabs from radioly.in.* The only permission is `storage`, used to remember the open music tabs while the browser runs.

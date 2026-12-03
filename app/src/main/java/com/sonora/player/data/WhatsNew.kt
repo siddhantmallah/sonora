@@ -49,7 +49,7 @@ object WhatsNew {
             new = listOf(
                 Item("A new name", "Sonora is now Radioly. Same app, same music, same settings: your library, likes, playlists, downloads and history all stay just as they were."),
                 Item("Live radio", "Tens of thousands of stations from around the world, by mood, genre or country. Find it in Library and Search, and Home has radio for the time of day."),
-                Item("radioly.com", "Radioly has a home on the web at radioly.com, with every release and what's new."),
+                Item("radioly.in", "Radioly has a home on the web at radioly.in, with every release and what's new."),
             ),
             fixed = emptyList(),
         ),

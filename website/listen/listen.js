@@ -125,7 +125,7 @@ const save = () => { try { localStorage.setItem(STORE, JSON.stringify({ place: m
 let manual = !!(saved.place && PLACES[saved.place] && Date.now() - (saved.placeAt || 0) < 4 * 3600e3);
 let manualAt = manual ? saved.placeAt : 0;
 let place = manual ? saved.place : pickPlace();
-// A shared link can name the place: radioly.com/listen/?place=gym
+// A shared link can name the place: radioly.in/listen/?place=gym
 const askedFor = new URLSearchParams(location.search).get('place');
 if (askedFor && PLACES[askedFor]) { place = askedFor; manual = true; manualAt = Date.now(); }
 let now = when();

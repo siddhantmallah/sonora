@@ -287,7 +287,7 @@ class PlaybackService : MediaLibraryService() {
     private fun mediaSourceFactory(): MediaSource.Factory {
         val songs = DefaultMediaSourceFactory(buildDataSourceFactory())
         val radio = DefaultMediaSourceFactory(
-            OkHttpDataSource.Factory(c.http).setUserAgent("Radioly/${com.sonora.player.BuildConfig.VERSION_NAME} (https://radioly.com)"),
+            OkHttpDataSource.Factory(c.http).setUserAgent("Radioly/${com.sonora.player.BuildConfig.VERSION_NAME} (https://radioly.in)"),
         )
         return object : MediaSource.Factory {
             override fun setDrmSessionManagerProvider(provider: DrmSessionManagerProvider): MediaSource.Factory = apply {

@@ -1,4 +1,4 @@
-/* Radioly Connect, on radioly.com: a two-way relay between the page and the extension.
+/* Radioly Connect, on radioly.in: a two-way relay between the page and the extension.
  * The page talks with window.postMessage; only messages from the page itself are passed on. */
 (() => {
   let port = null;

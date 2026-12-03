@@ -49,7 +49,7 @@ android {
     }
 
     // Two builds of the same app:
-    //  github: the full app, sideloaded from GitHub Releases / radioly.com. YouTube Music, offline downloads and the
+    //  github: the full app, sideloaded from GitHub Releases / radioly.in. YouTube Music, offline downloads and the
     //          self-updater live here only.
     //  play:   the Google Play build. No YouTube, no downloads, no self-updating, no install permissions (Play
     //          policy), its own app id so it installs beside the GitHub build. Internet radio is in both.

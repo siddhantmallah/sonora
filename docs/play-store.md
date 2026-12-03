@@ -2,7 +2,7 @@
 
 The Play version is the `play` build flavor of this repo. It's a separate app with id `com.radioly.app`, so it installs beside the GitHub version (`com.sonora.player`).
 
-| | GitHub / radioly.com (`github`) | Google Play (`play`) |
+| | GitHub / radioly.in (`github`) | Google Play (`play`) |
 |---|---|---|
 | App id | com.sonora.player | com.radioly.app |
 | Your music, radio, sky, lyrics, Driving mode, cast, Recap | ✓ | ✓ |
@@ -30,7 +30,7 @@ Before uploading, check the Play bundle has no YouTube code. All of these must b
 
 ## Rules for the Play version
 
-- Never mention YouTube, the APK, or "full version" inside the Play app or in its store listing. Never link to the APK from them either. The website offers both versions; the Play app only links to radioly.com/privacy.
+- Never mention YouTube, the APK, or "full version" inside the Play app or in its store listing. Never link to the APK from them either. The website offers both versions; the Play app only links to radioly.in/privacy.
 - Don't add any download-from-a-website or self-install code paths behind `PLAY`.
 - When `versionCode` is bumped for a GitHub release, bump it for Play too. Both share `defaultConfig`.
 
@@ -44,7 +44,7 @@ Before uploading, check the Play bundle has no YouTube code. All of these must b
    - Upload with a **separate upload key**; don't use the GitHub release key. Create one with `keytool -genkeypair -v -keystore radioly-upload.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000`.
    - Point a `play` signing config at it, and back it up with `secrets.properties`.
 3. **App content forms in Play Console:**
-   - Privacy policy: `https://radioly.com/privacy` (the page must be live first).
+   - Privacy policy: `https://radioly.in/privacy.html` (the page must be live first).
    - Ads: no ads.
    - App access: everything works without an account.
    - Content rating (IARC questionnaire): a music player that streams internet radio. Answer "yes" to "users can access unrestricted internet content (radio streams)". Expect a Teen or 12+ style rating.

@@ -11,7 +11,7 @@ File at https://gitlab.com/fdroid/rfp/-/issues/new only if you're **not** openin
 * **Category:** Local Media Player, Online Media Player, Radio
 * **License:** GPL-3.0-or-later
 * **Source code:** https://github.com/siddhantmallah/sonora
-* **Website:** https://radioly.com
+* **Website:** https://radioly.in
 * **Issue tracker:** https://github.com/siddhantmallah/sonora/issues
 * **Changelog:** https://github.com/siddhantmallah/sonora/releases
 * **Author:** I'm the developer and I'd like it on F-Droid.

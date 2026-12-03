@@ -187,7 +187,7 @@ class RadioRepository(context: Context, http: OkHttpClient, private val scope: C
         .readTimeout(15, TimeUnit.SECONDS)
         .callTimeout(25, TimeUnit.SECONDS)
         .build()
-    private val userAgent = "Radioly/${BuildConfig.VERSION_NAME} (https://radioly.com)"
+    private val userAgent = "Radioly/${BuildConfig.VERSION_NAME} (https://radioly.in)"
 
     /** The mirror that answered last; tried first next time. */
     @Volatile private var server: String? = null

@@ -3,7 +3,7 @@
   "name": "Radioly Connect",
   "version": "1.0.0",
   "description": "See and control the music playing in your other tabs from Radioly on the web.",
-  "homepage_url": "https://radioly.com/listen/",
+  "homepage_url": "https://radioly.in/listen/",
   "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },
   "permissions": ["storage"],
   "background": { "service_worker": "background.js" },
@@ -27,7 +27,7 @@
       "run_at": "document_idle"
     },
     {
-      "matches": ["https://radioly.com/*", "https://www.radioly.com/*", "http://localhost/*"],
+      "matches": ["https://radioly.in/*", "https://www.radioly.in/*", "http://localhost/*"],
       "js": ["bridge.js"],
       "run_at": "document_start"
     }

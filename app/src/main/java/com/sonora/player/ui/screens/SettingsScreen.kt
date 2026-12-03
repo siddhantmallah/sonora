@@ -445,7 +445,7 @@ fun SettingsScreen(vm: MainViewModel, actions: UiActions) {
             row {
                 IosRow("Privacy policy", L.drawable.lucide_ic_shield_check, IosColors.Green, subtitle = "What Radioly keeps on your phone, and what it asks other services") {
                     runCatching {
-                        context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://radioly.com/privacy")))
+                        context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://radioly.in/privacy.html")))
                     }
                 }
             }
