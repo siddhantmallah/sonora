@@ -30,6 +30,14 @@ object WhatsNew {
 
     private val fullReleases: List<Release> = listOf(
         Release(
+            "1.7.2", "3 Dec 2026", "Radioly is open source",
+            new = listOf(
+                Item("Free software", "Radioly's code is now under the GNU GPL v3: anyone can read it, check what the app does and build it themselves. It's on GitHub."),
+                Item("Ready for F-Droid", "There's now a version of Radioly built only from free software, for F-Droid. It has everything here except Google Cast, which needs Google Play services; casting to DLNA TVs and speakers works there too."),
+            ),
+            fixed = emptyList(),
+        ),
+        Release(
             "1.7.1", "2 Dec 2026", "Station logos, done right",
             new = emptyList(),
             fixed = listOf(

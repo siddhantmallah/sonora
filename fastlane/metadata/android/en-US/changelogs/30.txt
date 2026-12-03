@@ -1,0 +1,2 @@
+• Radioly is open source: its code is now under the GNU GPL v3.
+• First build for F-Droid, made only from free software. It has everything except Google Cast; casting to DLNA TVs and speakers works.
