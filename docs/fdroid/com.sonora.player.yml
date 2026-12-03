@@ -21,7 +21,7 @@ Repo: https://github.com/siddhantmallah/sonora.git
 Builds:
   - versionName: 1.7.2
     versionCode: 30
-    commit: FULL_COMMIT_SHA_OF_TAG_v1.7.2
+    commit: 9284985b90e13e6b7073706ee8fa6fda51db0644
     subdir: app
     gradle:
       - fdroid

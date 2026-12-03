@@ -61,8 +61,8 @@ IzzyOnDroid works with either option: it takes the signed APK from GitHub (see [
 ## Your checklist
 
 1. **Licence.** Done: `LICENSE` is GPL-3.0, and the README states "version 3 or later". Merge this branch so it's on the default branch before submitting.
-2. **Release 1.7.2.** Bump `versionCode` to 30 and `versionName` to 1.7.2, add `fastlane/metadata/android/en-US/changelogs/30.txt`, and tag `v1.7.2` as usual. `Radioly.apk` (github flavor) stays the first asset. From 1.7.2 the updater picks `Radioly.apk` by name, but older installs still take the first `.apk`.
+2. **Release 1.7.2.** Done: tag `v1.7.2` at `9284985b90e13e6b7073706ee8fa6fda51db0644`, with `Radioly.apk` as its only asset. That SHA is already in `com.sonora.player.yml`. From 1.7.2 the updater picks `Radioly.apk` by name, but older installs still take the first `.apk` asset, so always upload `Radioly.apk` first.
 3. **For IzzyOnDroid, and option 2 above:** build `assembleFdroidRelease`, sign it with the release key (`apksigner sign --ks sonora-release.jks …`), and attach it as `Radioly-foss.apk` after `Radioly.apk`.
-4. **F-Droid.** With your own GitLab account, fork fdroiddata, copy `com.sonora.player.yml` to `metadata/`, and replace the `commit:` placeholder with the full SHA of `v1.7.2`. Open the merge request and answer reviewers. Alternatively, file the RFP in `rfp.md` and let a volunteer do it, which is slower.
+4. **F-Droid.** With your own GitLab account, fork fdroiddata, copy `com.sonora.player.yml` to `metadata/` (it already points at `v1.7.2`). Open the merge request and answer reviewers. Alternatively, file the RFP in `rfp.md` and let a volunteer do it, which is slower.
 5. **IzzyOnDroid.** With a Codeberg account, open an app request at codeberg.org/IzzyOnDroid/repodata with the text in `izzyondroid.md`.
 6. **Obtainium.** Nothing to submit: users add `https://github.com/siddhantmallah/sonora`. A README badge for it is optional.
