@@ -60,7 +60,7 @@ IzzyOnDroid works with either option: it takes the signed APK from GitHub (see [
 
 ## Your checklist
 
-1. **Licence.** Confirm GPL-3.0-or-later and add `LICENSE` (the GPL-3.0 text) to the repo root. Neither store will list the app without it.
+1. **Licence.** Done: `LICENSE` is GPL-3.0, and the README states "version 3 or later". Merge this branch so it's on the default branch before submitting.
 2. **Release 1.7.2.** Bump `versionCode` to 30 and `versionName` to 1.7.2, add `fastlane/metadata/android/en-US/changelogs/30.txt`, and tag `v1.7.2` as usual. `Radioly.apk` (github flavor) stays the first asset. From 1.7.2 the updater picks `Radioly.apk` by name, but older installs still take the first `.apk`.
 3. **For IzzyOnDroid, and option 2 above:** build `assembleFdroidRelease`, sign it with the release key (`apksigner sign --ks sonora-release.jks …`), and attach it as `Radioly-foss.apk` after `Radioly.apk`.
 4. **F-Droid.** With your own GitLab account, fork fdroiddata, copy `com.sonora.player.yml` to `metadata/`, and replace the `commit:` placeholder with the full SHA of `v1.7.2`. Open the merge request and answer reviewers. Alternatively, file the RFP in `rfp.md` and let a volunteer do it, which is slower.
