@@ -491,6 +491,8 @@ section { position: relative; }
 .fdroid-badge { align-self: flex-start; display: block; margin: -9px 0 -9px -11px; transition: transform .2s; }
 .fdroid-badge:hover { transform: translateY(-2px); }
 .fdroid-badge img { display: block; height: 80px; width: auto; }
+.get-card .fdroid-apk { align-self: flex-start; margin-top: 8px; }
+.get-card .fdroid-apk svg { width: 16px; height: 16px; }
 .scan { max-width: 900px; margin: 16px auto 0; padding: 22px 28px; border-radius: 24px; background: var(--card); border: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 28px; text-align: left; }
 .scan-lede { color: var(--muted); max-width: 17em; }
 .scan-lede b { color: var(--text); }
