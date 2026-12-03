@@ -81,6 +81,9 @@ android {
             buildConfigField("boolean", "YOUTUBE", "true")
             buildConfigField("boolean", "SELF_UPDATE", "false")
             buildConfigField("boolean", "PLAY", "false")
+            // Never a built-in service key: F-Droid builds without secrets.properties, and our signed copy has to
+            // match its build byte for byte. Live traffic still works with a key the user enters in Settings.
+            buildConfigField("String", "TOMTOM_KEY", "\"\"")
         }
     }
     sourceSets {
