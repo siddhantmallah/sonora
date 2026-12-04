@@ -488,10 +488,11 @@ section { position: relative; }
 .play-badge span { display: flex; flex-direction: column; font-weight: 700; font-size: 1.2rem; line-height: 1.1; }
 .play-badge small { font-size: 0.68rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; opacity: .85; }
 .get-card .alt-store { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; padding-top: 14px; border-top: 1px solid var(--line); }
-/* The official badge has a transparent margin of about 7% around its pill: pull it back so the pill lines up. */
-.fdroid-badge { align-self: flex-start; display: block; margin: -9px 0 -9px -11px; transition: transform .2s; }
-.fdroid-badge:hover { transform: translateY(-2px); }
-.fdroid-badge img { display: block; height: 80px; width: auto; }
+/* The official badges have a transparent margin of about 7% around their pill: pull the row back so the pills line up. */
+.store-badges { display: flex; flex-wrap: wrap; margin: -10px 0 -10px -12px; }
+.store-badge { display: block; transition: transform .2s; }
+.store-badge:hover { transform: translateY(-2px); }
+.store-badge img { display: block; height: 72px; width: auto; }
 .get-card .fdroid-apk { align-self: flex-start; margin-top: 8px; }
 .get-card .fdroid-apk svg { width: 16px; height: 16px; }
 .scan { max-width: 900px; margin: 16px auto 0; padding: 22px 28px; border-radius: 24px; background: var(--card); border: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 28px; text-align: left; }
