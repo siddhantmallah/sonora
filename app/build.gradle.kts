@@ -24,7 +24,11 @@ android {
         }
         buildConfigField("String", "TOMTOM_KEY", "\"${secrets.getProperty("tomtom.key", "").trim()}\"")
         // The map engine is native code: ship phones' ARM builds only (keeps the APK small).
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+            // Emulator testing only (-Pradioly.x86): x86_64 system images can't run ARM code.
+            if (providers.gradleProperty("radioly.x86").isPresent) abiFilters += "x86_64"
+        }
     }
 
     // Compress the map engine's native code inside the APK: a much smaller download from GitHub.

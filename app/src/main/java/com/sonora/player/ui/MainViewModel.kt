@@ -313,6 +313,8 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
             )
             jobs.forEach { it.join() }
             _feed.update { it.copy(loadingMixes = false) }
+            // The same mixes in the car (Android Auto's For you).
+            _feed.value.let { f -> c.mixes.lastMixes = f.dailyMixes + listOfNotNull(f.because, f.discover) }
             feedLoadedAt = System.currentTimeMillis()
         }
     }

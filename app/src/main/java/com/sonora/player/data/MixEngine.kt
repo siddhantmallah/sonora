@@ -51,6 +51,9 @@ class MixEngine(
     @Volatile var lastProfile: TasteProfile? = null
         private set
 
+    /** The mixes Home made last (Daily Mixes, Because you listened, Discover), for Android Auto's For you. */
+    @Volatile var lastMixes: List<SmartMix> = emptyList()
+
     /** [extra]: listens from outside Radioly (e.g. the user's YouTube Music account history). */
     suspend fun profile(extra: List<PlayEventEntity> = emptyList()): TasteProfile {
         val now = System.currentTimeMillis()

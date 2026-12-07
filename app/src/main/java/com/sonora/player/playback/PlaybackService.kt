@@ -46,6 +46,7 @@ import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
@@ -97,6 +98,13 @@ class PlaybackService : MediaLibraryService() {
 
     private val sleepCommand = SessionCommand(Commands.SLEEP_TIMER, Bundle.EMPTY)
     private val favoriteCommand = SessionCommand(Commands.TOGGLE_FAVORITE, Bundle.EMPTY)
+
+    /** Android Auto's browse tree and search (see AutoLibrary.kt). */
+    private val auto by lazy { AutoLibrary(this, ::resolve) { parent -> if (::session.isInitialized) session.notifyChildrenChanged(parent, Int.MAX_VALUE, null) } }
+    /** Search results by browser and query, kept for the paging calls that follow a search. */
+    private val searchResults = java.util.Collections.synchronizedMap(object : LinkedHashMap<String, List<MediaItem>>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<MediaItem>>?) = size > 8
+    })
 
     override fun onCreate() {
         super.onCreate()
@@ -889,6 +897,8 @@ class PlaybackService : MediaLibraryService() {
 
     private fun resolve(item: MediaItem): MediaItem {
         if (item.localConfiguration != null) return item
+        // A song from a car's list ("ctx|list|song") added on its own.
+        AutoLibrary.rawId(item.mediaId)?.let { return resolve(item.buildUpon().setMediaId(it).build()) }
         val id = item.mediaId
         id.toLongOrNull()?.let { songId -> c.library.song(songId)?.let { return it.toMediaItem() } }
         YtIds.videoId(id)?.let { videoId ->
@@ -1005,23 +1015,50 @@ class PlaybackService : MediaLibraryService() {
             MediaSession.MediaItemsWithStartPosition(items, q.index.coerceIn(0, items.lastIndex), q.positionMs)
         }
 
-        // ---- Android Auto / external browsers
+        /**
+         * Playing from a car or an assistant: a song tapped inside a list plays with the rest of that list, "Shuffle"
+         * plays the list shuffled, and a voice request ("play … on Radioly") plays its best match.
+         */
+        override fun onSetMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: MutableList<MediaItem>,
+            startIndex: Int,
+            startPositionMs: Long,
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            val single = mediaItems.singleOrNull()
+            val query = single?.requestMetadata?.searchQuery
+            val contextual = single != null && (single.mediaId.startsWith(AutoLibrary.CTX) || single.mediaId.startsWith(AutoLibrary.SHUFFLE))
+            if (single == null || (!contextual && query == null)) {
+                return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
+            }
+            return scope.future {
+                val found = if (contextual) auto.expand(single.mediaId) else auto.playFromSearch(query.orEmpty(), single.requestMetadata.extras)
+                val (items, index) = found ?: throw UnsupportedOperationException("Nothing playable")
+                // "Shuffle" already shuffled the list; the player's own shuffle would shuffle it again.
+                if (single.mediaId.startsWith(AutoLibrary.SHUFFLE)) player.shuffleModeEnabled = false
+                MediaSession.MediaItemsWithStartPosition(items, index, C.TIME_UNSET)
+            }
+        }
+
+        // ---- Android Auto / external browsers (see AutoLibrary.kt)
 
         override fun onGetLibraryRoot(
             session: MediaLibrarySession,
             browser: MediaSession.ControllerInfo,
             params: LibraryParams?,
-        ): ListenableFuture<LibraryResult<MediaItem>> =
-            Futures.immediateFuture(LibraryResult.ofItem(browsableItem(ROOT, "Radioly"), params))
+        ): ListenableFuture<LibraryResult<MediaItem>> {
+            val rootParams = LibraryParams.Builder().setExtras(auto.rootExtras()).build()
+            return Futures.immediateFuture(LibraryResult.ofItem(browsableItem(AutoLibrary.ROOT, "Radioly"), rootParams))
+        }
 
         override fun onGetItem(
             session: MediaLibrarySession,
             browser: MediaSession.ControllerInfo,
             mediaId: String,
         ): ListenableFuture<LibraryResult<MediaItem>> = scope.future {
-            c.library.ensureLoaded()
-            val item = resolve(MediaItem.Builder().setMediaId(mediaId).build())
-            LibraryResult.ofItem(item, null)
+            val item = auto.item(mediaId, browser.packageName)
+            if (item != null) LibraryResult.ofItem(item, null) else LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
         }
 
         override fun onGetChildren(
@@ -1032,39 +1069,44 @@ class PlaybackService : MediaLibraryService() {
             pageSize: Int,
             params: LibraryParams?,
         ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = scope.future {
-            c.library.ensureLoaded()
-            val lib = c.library
-            val items: List<MediaItem> = when {
-                parentId == ROOT -> listOf(
-                    browsableItem(NODE_FAVORITES, "Favorites"),
-                    browsableItem(NODE_RECENT, "Recently added"),
-                    browsableItem(NODE_ALBUMS, "Albums", mediaType = MediaMetadata.MEDIA_TYPE_FOLDER_ALBUMS),
-                    browsableItem(NODE_SONGS, "All songs"),
-                )
-                parentId == NODE_SONGS -> lib.songs.value.map { it.toMediaItem() }
-                parentId == NODE_FAVORITES -> lib.songs.value.filter { it.id in c.stats.favorites.value }.map { it.toMediaItem() }
-                parentId == NODE_RECENT -> lib.songs.value.sortedByDescending { it.dateAddedSec }.take(100).map { it.toMediaItem() }
-                parentId == NODE_ALBUMS -> lib.albums.value.map {
-                    browsableItem("$NODE_ALBUMS/${it.id}", it.title, it.artUri, MediaMetadata.MEDIA_TYPE_ALBUM)
-                }
-                parentId.startsWith("$NODE_ALBUMS/") -> {
-                    val id = parentId.substringAfter('/').toLongOrNull()
-                    lib.albums.value.firstOrNull { it.id == id }?.songs.orEmpty().map { it.toMediaItem() }
-                }
-                else -> emptyList()
-            }
-            val from = (page * pageSize).coerceAtMost(items.size)
-            val to = (from + pageSize).coerceAtMost(items.size)
-            LibraryResult.ofItemList(ImmutableList.copyOf(items.subList(from, to)), params)
+            val limit = params?.extras?.getInt(androidx.media3.session.MediaConstants.EXTRAS_KEY_ROOT_CHILDREN_LIMIT, 4) ?: 4
+            val items = auto.children(parentId, browser.packageName, limit)
+            LibraryResult.ofItemList(ImmutableList.copyOf(page(items, page, pageSize)), params)
+        }
+
+        override fun onSearch(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<Void>> = scope.future {
+            val found = auto.search(query, browser.packageName)
+            searchResults[browser.packageName + "|" + query] = found
+            session.notifySearchResultChanged(browser, query, found.size, params)
+            LibraryResult.ofVoid()
+        }
+
+        override fun onGetSearchResult(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = scope.future {
+            val found = searchResults[browser.packageName + "|" + query] ?: auto.search(query, browser.packageName)
+            LibraryResult.ofItemList(ImmutableList.copyOf(page(found, page, pageSize)), params)
         }
     }
 
+    private fun page(items: List<MediaItem>, page: Int, pageSize: Int): List<MediaItem> {
+        if (pageSize <= 0 || pageSize == Int.MAX_VALUE) return items
+        val from = (page.toLong() * pageSize).coerceAtMost(items.size.toLong()).toInt()
+        val to = (from + pageSize).coerceAtMost(items.size)
+        return items.subList(from, to)
+    }
+
     companion object {
-        private const val ROOT = "root"
-        private const val NODE_SONGS = "songs"
-        private const val NODE_ALBUMS = "albums"
-        private const val NODE_FAVORITES = "favorites"
-        private const val NODE_RECENT = "recent"
         private const val FADE_MS = 10_000L
 
         fun codecName(mime: String?): String? = when (mime) {

@@ -26,3 +26,9 @@ dependencyResolutionManagement {
 
 rootProject.name = "Sonora"
 include(":app")
+// A tiny media-browser client that walks the Android Auto tree on an emulator (dev tool, never shipped):
+// ./gradlew -Pradioly.autotest :autotest:installDebug
+if (providers.gradleProperty("radioly.autotest").isPresent) {
+    include(":autotest")
+    project(":autotest").projectDir = file("tools/autotest")
+}
