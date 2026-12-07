@@ -18,6 +18,20 @@ object WhatsNew {
 
     private val playReleases: List<Release> = listOf(
         Release(
+            "1.8.0", "7 Dec 2026", "Radioly in your car, on your fold, and sideways",
+            new = listOf(
+                Item("Android Auto", "Browse For you, Recent, your Library and Radio on the car's screen, with artwork, and ask for a song, artist or station by voice."),
+                Item("Foldables and big screens", "A navigation rail on wide screens, the player beside its lyrics or queue when the phone is open, and tabletop mode when it's half folded."),
+                Item("Daily Mixes from your music", "Mixes made from the songs on your phone, grouped by what's played together, genre and era, from the very first day, and endless autoplay that keeps going with songs that fit."),
+                Item("Smarter lyrics", "Lyrics are found for more songs, even with messy titles, and the lyric line holds through a slow song's pauses."),
+                Item("Pauses for other apps", "When a video or another app starts playing, Radioly pauses, and picks the song up again a couple of seconds after it stops."),
+                Item("Sideways", "Driving mode and Always-On keep the map on screen when the phone is sideways, and Home, Search and Library use the width."),
+            ),
+            fixed = listOf(
+                Item("Mini player and Home", "The mini player glows and floats with the music, radio stations without a logo get a cover of their own, and Radioly opens faster."),
+            ),
+        ),
+        Release(
             "1.7.0", "2 Dec 2026", "Welcome to Radioly",
             new = listOf(
                 Item("Live radio", "Tens of thousands of stations from around the world: by mood, genre or country, with your favourites and recent stations a tap away. Home finds radio for the time of day."),
@@ -29,6 +43,24 @@ object WhatsNew {
     )
 
     private val fullReleases: List<Release> = listOf(
+        Release(
+            "1.8.0", "7 Dec 2026", "Radioly in your car, on your fold, and sideways",
+            new = listOf(
+                Item("Android Auto", "Browse For you, Recent, your Library and Radio on the car's screen, with artwork, and ask for a song, artist or station by voice."),
+                Item("Foldables and big screens", "A navigation rail on wide screens, the player beside its lyrics or queue when the phone is open, and tabletop mode when it's half folded."),
+                Item("Smarter lyrics", "Lyrics are found for more songs, even with messy titles, and YouTube Music's lyrics fill in when nothing else has them. On slow songs the lyric line holds through the pauses."),
+                Item("Recommendations that listen", "Radioly notices how much of a song you hear: an early skip counts as a no, songs on repeat rank up, and artists you play at this time of day come first. Daily Mixes from your first day, never the same song in two mixes, and endless autoplay for the songs on your phone."),
+                Item("Library with no music on the phone", "Songs, Albums, Artists and Genres show YouTube Music instead: your liked songs, albums and artists when you're signed in, the charts and new releases when you're not."),
+                Item("Pauses for other apps", "When a video or another app starts playing, Radioly pauses, and picks the song up again a couple of seconds after it stops."),
+                Item("A mini player that moves with the music", "The song's colours glow out of the play button with the beat, the button floats while music plays, and the progress line is a wave in the artwork's colours."),
+                Item("Sideways", "Driving mode and Always-On keep the map on screen when the phone is sideways, and Home, Search and Library use the width instead of being squeezed."),
+            ),
+            fixed = listOf(
+                Item("Home", "Recently played sits right after Top picks, radio stations without a logo get a cover of their own, and the sky leaves more room for music."),
+                Item("Player", "Up next glows with the beat instead of being cut off, and the Recap button on Home is no longer clipped."),
+                Item("Faster start", "Radioly opens faster: the app now ships a startup profile."),
+            ),
+        ),
         Release(
             "1.7.4", "3 Dec 2026", "A cleaner stage for radio",
             new = emptyList(),
