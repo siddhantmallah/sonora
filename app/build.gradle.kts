@@ -153,6 +153,8 @@ dependencies {
     implementation(libs.lucide)
     implementation(libs.coil.compose)
     implementation(libs.androidx.palette)
+    // Foldables: where the fold is and how the phone is held (tabletop / book).
+    implementation(libs.androidx.window)
 
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.session)

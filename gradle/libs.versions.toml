@@ -21,8 +21,10 @@ okhttp = "5.5.1"
 desugar = "2.1.5"
 haze = "2.1.0"
 maplibre = "13.7.1"
+window = "1.5.0"
 
 [libraries]
+androidx-window = { group = "androidx.window", name = "window", version.ref = "window" }
 maplibre-android = { group = "org.maplibre.gl", name = "android-sdk", version.ref = "maplibre" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 androidx-lifecycle-runtime-compose = { group = "androidx.lifecycle", name = "lifecycle-runtime-compose", version.ref = "lifecycle" }

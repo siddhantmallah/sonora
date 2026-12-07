@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.draw.drawWithContent
@@ -71,6 +72,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
@@ -234,17 +236,20 @@ fun NowPlayingScreen(
         vizStyle = nextStyle
         playerPrefs.edit().putInt("viz_style2", nextStyle.ordinal).apply()
     }
-    val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    // Sideways phones, open foldables, tablets and tabletop posture: the cover beside a stage (visualizer, lyrics or
+    // up next) instead of the swipeable pages.
+    val landscape = com.sonora.player.ui.LocalWindowLayout.current.sideBySide
     val pager = rememberPagerState { pages.size }
     // Where the portrait visualizer page sits within the player, for the full-screen visualizer. Read while drawing,
     // so the sheet sliding and the pages swiping don't recompose the player every frame.
     val vizAnchor = remember { VizAnchor() }
     // Landscape shows the visualizer or the lyrics on its stage. Keep that in step with the portrait pages, so
     // turning the phone keeps you on what you were looking at.
-    var stageLyrics by rememberSaveable { mutableStateOf(false) }
+    var stage by rememberSaveable { mutableStateOf(STAGE_VIZ) }
+    val stageLyrics = stage == STAGE_LYRICS
     var pendingPage by remember { mutableStateOf(-1) }
     LaunchedEffect(landscape) {
-        if (landscape) stageLyrics = pager.currentPage == 2
+        if (landscape) { if (stage != STAGE_QUEUE) stage = if (pager.currentPage == 2) STAGE_LYRICS else STAGE_VIZ }
         else if (pendingPage >= 0) { val p = pendingPage; pendingPage = -1; pager.scrollToPage(p) }
     }
 
@@ -255,7 +260,7 @@ fun NowPlayingScreen(
     LaunchedEffect(deepLink, awake) {
         if (!awake) return@LaunchedEffect
         when (deepLink) {
-            "lyrics" -> { if (landscape) stageLyrics = true else pager.scrollToPage(2); com.sonora.player.ui.DeepLink.target.value = null }
+            "lyrics" -> { if (landscape) stage = STAGE_LYRICS else pager.scrollToPage(2); com.sonora.player.ui.DeepLink.target.value = null }
             "queue" -> { sheet = Sheet.QUEUE; com.sonora.player.ui.DeepLink.target.value = null }
         }
     }
@@ -415,8 +420,8 @@ fun NowPlayingScreen(
         if (landscape) LandscapeStage(
             vm, state, live, colors, position, vizStyle, nextViz, song, onCollapse, { base.value },
             sheetOpen = sheetOpen,
-            showLyrics = stageLyrics,
-            onShowLyrics = { stageLyrics = it; pendingPage = if (it) 2 else 1 },
+            stage = stage,
+            onStage = { stage = it; pendingPage = when (it) { STAGE_LYRICS -> 2; STAGE_VIZ -> 1; else -> -1 } },
             openSheet = { sheet = it },
         ) else
         Column(
@@ -971,10 +976,11 @@ private fun LyricsPanel(vm: MainViewModel, song: Song, positionState: androidx.c
                 LIcon(L.drawable.lucide_ic_mic_vocal, null, tint = White.copy(alpha = 0.85f), size = 28.dp)
             }
             Spacer(Modifier.height(16.dp))
-            Text("No lyrics for this song yet", style = MaterialTheme.typography.titleMedium, color = White)
+            val instrumental = lyrics?.instrumental == true
+            Text(if (instrumental) "Instrumental" else "No lyrics for this song yet", style = MaterialTheme.typography.titleMedium, color = White)
             Spacer(Modifier.height(4.dp))
             Text(
-                "Search LRCLIB with a different title, or add an .lrc file.",
+                if (instrumental) "No words in this one. If that's wrong, search for its lyrics." else "Search LRCLIB with a different title, or add an .lrc file.",
                 style = MaterialTheme.typography.bodySmall, color = White.copy(alpha = 0.6f),
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
@@ -1998,15 +2004,18 @@ private fun LandscapeStage(
     onCollapse: () -> Unit,
     base: () -> Color,
     sheetOpen: Boolean,
-    showLyrics: Boolean,
-    onShowLyrics: (Boolean) -> Unit,
+    stage: Int,
+    onStage: (Int) -> Unit,
     openSheet: (Sheet) -> Unit,
 ) {
+    val showLyrics = stage == STAGE_LYRICS
     val conn = vm.c.playerConnection
+    val window = com.sonora.player.ui.LocalWindowLayout.current
+    val density = androidx.compose.ui.platform.LocalDensity.current
     // The stage's buttons fade away while music plays and come back on any touch of the stage.
     var controls by remember { mutableStateOf(true) }
     var poke by remember { androidx.compose.runtime.mutableIntStateOf(0) }
-    LaunchedEffect(poke, showLyrics, state.isPlaying) {
+    LaunchedEffect(poke, stage, state.isPlaying) {
         controls = true
         if (!state.isPlaying) return@LaunchedEffect
         delay(3500)
@@ -2014,7 +2023,7 @@ private fun LandscapeStage(
     }
     // One page: a single dark wash over the blurred artwork behind both the player and the stage.
     // Lyrics: just a light veil, so the album-colour sky shows across the page behind the words.
-    val wash by animateFloatAsState(if (showLyrics) 0.18f else 0.82f, tween(400), label = "wash")
+    val wash by animateFloatAsState(when (stage) { STAGE_LYRICS -> 0.18f; STAGE_QUEUE -> 0.6f; else -> 0.82f }, tween(400), label = "wash")
     Box(
         Modifier.fillMaxSize().drawBehind {
             drawRect(androidx.compose.ui.graphics.lerp(base(), Color.Black, 0.7f).copy(alpha = wash))
@@ -2023,10 +2032,12 @@ private fun LandscapeStage(
     // Where the stage sits on the page, so the full-page visualizer centres its shape there (across only; it uses
     // the page's full height). Read while drawing, so the player sliding doesn't recompose it.
     val stageAnchor = remember { VizAnchor() }
-    val stageFocus = remember(stageAnchor) {
-        { stageAnchor.fractions()?.let { androidx.compose.ui.geometry.Rect(it.left, 0f, it.right, 1f) } }
+    // Half folded on a table the stage is the upper half only, so the shape stays above the fold.
+    val stageFocus = remember(stageAnchor, window.tabletop) {
+        val tabletop = window.tabletop
+        { stageAnchor.fractions()?.let { if (tabletop) it else androidx.compose.ui.geometry.Rect(it.left, 0f, it.right, 1f) } }
     }
-    val vizAlpha by animateFloatAsState(if (showLyrics) 0f else 1f, tween(350), label = "viz")
+    val vizAlpha by animateFloatAsState(if (stage == STAGE_VIZ) 1f else 0f, tween(350), label = "viz")
     if (vizAlpha > 0f && vizStyle != null) {
         // The visualizer spans the whole screen behind the player: stars and glow everywhere, the shape on the right.
         Visualizer(
@@ -2037,60 +2048,47 @@ private fun LandscapeStage(
         )
     }
     Box(Modifier.fillMaxSize().onPlaced { stageAnchor.page = it })
-    Row(
-        Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
-            .displayCutoutPadding()
-            .padding(horizontal = 20.dp, vertical = 12.dp),
-    ) {
-        // ---- Left: cover, title, seek, transport.
-        Column(
-            Modifier.fillMaxHeight().fillMaxWidth(0.42f).widthIn(max = 380.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Artwork(
-                    state.artUri,
-                    Modifier.fillMaxHeight().aspectRatio(1f, matchHeightConstraintsFirst = true).graphicsLayer {
-                        shadowElevation = 20.dp.toPx(); shape = RoundedCornerShape(18.dp); clip = true
-                    },
-                    RoundedCornerShape(18.dp),
+    // ---- The player's half: cover, title, seek, transport.
+    val favorites by vm.favorites.collectAsStateWithLifecycle()
+    val liked = com.sonora.player.youtube.YtIds.statsId(state.mediaId) in favorites
+    val titleRow: @Composable () -> Unit = {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    state.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = White,
+                    maxLines = 1,
+                    modifier = if (LocalPlayerAwake.current) Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2500) else Modifier,
+                )
+                Text(state.artist, style = MaterialTheme.typography.bodyMedium, color = White.copy(alpha = 0.72f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            IconButton(onClick = { vm.toggleFavoriteMedia(state.mediaId) }) { com.sonora.player.ui.components.FavoriteHeart(liked, size = 24.dp) }
+        }
+    }
+    val transport: @Composable () -> Unit = {
+        SeekBar(position, state.durationMs, state.isPlaying, live, colors, frozen = sheetOpen, isLive = com.sonora.player.data.RadioIds.isRadio(state.mediaId)) { conn.seekTo(it) }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { conn.toggleShuffle() }) {
+                LIcon(L.drawable.lucide_ic_shuffle, "Shuffle", tint = if (state.shuffle) White else White.copy(alpha = 0.45f), size = 20.dp)
+            }
+            Box(Modifier.size(52.dp).bounceClick("Previous", White) { conn.previous() }, contentAlignment = Alignment.Center) { LIcon(L.drawable.lucide_ic_skip_back, "Previous", tint = White, size = 28.dp) }
+            PlayPauseButton(state.isPlaying, state.isBuffering) { conn.togglePlay() }
+            Box(Modifier.size(52.dp).bounceClick("Next", White) { conn.next() }, contentAlignment = Alignment.Center) { LIcon(L.drawable.lucide_ic_skip_forward, "Next", tint = White, size = 28.dp) }
+            IconButton(onClick = { conn.cycleRepeat() }) {
+                LIcon(
+                    if (state.repeatMode == Player.REPEAT_MODE_ONE) L.drawable.lucide_ic_repeat_1 else L.drawable.lucide_ic_repeat,
+                    "Repeat", tint = if (state.repeatMode != Player.REPEAT_MODE_OFF) White else White.copy(alpha = 0.45f), size = 20.dp,
                 )
             }
-            Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        state.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = White,
-                        maxLines = 1,
-                        modifier = if (LocalPlayerAwake.current) Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2500) else Modifier,
-                    )
-                    Text(state.artist, style = MaterialTheme.typography.bodyMedium, color = White.copy(alpha = 0.72f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                val favorites by vm.favorites.collectAsStateWithLifecycle()
-                val liked = com.sonora.player.youtube.YtIds.statsId(state.mediaId) in favorites
-                IconButton(onClick = { vm.toggleFavoriteMedia(state.mediaId) }) { com.sonora.player.ui.components.FavoriteHeart(liked, size = 24.dp) }
-            }
-            SeekBar(position, state.durationMs, state.isPlaying, live, colors, frozen = sheetOpen, isLive = com.sonora.player.data.RadioIds.isRadio(state.mediaId)) { conn.seekTo(it) }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { conn.toggleShuffle() }) {
-                    LIcon(L.drawable.lucide_ic_shuffle, "Shuffle", tint = if (state.shuffle) White else White.copy(alpha = 0.45f), size = 20.dp)
-                }
-                Box(Modifier.size(52.dp).bounceClick("Previous", White) { conn.previous() }, contentAlignment = Alignment.Center) { LIcon(L.drawable.lucide_ic_skip_back, "Previous", tint = White, size = 28.dp) }
-                PlayPauseButton(state.isPlaying, state.isBuffering) { conn.togglePlay() }
-                Box(Modifier.size(52.dp).bounceClick("Next", White) { conn.next() }, contentAlignment = Alignment.Center) { LIcon(L.drawable.lucide_ic_skip_forward, "Next", tint = White, size = 28.dp) }
-                IconButton(onClick = { conn.cycleRepeat() }) {
-                    LIcon(
-                        if (state.repeatMode == Player.REPEAT_MODE_ONE) L.drawable.lucide_ic_repeat_1 else L.drawable.lucide_ic_repeat,
-                        "Repeat", tint = if (state.repeatMode != Player.REPEAT_MODE_OFF) White else White.copy(alpha = 0.45f), size = 20.dp,
-                    )
-                }
-            }
         }
-        Spacer(Modifier.width(20.dp))
-        // ---- Right: the stage.
-        Box(
-            Modifier.weight(1f).fillMaxHeight()
-                .onPlaced { stageAnchor.area = it }
+    }
+    val cover: @Composable (Modifier) -> Unit = { m ->
+        Artwork(state.artUri, m.graphicsLayer { shadowElevation = 20.dp.toPx(); shape = RoundedCornerShape(18.dp); clip = true }, RoundedCornerShape(18.dp))
+    }
+
+    // ---- The stage: visualizer, lyrics or up next, with its buttons along the top.
+    val stageArea: @Composable (Modifier) -> Unit = { m ->
+        androidx.compose.foundation.layout.BoxWithConstraints(
+            m.onPlaced { stageAnchor.area = it }
                 // Watches every touch (without taking it) to bring the buttons back.
                 .pointerInput(Unit) {
                     awaitPointerEventScope {
@@ -2101,68 +2099,190 @@ private fun LandscapeStage(
                     }
                 },
         ) {
-            if (showLyrics) {
-                // Lyrics start below the top controls so the first lines aren't hidden behind them.
-                Box(Modifier.fillMaxSize().padding(top = 58.dp).padding(horizontal = 20.dp)) {
+            // A narrow stage (an open foldable held upright) puts the switch on a row of its own under the buttons.
+            val narrow = maxWidth < 440.dp
+            // Narrower still (half of a foldable held like a book): the tabs not chosen show just their icons.
+            val compact = maxWidth < 340.dp
+            val top = if (narrow) 112.dp else 58.dp
+            when (stage) {
+                STAGE_LYRICS -> Box(Modifier.fillMaxSize().padding(top = top).padding(horizontal = 20.dp)) {
+                    // Lyrics start below the top controls so the first lines aren't hidden behind them.
                     if (song != null) LyricsPanel(vm, song, position, onSearch = { openSheet(Sheet.LYRICS_SEARCH) }, depthBlur = false, live = live)
                     else Text("Lyrics are available for library songs", color = White.copy(alpha = 0.7f), modifier = Modifier.align(Alignment.Center))
                 }
-            } else {
-                // Style chip at the bottom of the stage, as in portrait.
-                androidx.compose.animation.AnimatedVisibility(
-                    controls, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
-                    enter = androidx.compose.animation.fadeIn(tween(160)), exit = androidx.compose.animation.fadeOut(tween(320)),
-                ) {
-                    Text(
-                        (vizStyle ?: VizStyle.ORB).label, color = White, style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.glassPill(RoundedCornerShape(50)).clickable(onClick = nextViz).padding(horizontal = 14.dp, vertical = 8.dp),
-                    )
-                }
-                if (!state.isPlaying) {
-                    Text(
-                        if (state.hasMedia) "Paused · press play to see it move" else "Play something to see it move",
-                        color = White.copy(alpha = 0.6f), style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
-                    )
+                STAGE_QUEUE -> StageQueue(vm, state, Modifier.fillMaxSize().padding(top = top + 4.dp).padding(horizontal = 8.dp))
+                else -> {
+                    // Style chip at the bottom of the stage, as in portrait.
+                    androidx.compose.animation.AnimatedVisibility(
+                        controls, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
+                        enter = androidx.compose.animation.fadeIn(tween(160)), exit = androidx.compose.animation.fadeOut(tween(320)),
+                    ) {
+                        Text(
+                            (vizStyle ?: VizStyle.ORB).label, color = White, style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.glassPill(RoundedCornerShape(50)).clickable(onClick = nextViz).padding(horizontal = 14.dp, vertical = 8.dp),
+                        )
+                    }
+                    if (!state.isPlaying) {
+                        Text(
+                            if (state.hasMedia) "Paused · press play to see it move" else "Play something to see it move",
+                            color = White.copy(alpha = 0.6f), style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.align(Alignment.TopCenter).padding(top = top),
+                        )
+                    }
                 }
             }
-            // Top: close, the Visualizer / Lyrics switch, queue and more. Fades away with the chip.
+            // Top: close, the Visualizer / Lyrics / Up next switch, cast, queue and more. On the visualizer they fade
+            // away while music plays; on lyrics and up next they stay.
             androidx.compose.animation.AnimatedVisibility(
-                controls, Modifier.fillMaxWidth(),
+                controls || stage != STAGE_VIZ, Modifier.fillMaxWidth(),
                 enter = androidx.compose.animation.fadeIn(tween(160)), exit = androidx.compose.animation.fadeOut(tween(320)),
             ) {
-            Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                GlassCircle(L.drawable.lucide_ic_chevron_down, "Close", onCollapse)
-                Spacer(Modifier.weight(1f))
-                // Always-visible switch between the two, so there's an obvious way back either way.
-                Row(Modifier.glassPill(RoundedCornerShape(50)).padding(3.dp), verticalAlignment = Alignment.CenterVertically) {
-                    StageTab(L.drawable.lucide_ic_audio_lines, "Visualizer", selected = !showLyrics) { onShowLyrics(false) }
-                    StageTab(L.drawable.lucide_ic_mic_vocal, "Lyrics", selected = showLyrics) { onShowLyrics(true) }
+                // Always-visible switch, so there's an obvious way back either way.
+                val switch: @Composable () -> Unit = {
+                    Row(Modifier.glassPill(RoundedCornerShape(50)).padding(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        StageTab(L.drawable.lucide_ic_audio_lines, "Visualizer", selected = stage == STAGE_VIZ, compact) { onStage(STAGE_VIZ) }
+                        StageTab(L.drawable.lucide_ic_mic_vocal, "Lyrics", selected = stage == STAGE_LYRICS, compact) { onStage(STAGE_LYRICS) }
+                        StageTab(L.drawable.lucide_ic_list_music, "Up next", selected = stage == STAGE_QUEUE, compact) { onStage(STAGE_QUEUE) }
+                    }
                 }
-                Spacer(Modifier.weight(1f))
-                GlassCircle(L.drawable.lucide_ic_cast, "Cast and output") { openSheet(Sheet.OUTPUT) }
-                Spacer(Modifier.width(8.dp))
-                GlassCircle(L.drawable.lucide_ic_list_music, "Queue") { openSheet(Sheet.QUEUE) }
-                Spacer(Modifier.width(8.dp))
-                GlassCircle(L.drawable.lucide_ic_ellipsis, "More") { openSheet(Sheet.MORE) }
+                Column(Modifier.fillMaxWidth().padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        GlassCircle(L.drawable.lucide_ic_chevron_down, "Close", onCollapse)
+                        Spacer(Modifier.weight(1f))
+                        if (!narrow) switch()
+                        Spacer(Modifier.weight(1f))
+                        GlassCircle(L.drawable.lucide_ic_cast, "Cast and output") { openSheet(Sheet.OUTPUT) }
+                        Spacer(Modifier.width(8.dp))
+                        GlassCircle(L.drawable.lucide_ic_ellipsis, "More") { openSheet(Sheet.MORE) }
+                    }
+                    if (narrow) {
+                        Spacer(Modifier.height(10.dp))
+                        switch()
+                    }
+                }
             }
+        }
+    }
+
+    val foldStart = window.foldStartPx?.let { with(density) { it.toDp() } }
+    val foldEnd = window.foldEndPx?.let { with(density) { it.toDp() } }
+    when {
+        // Half folded on a table: the stage stands on the upright half, the controls lie on the flat half.
+        window.tabletop && foldStart != null && foldEnd != null -> Column(Modifier.fillMaxSize()) {
+            stageArea(Modifier.fillMaxWidth().height(foldStart).statusBarsPadding().displayCutoutPadding().padding(horizontal = 12.dp))
+            Spacer(Modifier.height(foldEnd - foldStart))
+            Row(
+                Modifier.fillMaxWidth().weight(1f).navigationBarsPadding().padding(horizontal = 28.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                cover(Modifier.fillMaxHeight(0.82f).aspectRatio(1f, matchHeightConstraintsFirst = true))
+                Spacer(Modifier.width(24.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+                    titleRow()
+                    transport()
+                }
+            }
+        }
+        else -> {
+            // Held like a book, the player's half ends at the fold; otherwise it takes a bit under half.
+            val tall = window.heightDp > window.widthDp * 0.9f
+            val bookWidth = if (window.book && foldStart != null) foldStart - 40.dp else null
+            Row(
+                Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
+                    .displayCutoutPadding()
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+            ) {
+                Column(
+                    Modifier.fillMaxHeight()
+                        .then(if (bookWidth != null) Modifier.width(bookWidth) else Modifier.fillMaxWidth(if (tall) 0.46f else 0.42f).widthIn(max = if (tall) 460.dp else 380.dp)),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = if (tall) Arrangement.Center else Arrangement.Top,
+                ) {
+                    // Tall windows (an open foldable held upright): a full-width cover with the controls under it,
+                    // centred; short ones (a phone sideways): the cover takes whatever height is left.
+                    if (tall) cover(Modifier.fillMaxWidth().aspectRatio(1f))
+                    else Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        cover(Modifier.aspectRatio(1f, matchHeightConstraintsFirst = true))
+                    }
+                    Spacer(Modifier.height(if (tall) 22.dp else 10.dp))
+                    titleRow()
+                    transport()
+                }
+                Spacer(Modifier.width(if (bookWidth != null) 60.dp else 20.dp))
+                stageArea(Modifier.weight(1f).fillMaxHeight())
             }
         }
     }
 }
 
+/**
+ * Up next, right on the stage (wide screens): tap a song to play it, ✕ to take it out. The full queue sheet (reorder,
+ * clear, earlier songs) is still in More.
+ */
+@Composable
+private fun StageQueue(vm: MainViewModel, state: PlayerState, modifier: Modifier) {
+    val conn = vm.c.playerConnection
+    val currentPos = state.queue.indexOfFirst { it.index == state.currentIndex }
+    val upcoming = if (currentPos >= 0) state.queue.drop(currentPos + 1) else state.queue
+    val dim = White.copy(alpha = 0.6f)
+    Column(modifier) {
+        Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                when (upcoming.size) { 0 -> "Up next"; 1 -> "Up next · 1 song"; else -> "Up next · ${upcoming.size} songs" },
+                style = MaterialTheme.typography.titleLarge, color = White, modifier = Modifier.weight(1f),
+            )
+            Text(
+                if (state.shuffle) "Shuffle on" else "Shuffle", color = White, style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.glassPill(RoundedCornerShape(50)).clickable { conn.toggleShuffle() }.padding(horizontal = 12.dp, vertical = 7.dp),
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        if (upcoming.isEmpty()) {
+            Text(
+                "Nothing queued. Autoplay keeps the music going with similar songs.",
+                style = MaterialTheme.typography.bodyMedium, color = dim, modifier = Modifier.padding(horizontal = 12.dp),
+            )
+            return@Column
+        }
+        LazyColumn(Modifier.fillMaxSize().glassGroup()) {
+            items(upcoming, key = { "${it.index}-${it.mediaId}" }) { entry ->
+                Row(
+                    Modifier.animateItem().height(64.dp).fillMaxWidth().clickable { conn.skipTo(entry.index) }.padding(start = 12.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Artwork(entry.artUri, Modifier.size(44.dp), RoundedCornerShape(7.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(entry.title, maxLines = 1, overflow = TextOverflow.Ellipsis, color = White, style = MaterialTheme.typography.bodyLarge)
+                        Text(entry.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = dim)
+                    }
+                    IconButton(onClick = { conn.remove(entry.index) }) { LIcon(L.drawable.lucide_ic_x, "Remove", size = 18.dp, tint = White.copy(alpha = 0.5f)) }
+                }
+            }
+        }
+    }
+}
+
+private const val STAGE_VIZ = 0
+private const val STAGE_LYRICS = 1
+private const val STAGE_QUEUE = 2
+
 /** One side of the landscape stage's Visualizer / Lyrics switch. */
 @Composable
-private fun StageTab(icon: Int, label: String, selected: Boolean, onClick: () -> Unit) {
+private fun StageTab(icon: Int, label: String, selected: Boolean, compact: Boolean = false, onClick: () -> Unit) {
+    val showLabel = selected || !compact
     Row(
         Modifier.clip(RoundedCornerShape(50)).then(if (selected) Modifier.background(White) else Modifier)
-            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 7.dp),
+            .clickable(onClickLabel = label, onClick = onClick).padding(horizontal = 12.dp, vertical = 7.dp)
+            .then(Modifier.animateContentSize()),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val tint = if (selected) Color.Black else White
-        LIcon(icon, null, tint = tint, size = 15.dp)
-        Spacer(Modifier.width(6.dp))
-        Text(label, color = tint, style = MaterialTheme.typography.labelLarge)
+        LIcon(icon, if (showLabel) null else label, tint = tint, size = 15.dp)
+        if (showLabel) {
+            Spacer(Modifier.width(6.dp))
+            Text(label, color = tint, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
+        }
     }
 }
 

@@ -16,6 +16,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import android.Manifest
 import android.content.Intent
 import android.net.Uri
@@ -219,8 +220,13 @@ class MainActivity : ComponentActivity() {
             val pulse = com.sonora.player.ui.fluid.rememberMusicPulse(
                 vm.c.audioTap, { vm.c.playerConnection.positionMs }, player.isPlaying, settings.breathe && animationsOn,
             )
+            // Phone, open foldable, tablet, half-folded on a table: the layout follows the window and the fold.
+            val windowLayout = rememberWindowLayout(this@MainActivity)
             SonoraTheme(settings, accent) {
-              androidx.compose.runtime.CompositionLocalProvider(com.sonora.player.ui.fluid.LocalPulse provides pulse) {
+              androidx.compose.runtime.CompositionLocalProvider(
+                  com.sonora.player.ui.fluid.LocalPulse provides pulse,
+                  LocalWindowLayout provides windowLayout,
+              ) {
                 // The app stays composed under the floating Map-mode window, so expanding it brings you straight
                 // back to where you were (Driving mode), not to Home.
                 // Air gestures: a wave over the sensor skips, a hand held there pauses or plays; the liquid answers
@@ -625,6 +631,8 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
             },
         )
     }
+    // Tablets and open foldables: tabs in a rail down the side, the mini player floating over the page.
+    val rail = LocalWindowLayout.current.useRail && !immersive && currentRoute != Routes.RECAP
     // Notes where each touch lands, so pages can pour out of the spot you tapped.
     Box(Modifier.fillMaxSize().background(bg).then(Modifier.trackTouchOrigin())) {
         Scaffold(
@@ -636,17 +644,29 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
             bottomBar = {
                 // One floating glass dock (now playing + tabs); content scrolls underneath and shows through blurred.
                 // (The yearly Recap is full-screen stories too: no dock over it.)
-                if (!immersive && currentRoute != Routes.RECAP) androidx.compose.runtime.CompositionLocalProvider(com.sonora.player.ui.fluid.LocalSheetDrag provides sheetDrag, com.sonora.player.ui.fluid.LocalTabPager provides tabPager) { Dock(
-                    nav, actions, player, vm.c.playerConnection, haze, glass, miniAlpha = { 1f - sheet.value },
-                    collapsed = dockCollapsed.value && player.hasMedia, onExpand = { dockCollapsed.value = false },
-                ) { showPlayer = true } }
+                if (!immersive && currentRoute != Routes.RECAP) androidx.compose.runtime.CompositionLocalProvider(com.sonora.player.ui.fluid.LocalSheetDrag provides sheetDrag, com.sonora.player.ui.fluid.LocalTabPager provides tabPager) {
+                    if (rail) {
+                        // Just the mini player, floating over the middle of the page (the tabs are in the rail).
+                        if (player.hasMedia) Box(Modifier.fillMaxWidth().padding(start = RailWidth), contentAlignment = Alignment.Center) {
+                            Box(Modifier.widthIn(max = 620.dp)) {
+                                Dock(nav, actions, player, vm.c.playerConnection, haze, glass, miniAlpha = { 1f - sheet.value }, showTabs = false) { showPlayer = true }
+                            }
+                        }
+                    } else Dock(
+                        nav, actions, player, vm.c.playerConnection, haze, glass, miniAlpha = { 1f - sheet.value },
+                        collapsed = dockCollapsed.value && player.hasMedia, onExpand = { dockCollapsed.value = false },
+                    ) { showPlayer = true }
+                }
             },
         ) { padding ->
             androidx.compose.runtime.CompositionLocalProvider(
                 com.sonora.player.ui.components.LocalBottomBarPadding provides padding.calculateBottomPadding(),
             ) {
                 // Only the top inset is applied: screens add the bar height to their own bottom padding.
-                Box(Modifier.fillMaxSize().hazeSource(haze).padding(top = if (edgeToEdge) 0.dp else padding.calculateTopPadding())) {
+                Box(
+                    Modifier.fillMaxSize().hazeSource(haze)
+                        .padding(top = if (edgeToEdge) 0.dp else padding.calculateTopPadding(), start = if (rail) RailWidth else 0.dp),
+                ) {
                     if (!hasPermission) {
                         Box(Modifier.fillMaxSize().padding(bottom = padding.calculateBottomPadding()), contentAlignment = Alignment.Center) {
                             EmptyState(
@@ -668,6 +688,10 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
                     }
                 }
             }
+        }
+
+        if (rail && hasPermission) androidx.compose.runtime.CompositionLocalProvider(com.sonora.player.ui.fluid.LocalTabPager provides tabPager) {
+            NavRail(nav, actions, haze, glass, Modifier.graphicsLayer { alpha = if (covering.value) 0f else 1f })
         }
 
         // Player sheet: one continuous animation driven by `sheet` (0 = closed, 1 = open), so dragging and
@@ -723,8 +747,7 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
                 // sideways the player has no full-width cover at the top (its cover sits beside the stage), and a
                 // cover flown to the full width would sweep across the whole screen while the player opens.
                 val coverW = constraints.maxWidth.toFloat()
-                val playerLandscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
-                    android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                val playerLandscape = LocalWindowLayout.current.sideBySide
                 if (!playerLandscape) com.sonora.player.ui.fluid.FlyingCover(player.artUri, { sheet.value }) {
                     androidx.compose.ui.geometry.Rect(0f, 0f, coverW, coverW / 0.92f)
                 }
@@ -836,11 +859,12 @@ private fun glassRim() = androidx.compose.ui.graphics.Brush.verticalGradient(
     ),
 )
 
-/** Phone held sideways (or a wide window): pages get a centred column and a slim dock. */
+/** A phone held sideways: pages use the full width and a slim dock (tablets and open foldables get the rail). */
 @Composable
 private fun wideLandscape(): Boolean {
     val c = androidx.compose.ui.platform.LocalConfiguration.current
-    return c.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE && c.screenWidthDp >= 600
+    val w = LocalWindowLayout.current
+    return c.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE && w.isWide && !w.useRail
 }
 
 /**
@@ -858,6 +882,8 @@ private fun Dock(
     miniAlpha: () -> Float,
     collapsed: Boolean = false,
     onExpand: () -> Unit = {},
+    /** False beside the navigation rail: just the mini player. */
+    showTabs: Boolean = true,
     onOpen: () -> Unit,
 ) {
     val shape = RoundedCornerShape(26.dp)
@@ -921,7 +947,7 @@ private fun Dock(
                 if (state.hasMedia) {
                     Box(Modifier.graphicsLayer { alpha = miniAlpha() }) { NowPlayingRow(state, connection, onOpen, inBite = true) }
                 }
-                DockTabs(nav, actions)
+                if (showTabs) DockTabs(nav, actions)
             }
             if (state.hasMedia) {
                 val fill = MaterialTheme.colorScheme.onSurface
@@ -1067,6 +1093,95 @@ private fun GlassBubble(
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { content() }
+}
+
+/** Width the navigation rail takes from the page (its glass plus the gap around it). */
+private val RailWidth = 96.dp
+
+/**
+ * Tablets and open foldables: Home, Search and Library down the left in a glass rail, with Radio and Settings at the
+ * bottom. The highlight is a drop that slides between tabs, and follows your finger while you swipe the pages.
+ */
+@Composable
+private fun NavRail(
+    nav: NavHostController,
+    actions: UiActions,
+    haze: dev.chrisbanes.haze.HazeState,
+    glass: dev.chrisbanes.haze.blur.HazeBlurStyle,
+    modifier: Modifier = Modifier,
+) {
+    val entry by nav.currentBackStackEntryAsState()
+    val current = entry?.destination?.route
+    val pager = com.sonora.player.ui.fluid.LocalTabPager.current
+    val lastTab = remember { intArrayOf(0) }
+    val idx = if (current == Routes.HOME && pager != null) pager.targetPage else tabs.indexOfFirst { it.route == current }
+    val onTab = idx >= 0 || current !in setOf(Routes.RADIO, Routes.SETTINGS)
+    val sel = if (idx >= 0) idx else lastTab[0]
+    androidx.compose.runtime.SideEffect { lastTab[0] = sel }
+    val settled by androidx.compose.animation.core.animateFloatAsState(
+        sel.toFloat(), androidx.compose.animation.core.spring(dampingRatio = 0.72f, stiffness = 380f), label = "railDrop",
+    )
+    val shape = RoundedCornerShape(30.dp)
+    val itemH = 68.dp
+    val tint = MaterialTheme.colorScheme.onSurface
+    val accent = MaterialTheme.colorScheme.primary
+    Column(
+        modifier.fillMaxHeight().width(RailWidth)
+            .statusBarsPadding().navigationBarsPadding().displayCutoutPadding()
+            .padding(start = 12.dp, end = 8.dp, top = 12.dp, bottom = 12.dp)
+            .shadow(12.dp, shape, ambientColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.4f), spotColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.4f))
+            .clip(shape)
+            .hazeBlur(dev.chrisbanes.haze.HazeInput.Sources(haze), glass)
+            .border(0.6.dp, glassRim(), shape)
+            .padding(vertical = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.fillMaxWidth().height(itemH * tabs.size)) {
+            // The drop: rides the pager while you swipe between the tabs, springs to a tab you tap.
+            if (onTab) Box(
+                Modifier.align(Alignment.TopCenter)
+                    .offset {
+                        val pos = if (current == Routes.HOME && pager != null) pager.currentPage + pager.currentPageOffsetFraction else settled
+                        androidx.compose.ui.unit.IntOffset(0, (pos * itemH.toPx()).toInt() + 4.dp.roundToPx())
+                    }
+                    .size(56.dp, 34.dp)
+                    .background(accent.copy(alpha = 0.22f), RoundedCornerShape(50)),
+            )
+            Column {
+                tabs.forEachIndexed { i, t -> RailItem(t.icon, t.label, onTab && i == sel, tint, itemH) { actions.tab(t.route) } }
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        RailItem(L.drawable.lucide_ic_radio, "Radio", current == Routes.RADIO, tint, itemH, highlight = accent) { actions.radio() }
+        RailItem(L.drawable.lucide_ic_settings, "Settings", current == Routes.SETTINGS, tint, itemH, highlight = accent) { actions.settings() }
+    }
+}
+
+@Composable
+private fun RailItem(
+    icon: Int,
+    label: String,
+    selected: Boolean,
+    tint: androidx.compose.ui.graphics.Color,
+    height: androidx.compose.ui.unit.Dp,
+    highlight: androidx.compose.ui.graphics.Color? = null,
+    onClick: () -> Unit,
+) {
+    val alpha by androidx.compose.animation.core.animateFloatAsState(if (selected) 1f else 0.62f, label = "railItem")
+    Column(
+        Modifier.fillMaxWidth().height(height).bounceClick(label, shape = RoundedCornerShape(18.dp), onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier.padding(top = 4.dp).size(56.dp, 34.dp)
+                .then(if (selected && highlight != null) Modifier.background(highlight.copy(alpha = 0.22f), RoundedCornerShape(50)) else Modifier),
+            contentAlignment = Alignment.Center,
+        ) { LIcon(icon, null, tint = tint.copy(alpha = alpha), size = 22.dp) }
+        Text(
+            label, style = MaterialTheme.typography.labelMedium, color = tint.copy(alpha = alpha), maxLines = 1,
+            fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.SemiBold else null,
+        )
+    }
 }
 
 @Composable
