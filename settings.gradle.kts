@@ -32,3 +32,9 @@ if (providers.gradleProperty("radioly.autotest").isPresent) {
     include(":autotest")
     project(":autotest").projectDir = file("tools/autotest")
 }
+// Generates the Baseline Profile and times startup with and without it (dev tool, never shipped):
+// ./gradlew -Pradioly.baselineprofile :baselineprofile:connectedBenchmarkAndroidTest
+if (providers.gradleProperty("radioly.baselineprofile").isPresent) {
+    include(":baselineprofile")
+    project(":baselineprofile").projectDir = file("tools/baselineprofile")
+}

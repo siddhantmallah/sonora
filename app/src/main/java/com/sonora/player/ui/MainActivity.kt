@@ -119,6 +119,9 @@ import com.sonora.player.ui.youtube.YtLoginScreen
 import kotlinx.coroutines.delay
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.platform.testTag
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -634,7 +637,8 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
     // Tablets and open foldables: tabs in a rail down the side, the mini player floating over the page.
     val rail = LocalWindowLayout.current.useRail && !immersive && currentRoute != Routes.RECAP
     // Notes where each touch lands, so pages can pour out of the spot you tapped.
-    Box(Modifier.fillMaxSize().background(bg).then(Modifier.trackTouchOrigin())) {
+    // Test tags double as resource ids, so the startup benchmark (tools/baselineprofile) can find the mini player.
+    Box(Modifier.fillMaxSize().background(bg).then(Modifier.trackTouchOrigin()).semantics { testTagsAsResourceId = true }) {
         Scaffold(
             // While the player slides over the app, only the strip still showing above it is painted (plus the
             // player's rounded corners): the GPU skips everything the player already covers.
@@ -1259,7 +1263,8 @@ private fun NowPlayingRow(state: PlayerState, connection: PlayerConnection, onOp
     val swipe = com.sonora.player.ui.fluid.rememberTrackSwipe(state, connection)
     Column(
         Modifier.fillMaxWidth()
-            .clickable(onClick = onOpen)
+            .testTag("miniPlayer")
+            .clickable(onClickLabel = "Open the player", onClick = onOpen)
             .trackSwipe(swipe)
             .pointerInput(sheetDrag) {
                 // Drag it up and the mini player grows into the full player under your finger.

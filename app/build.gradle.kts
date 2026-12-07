@@ -107,6 +107,15 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
+        // Only for generating the Baseline Profile (tools/baselineprofile): the release app without R8, so the profile
+        // names Radioly's real classes. R8 rewrites app/src/main/baseline-prof.txt for the minified release itself.
+        if (providers.gradleProperty("radioly.baselineprofile").isPresent) create("benchmark") {
+            initWith(getByName("release"))
+            isMinifyEnabled = false
+            isShrinkResources = false
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
+        }
     }
 
     compileOptions {
