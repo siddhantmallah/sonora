@@ -218,6 +218,11 @@ class PlaybackService : MediaLibraryService() {
             }
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                // Another app took the sound for good (a video, another player): remember it, to resume when it's
+                // done. Anything else that starts or stops us (you, the end of the queue) forgets it.
+                pausedForOthersAt = if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS)
+                    android.os.SystemClock.elapsedRealtime() else 0L
+                if (pausedForOthersAt == 0L) mainHandler.removeCallbacks(resumeAfterOthers)
                 if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM && sleepEndOfTrack) {
                     player.pauseAtEndOfMediaItems = false
                     sleepEndOfTrack = false
@@ -229,6 +234,7 @@ class PlaybackService : MediaLibraryService() {
 
             override fun onPlayerError(error: PlaybackException) = recoverFromError(error)
         })
+        getSystemService(android.media.AudioManager::class.java)?.registerAudioPlaybackCallback(othersPlayback, mainHandler)
 
         val openApp = PendingIntent.getActivity(
             this, 0,
@@ -456,6 +462,36 @@ class PlaybackService : MediaLibraryService() {
         return false
     }
 
+    // ---- Making way for other apps. ExoPlayer pauses when another app takes the audio (a video, a game, another
+    // player) and resumes by itself after short interruptions (a call, a voice note). After a lasting one Android never
+    // hands the sound back, so Radioly watches what's playing and picks the song up again once the other app has been
+    // quiet for a couple of seconds, if that's within half an hour.
+    private var pausedForOthersAt = 0L
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    private fun othersPlaying(configs: List<android.media.AudioPlaybackConfiguration>): Boolean = configs.any {
+        val usage = it.audioAttributes.usage
+        usage == android.media.AudioAttributes.USAGE_MEDIA || usage == android.media.AudioAttributes.USAGE_GAME ||
+            usage == android.media.AudioAttributes.USAGE_UNKNOWN
+    }
+
+    private val resumeAfterOthers = Runnable {
+        if (pausedForOthersAt == 0L) return@Runnable
+        val audio = getSystemService(android.media.AudioManager::class.java) ?: return@Runnable
+        if (othersPlaying(audio.activePlaybackConfigurations)) return@Runnable
+        val stale = android.os.SystemClock.elapsedRealtime() - pausedForOthersAt > 30 * 60_000L
+        pausedForOthersAt = 0L
+        // Not after a long break. (Handing over to a TV pauses the phone's player itself, which clears the mark.)
+        if (!stale && player.mediaItemCount > 0) player.play()
+    }
+
+    private val othersPlayback = object : android.media.AudioManager.AudioPlaybackCallback() {
+        override fun onPlaybackConfigChanged(configs: MutableList<android.media.AudioPlaybackConfiguration>) {
+            mainHandler.removeCallbacks(resumeAfterOthers)
+            if (pausedForOthersAt != 0L && !othersPlaying(configs)) mainHandler.postDelayed(resumeAfterOthers, 2_000)
+        }
+    }
+
     /**
      * Keeps queues going when you near the end: YouTube queues with "song radio", queues of phone songs with more
      * from the phone that go with them ([com.sonora.player.data.LocalMixes]).
@@ -509,6 +545,8 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        getSystemService(android.media.AudioManager::class.java)?.unregisterAudioPlaybackCallback(othersPlayback)
+        mainHandler.removeCallbacks(resumeAfterOthers)
         nowInfo.release()
         mixer.release()
         finishHistory()
