@@ -25,6 +25,7 @@ import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -281,7 +282,8 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
             // ---- Top picks
             val picks = buildList {
                 feed.crossApp?.let { add("Across your apps" to it) }
-                feed.dailyMixes.take(3).forEach { add("Made for you" to it) }
+                // Four or fewer mixes all go here; a row of "More mixes" with one card in it looks broken.
+                feed.dailyMixes.take(if (feed.dailyMixes.size <= 4) 4 else 3).forEach { add("Made for you" to it) }
                 feed.discover?.let { add("New to you" to it) }
             }
             if (online && picks.isNotEmpty()) {
@@ -314,9 +316,6 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
                 flowItem(list, jelly, key = "picks-loading") { LoadingRow() }
             }
 
-            // ---- Live radio: stations for this part of the day, and the most played where you are.
-            if (online) flowItem(list, jelly, key = "radio") { HomeRadio(vm, actions) }
-
             // ---- Recently played (Radioly + your YouTube Music history)
             // Offline, only what can still play.
             val recent = if (online) feed.recent else feed.recent.filter { vm.playableOffline(it) }
@@ -348,7 +347,7 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
             }
 
             // ---- Made for you
-            val made = feed.dailyMixes.drop(3)
+            val made = if (feed.dailyMixes.size <= 4) emptyList() else feed.dailyMixes.drop(3)
             if (online && made.isNotEmpty()) {
                 flowItem(list, jelly, key = "made-header", contentType = "header") { SectionHeader("More mixes for you") }
                 flowItem(list, jelly, key = "made") {
@@ -367,6 +366,9 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
                     }
                 }
             }
+
+            // ---- Live radio: stations for this part of the day, and the most played where you are.
+            if (online) flowItem(list, jelly, key = "radio") { HomeRadio(vm, actions) }
 
             // ---- Your playlists (YouTube + phone)
             // Offline, only the phone's own playlists (YouTube ones need the internet).
@@ -478,10 +480,17 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
         }
         // The fade is read only while drawing, so it doesn't rebuild the whole page every frame.
         val scrimColor = MaterialTheme.colorScheme.background
+        val barH = androidx.compose.foundation.layout.WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         Box(
-            Modifier.fillMaxWidth()
-                .windowInsetsTopHeight(androidx.compose.foundation.layout.WindowInsets.statusBars)
-                .drawBehind { drawRect(scrimColor.copy(alpha = scrim)) },
+            Modifier.fillMaxWidth().height(barH + 18.dp)
+                .drawBehind {
+                    val solid = barH.toPx() / size.height
+                    drawRect(
+                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                            0f to scrimColor.copy(alpha = scrim), solid to scrimColor.copy(alpha = scrim), 1f to scrimColor.copy(alpha = 0f),
+                        ),
+                    )
+                },
         )
     }
     }

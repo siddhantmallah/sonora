@@ -441,9 +441,16 @@ private fun StationLogo(station: Station, modifier: Modifier, shape: Shape, inse
     val tile = lerp(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.primary, 0.08f)
     val uri = station.favicon
     var shown by remember(uri) { mutableStateOf(false) }
-    Box(modifier.clip(shape).background(tile), contentAlignment = Alignment.Center) {
+    val cover = remember(station.name) { stationCover(station.name) }
+    Box(
+        modifier.clip(shape).then(if (shown) Modifier.background(tile) else Modifier.background(cover.brush)),
+        contentAlignment = Alignment.Center,
+    ) {
         if (!shown) {
-            LIcon(L.drawable.lucide_ic_radio, null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f), size = iconSize)
+            if (cover.initials.isNotEmpty()) Text(
+                cover.initials, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1,
+                fontSize = with(androidx.compose.ui.platform.LocalDensity.current) { (iconSize * 0.95f).toSp() },
+            ) else LIcon(L.drawable.lucide_ic_radio, null, tint = Color.White.copy(alpha = 0.85f), size = iconSize)
         }
         if (uri != null) {
             // Retries after reconnecting, like the app's other artwork.
@@ -463,6 +470,22 @@ private fun StationLogo(station: Station, modifier: Modifier, shape: Shape, inse
             }
         }
     }
+}
+
+/** A logo-less station's stand-in cover: two shades of a hue picked from its name, and up to two initials. */
+private class StationCover(val brush: androidx.compose.ui.graphics.Brush, val initials: String)
+
+private fun stationCover(name: String): StationCover {
+    val hue = ((name.lowercase().hashCode() and 0x7fffffff) % 360).toFloat()
+    val a = Color.hsv(hue, 0.55f, 0.78f)
+    val b = Color.hsv((hue + 38f) % 360f, 0.65f, 0.52f)
+    val words = name.split(' ', '-', '_', '.', '|', '/').filter { w -> w.firstOrNull()?.isLetterOrDigit() == true }
+    val initials = when {
+        words.size >= 2 -> "${words[0].first()}${words[1].first()}"
+        words.size == 1 -> words[0].take(2)
+        else -> ""
+    }.uppercase()
+    return StationCover(androidx.compose.ui.graphics.Brush.linearGradient(listOf(a, b)), initials)
 }
 
 /** Small accent pill next to the quality line of the station that's on the air. */
