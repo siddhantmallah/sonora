@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Radioly · Music that moves like water</title>
-<meta name="description" content="Radioly is a music player for Android with a living sky, a liquid interface that follows your fingers, synced lyrics, live visualizers and an audio stage tuned for people who care how music sounds.">
+<meta name="description" content="Radioly is a music player for Android with a living sky, a liquid interface that follows your fingers, synced lyrics, live visualizers, Android Auto and an audio stage tuned for people who care how music sounds.">
 <meta name="theme-color" content="#08070d">
 <meta property="og:title" content="Radioly · Music that moves like water">
 <meta property="og:description" content="A music player for Android with a living sky, liquid interface, synced lyrics and live visualizers.">
@@ -66,8 +66,8 @@
 
 <div class="marquee" aria-hidden="true">
   <div class="marquee-track">
-    <span>Living sky</span><span>Liquid interface</span><span>Synced lyrics</span><span>Neon visualizers</span><span>Smart mix</span><span>Radioly Enhance</span><span>Driving mode</span><span>Wave to control</span><span>Cast to any TV</span><span>Yearly Recap</span><span>Always-On</span><span>Live radio</span>
-    <span>Living sky</span><span>Liquid interface</span><span>Synced lyrics</span><span>Neon visualizers</span><span>Smart mix</span><span>Radioly Enhance</span><span>Driving mode</span><span>Wave to control</span><span>Cast to any TV</span><span>Yearly Recap</span><span>Always-On</span><span>Live radio</span>
+    <span>Living sky</span><span>Liquid interface</span><span>Synced lyrics</span><span>Neon visualizers</span><span>Smart mix</span><span>Radioly Enhance</span><span>Driving mode</span><span>Android Auto</span><span>Foldables</span><span>Wave to control</span><span>Cast to any TV</span><span>Yearly Recap</span><span>Always-On</span><span>Live radio</span>
+    <span>Living sky</span><span>Liquid interface</span><span>Synced lyrics</span><span>Neon visualizers</span><span>Smart mix</span><span>Radioly Enhance</span><span>Driving mode</span><span>Android Auto</span><span>Foldables</span><span>Wave to control</span><span>Cast to any TV</span><span>Yearly Recap</span><span>Always-On</span><span>Live radio</span>
   </div>
 </div>
 
@@ -161,6 +161,7 @@
     <div class="copy reveal">
       <h2>Every word, right on time.</h2>
       <p>Synced lyrics light up word by word, lifted by the singer's voice. They come in on their own on the now-playing pill, fill the screen on Always-On, and you can nudge the timing if a song runs early or late.</p>
+      <p>They're found for more songs, even ones with messy titles, and on a slow song the line holds through the pauses instead of rushing ahead.</p>
     </div>
     <div class="lyrics-card reveal" id="lyricsCard" aria-label="Lyrics that light up word by word">
       <div class="lyric">The city hums a quiet tune</div>
@@ -270,6 +271,36 @@
     </div>
     <div class="grid">
       <article class="feat reveal">
+        <div class="mini auto" aria-hidden="true">
+          <div class="car">
+            <div class="car-rail"><i></i><i class="on"></i><i></i><i></i></div>
+            <div class="car-grid">
+              <span><i class="cv cv1"></i><b>Glass Harbour</b></span>
+              <span><i class="cv cv5"></i><b>Afterglow FM</b></span>
+              <span><i class="cv cv3"></i><b>Slow Satellites</b></span>
+            </div>
+          </div>
+          <span class="car-voice"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Play some jazz</span>
+        </div>
+        <h3>Android Auto</h3><p>Your mixes, recent songs, library and live radio on the car's screen, with their covers. Ask for a song, an artist or a station by voice.</p>
+      </article>
+      <article class="feat reveal">
+        <div class="mini fold" aria-hidden="true">
+          <div class="fold-dev">
+            <div class="fold-l"><i class="cv cv4"></i><span class="fold-bar"><b></b></span></div>
+            <div class="fold-r"><i style="--w:70%"></i><i class="on" style="--w:88%"></i><i style="--w:62%"></i><i style="--w:78%"></i><i style="--w:50%"></i></div>
+          </div>
+        </div>
+        <h3>Foldables and sideways</h3><p>Open a foldable and the player sits beside its lyrics or queue; half-fold it on a table and the controls drop below the crease. Turn any phone sideways and every screen uses the width.</p>
+      </article>
+      <article class="feat reveal">
+        <div class="mini mixes" aria-hidden="true">
+          <div class="mx"><i class="cv cv2"></i><i class="cv cv1"></i><i class="cv cv5"></i></div>
+          <div class="mx-tags"><span class="up">On repeat</span><span class="down">Skipped early</span></div>
+        </div>
+        <h3>Mixes that learn</h3><p>An early skip counts as a no, songs on repeat climb, and the artists you play at this hour come first. Daily Mixes from your very first day, with no song in two mixes.</p>
+      </article>
+      <article class="feat reveal">
         <div class="mini" aria-hidden="true"><div class="eq"><i style="--v:.55;--d:0s"></i><i style="--v:.7;--d:-.4s"></i><i style="--v:.78;--d:-.8s"></i><i style="--v:.6;--d:-1.2s"></i><i style="--v:.45;--d:-1.6s"></i><i style="--v:.42;--d:-2s"></i><i style="--v:.5;--d:-2.4s"></i><i style="--v:.62;--d:-2.8s"></i><i style="--v:.7;--d:-3.2s"></i><i style="--v:.66;--d:-3.6s"></i></div></div>
         <h3>Radioly Enhance</h3><p>A tuned audio stage with a 10-band EQ, bass and space, pre-amp, balance and mono, and bit-perfect output to USB DACs.</p>
       </article>
@@ -278,7 +309,7 @@
           <div class="speed"><b>64</b><span>km/h</span></div>
           <svg viewBox="0 0 160 100"><path id="route" d="M10 86 C 40 86, 40 52, 70 52 S 110 20, 150 16" fill="none" stroke="rgba(255,255,255,.14)" stroke-width="8" stroke-linecap="round"/><path d="M10 86 C 40 86, 40 52, 70 52 S 110 20, 150 16" fill="none" stroke="#efff1a" stroke-width="2" stroke-dasharray="2 7" stroke-linecap="round"/><circle r="6" fill="#efff1a" stroke="#0b0c10" stroke-width="2.5"><animateMotion dur="7s" repeatCount="indefinite"><mpath href="#route"/></animateMotion></circle></svg>
         </div>
-        <h3>Driving mode</h3><p>Big buttons, your speed, a live map and a trip that remembers the songs you drove to. It can open by itself when you start driving.</p>
+        <h3>Driving mode</h3><p>Big buttons, your speed, a live map and a trip that remembers the songs you drove to. It can open by itself when you start driving, and turned sideways, the map stays beside the music.</p>
       </article>
       <article class="feat reveal">
         <div class="mini wave" aria-hidden="true"><span class="sensor"></span><i></i><i></i><i></i><span class="wave-chip">Next song &rsaquo;</span></div>
@@ -377,7 +408,7 @@
     <div class="get">
       <div class="get-card reveal">
         <h3>Radioly on Google Play</h3>
-        <p>Your music, live radio, the sky, lyrics, Driving mode, casting and Recap. Updates come through the Play Store.</p>
+        <p>Your music, live radio, the sky, lyrics, Driving mode, Android Auto, casting and Recap. Updates come through the Play Store.</p>
         <a class="play-badge" href="https://play.google.com/store/apps/details?id=com.radioly.app" aria-label="Get it on Google Play">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#00d7fe" d="M3.6 2.3 13.4 12l-9.8 9.7c-.4-.2-.6-.6-.6-1.1V3.4c0-.5.2-.9.6-1.1z"/><path fill="#ffce00" d="m16.8 8.6 3.4 1.9c1 .6 1 2.4 0 3l-3.4 1.9L13.4 12z"/><path fill="#00f076" d="M3.6 2.3c.3-.2.8-.2 1.2 0l12 6.3-3.4 3.4z"/><path fill="#ff3a44" d="m13.4 12 3.4 3.4-12 6.3c-.4.2-.9.2-1.2 0z"/></svg>
           <span><small>Get it on</small>Google Play</span>
@@ -394,6 +425,7 @@
           </a>
           <a class="btn btn-ghost btn-sm" href="https://github.com/siddhantmallah/sonora/releases">All versions</a>
         </div>
+        <small class="latest">Latest: <b id="latestVer">1.8.0</b>, with Android Auto, foldables and sideways screens. <a id="latestNotes" href="https://github.com/siddhantmallah/sonora/releases/latest">What's new</a></small>
         <div class="alt-store">
           <div class="store-badges">
             <a class="store-badge" href="https://f-droid.org/packages/com.sonora.player/" aria-label="Get it on F-Droid">
@@ -433,7 +465,7 @@
 
     <div class="faq" style="text-align:left">
       <details><summary>Is Radioly free?</summary><p>Yes. No ads, no subscription, no in-app purchases.</p></details>
-      <details><summary>Which phones does it run on?</summary><p>Any Android phone on Android 8.0 or newer. The liquid lighting looks best on Android 13 and up.</p></details>
+      <details><summary>Which phones does it run on?</summary><p>Any Android phone on Android 8.0 or newer. Foldables and tablets get layouts of their own, and it works in the car with Android Auto. The liquid lighting looks best on Android 13 and up.</p></details>
       <details><summary>What's the difference between the Play and APK versions?</summary><p>They're the same app. The APK adds streaming from an online music catalogue, offline downloads and its own updater, which the Play Store doesn't allow. Both have live radio, your own music and everything else.</p></details>
       <details><summary>Is Radioly on F-Droid?</summary><p>It's on its way. The F-Droid version is the full version built only from free software, and F-Droid will keep it up to date. It casts to DLNA TVs and speakers, but not to Google Cast devices, which need Google Play services. Until it's listed, you can <a href="https://github.com/siddhantmallah/sonora/releases/latest/download/Radioly_fdroid.apk">download the F-Droid build</a> here. It doesn't update itself: check back for new versions, or <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22com.sonora.player%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fsiddhantmallah%2Fsonora%22%2C%22author%22%3A%22siddhantmallah%22%2C%22name%22%3A%22Radioly%22%2C%22additionalSettings%22%3A%22%7B%5C%22apkFilterRegEx%5C%22%3A%5C%22%5ERadioly_fdroid%5C%5C%5C%5C.apk%24%5C%22%7D%22%7D">add it to Obtainium</a>, which updates it for you. It's signed with the same key as the full version, so you can switch between the two without uninstalling.</p></details>
       <details><summary>Can I use Radioly on a computer?</summary><p>Yes, in the <a href="listen/">web player</a>: music and live radio for where you are, and your own music files. Your library, likes and Recap live on your phone, so they aren't there.</p></details>

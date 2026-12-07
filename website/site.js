@@ -748,3 +748,19 @@ void main() {
     }));
   }
 })();
+
+/* ---------- The latest version, straight from the releases ---------- */
+(function () {
+  const ver = document.getElementById('latestVer');
+  if (!ver || !window.fetch) return;
+  fetch('https://api.github.com/repos/siddhantmallah/sonora/releases/latest', { headers: { Accept: 'application/vnd.github+json' } })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((rel) => {
+      const tag = rel && typeof rel.tag_name === 'string' ? rel.tag_name.replace(/^v/, '') : '';
+      if (!/^[0-9]+(\.[0-9]+)*$/.test(tag) || tag === ver.textContent) return;
+      ver.textContent = tag;
+      const blurb = ver.nextSibling; // the 1.8.0 highlights no longer describe a newer release
+      if (blurb && blurb.nodeType === 3) blurb.textContent = '. ';
+    })
+    .catch(() => {});
+})();
