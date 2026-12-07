@@ -125,7 +125,9 @@ class NowPlayingInfo(
         val elapsed = at + l.offsetMs - line.timeMs
         val hold = (line.text.length * 110L + 2_000).coerceIn(4_000, 10_000)
         val gap = (l.lines.getOrNull(i + 1)?.timeMs ?: Long.MAX_VALUE) - line.timeMs
-        return if (gap > hold + 1_500 && elapsed > hold) null else line.text
+        // Only a real break (or the outro): slow songs often leave 8-12 s between lines, and flipping to the artist
+        // and back in every one of those pauses reads as flicker.
+        return if (gap >= 15_000 && elapsed > hold) null else line.text
     }
 
     private fun songFor(mediaId: String, meta: MediaMetadata): Song? {
