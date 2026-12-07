@@ -13,6 +13,11 @@ import androidx.activity.compose.setContent
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -119,21 +124,14 @@ fun AlwaysOnFace(onClose: (() -> Unit)?) {
 
     val fontName = c.settings.state.collectAsState().value.fontStyle
     val font = remember(fontName) { appFontFamily(fontName) }
-    Box(
-        Modifier.fillMaxSize().background(Color.Black)
-            .clickable(remember { MutableInteractionSource() }, indication = null) { onClose?.invoke() },
-    ) {
-        Column(
-            Modifier.fillMaxSize().offset(dx, dy).padding(horizontal = 32.dp, vertical = 64.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Spacer(Modifier.weight(0.6f))
-            Text(time, color = Color.White.copy(alpha = 0.9f), fontSize = 92.sp, fontWeight = FontWeight.Light, fontFamily = font, letterSpacing = (-2).sp)
-            Text(date, color = dim, fontSize = 17.sp, fontFamily = font)
-            Spacer(Modifier.weight(1f))
+    val clock: @Composable () -> Unit = {
+        Text(time, color = Color.White.copy(alpha = 0.9f), fontSize = 92.sp, fontWeight = FontWeight.Light, fontFamily = font, letterSpacing = (-2).sp)
+        Text(date, color = dim, fontSize = 17.sp, fontFamily = font)
+    }
+    val song: @Composable (art: androidx.compose.ui.unit.Dp) -> Unit = { art ->
             if (state.hasMedia) {
-                Artwork(state.artUri, Modifier.size(150.dp).alpha(0.72f), RoundedCornerShape(22.dp))
-                Spacer(Modifier.height(22.dp))
+                Artwork(state.artUri, Modifier.size(art).alpha(0.72f), RoundedCornerShape(22.dp))
+                Spacer(Modifier.height(if (art < 150.dp) 14.dp else 22.dp))
                 Text(
                     state.title, color = Color.White.copy(alpha = 0.92f), fontSize = 22.sp, fontWeight = FontWeight.SemiBold,
                     fontFamily = font, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
@@ -156,8 +154,37 @@ fun AlwaysOnFace(onClose: (() -> Unit)?) {
             } else {
                 Text("Nothing playing", color = dim, fontSize = 16.sp, fontFamily = font)
             }
+    }
+    val closeHint: @Composable () -> Unit = {
+        if (onClose != null) Text("Tap anywhere to close", color = Color.White.copy(alpha = 0.28f), fontSize = 12.sp, fontFamily = font)
+    }
+    val landscape = LocalConfiguration.current.let { it.screenWidthDp > it.screenHeightDp }
+    Box(
+        Modifier.fillMaxSize().background(Color.Black)
+            .clickable(remember { MutableInteractionSource() }, indication = null) { onClose?.invoke() },
+    ) {
+        // Sideways (a phone on its charger, a dashboard mount): the clock on the left, the song on the right, so
+        // neither is pushed off the screen.
+        if (landscape) Row(
+            Modifier.fillMaxSize().offset(dx, dy).padding(horizontal = 40.dp, vertical = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                clock()
+                Spacer(Modifier.height(18.dp))
+                closeHint()
+            }
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) { song(110.dp) }
+        } else Column(
+            Modifier.fillMaxSize().offset(dx, dy).padding(horizontal = 32.dp, vertical = 64.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Spacer(Modifier.weight(0.6f))
+            clock()
+            Spacer(Modifier.weight(1f))
+            song(150.dp)
             Spacer(Modifier.weight(0.5f))
-            if (onClose != null) Text("Tap anywhere to close", color = Color.White.copy(alpha = 0.28f), fontSize = 12.sp, fontFamily = font)
+            closeHint()
         }
     }
 }
@@ -184,7 +211,7 @@ fun DriveAlwaysOnFace(onClose: () -> Unit) {
     val trafficKey = com.sonora.player.ui.drive.trafficKey(c.settings.state.collectAsState().value)
     val fontName = c.settings.state.collectAsState().value.fontStyle
     val font = remember(fontName) { appFontFamily(fontName) }
-    Column(Modifier.fillMaxSize().background(Color.Black).padding(horizontal = 16.dp, vertical = 30.dp)) {
+    val header: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(time, color = Color.White.copy(alpha = 0.9f), fontSize = 44.sp, fontWeight = FontWeight.Light, fontFamily = font)
             Spacer(Modifier.weight(1f))
@@ -194,11 +221,13 @@ fun DriveAlwaysOnFace(onClose: () -> Unit) {
                 contentAlignment = Alignment.Center,
             ) { Icon(painterResource(L.drawable.lucide_ic_x), "Close", tint = Color.White, modifier = Modifier.size(22.dp)) }
         }
-        Spacer(Modifier.height(10.dp))
+    }
+    val route: @Composable () -> Unit = {
         journey?.let { com.sonora.player.ui.drive.JourneyCard(it, Modifier.fillMaxWidth(), large = true) }
         trip?.let { com.sonora.player.ui.drive.TripBar(it, Modifier.fillMaxWidth().padding(top = 8.dp)) }
-        Spacer(Modifier.height(10.dp))
-        if (located) Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(24.dp))) {
+    }
+    val map: @Composable (Modifier) -> Unit = { m ->
+        Box(m.clip(RoundedCornerShape(24.dp))) {
             com.sonora.player.ui.drive.LiveMap(Modifier.fillMaxSize(), trafficKey = trafficKey)
             Column(Modifier.align(Alignment.TopStart).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 com.sonora.player.ui.drive.LiveWeatherChip()
@@ -209,8 +238,8 @@ fun DriveAlwaysOnFace(onClose: () -> Unit) {
                 com.sonora.player.ui.drive.LiveSpeedBadge(large = true)
             }
         }
-        else Spacer(Modifier.weight(1f))
-        Spacer(Modifier.height(14.dp))
+    }
+    val music: @Composable () -> Unit = {
         if (state.hasMedia) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Artwork(state.artUri, Modifier.size(64.dp), RoundedCornerShape(14.dp))
@@ -226,6 +255,29 @@ fun DriveAlwaysOnFace(onClose: () -> Unit) {
                 AodButton(L.drawable.lucide_ic_skip_forward, "Next", 36) { c.playerConnection.next() }
             }
         }
+    }
+    val landscape = LocalConfiguration.current.let { it.screenWidthDp > it.screenHeightDp }
+    if (landscape) Row(
+        Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding().padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        // Sideways on a dashboard mount: the map as tall as the screen on the left, the rest on the right.
+        if (located) map(Modifier.weight(1.25f).fillMaxHeight())
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f).fillMaxHeight()) {
+            header()
+            Spacer(Modifier.height(8.dp))
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { route() }
+            Spacer(Modifier.height(8.dp))
+            music()
+        }
+    } else Column(Modifier.fillMaxSize().background(Color.Black).padding(horizontal = 16.dp, vertical = 30.dp)) {
+        header()
+        Spacer(Modifier.height(10.dp))
+        route()
+        Spacer(Modifier.height(10.dp))
+        if (located) map(Modifier.fillMaxWidth().weight(1f)) else Spacer(Modifier.weight(1f))
+        Spacer(Modifier.height(14.dp))
+        music()
     }
 }
 

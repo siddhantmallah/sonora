@@ -20,6 +20,10 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -189,7 +193,9 @@ fun DriveScreen(vm: MainViewModel, actions: UiActions) {
                 ),
             ),
         )
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp)) {
+        // Pieces of the screen, laid out one above the other in portrait and side by side in landscape (where the
+        // controls under the map would leave it no height at all).
+        val topBar: @Composable () -> Unit = {
             // Top bar: one piece of dark glass (exit · where to · Map mode).
             DriveTopBar(
                 title = if (showMap) trip?.dest?.name ?: "Where to?" else "Driving",
@@ -197,141 +203,134 @@ fun DriveScreen(vm: MainViewModel, actions: UiActions) {
                 searchable = showMap,
                 onExit = { actions.back() }, onSearch = { whereTo = true }, onMap = openMaps,
             )
-
-            if (showMap) {
-                // The live map, with your next turn on top of it and the time in the corner.
-                Box(Modifier.fillMaxWidth().weight(1f).padding(top = 6.dp).clip(RoundedCornerShape(26.dp))) {
-                    LiveMap(Modifier.fillMaxSize(), trafficKey = trafficKey(appSettings))
-                    // Top: weather here and the rider readout (Google Maps' own pop-up can sit over this briefly).
-                    Column(Modifier.align(Alignment.TopStart).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        LiveWeatherChip()
-                        LiveRiderChip()
+        }
+        // The live map, with your next turn on top of it and the time in the corner.
+        val mapPane: @Composable (Modifier) -> Unit = { m ->
+            Box(m.clip(RoundedCornerShape(26.dp))) {
+                LiveMap(Modifier.fillMaxSize(), trafficKey = trafficKey(appSettings))
+                // Top: weather here and the rider readout (Google Maps' own pop-up can sit over this briefly).
+                Column(Modifier.align(Alignment.TopStart).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    LiveWeatherChip()
+                    LiveRiderChip()
+                }
+                // Live traffic works out of the box (Radioly's built-in key); the chip just turns it on and off.
+                val trafficLive = trafficKey(appSettings) != null
+                if (hasBuiltInTraffic || appSettings.tomtomKey.isNotBlank()) Text(
+                    if (trafficLive) "Traffic on" else "Traffic off",
+                    color = if (trafficLive) Color.Black else Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(10.dp).clip(RoundedCornerShape(50))
+                        .background(if (trafficLive) Color(0xFF34C759) else Color.Black.copy(alpha = 0.68f))
+                        .clickable { vm.c.settings.set(com.sonora.player.data.SettingsRepository.Keys.trafficOn, !appSettings.trafficOn) }
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                )
+                // Bottom (clear of Google's pop-up): warnings, your next turn, your trip, speed and limit.
+                Column(
+                    Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (!precise) PreciseLocationChip(onClick = askPrecise)
+                    LiveAlertBanner()
+                    val j = journey
+                    if (j != null) JourneyCard(j, Modifier.fillMaxWidth())
+                    trip?.let { TripBar(it, Modifier.fillMaxWidth()) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        LiveSpeedBadge()
+                        Spacer(Modifier.weight(1f))
+                        if (j == null && !navAccess) JourneyAccessChip()
+                        else Text(
+                            DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(clock)), color = Color.White, fontSize = 18.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.6f))
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
                     }
-                    // Live traffic works out of the box (Radioly's built-in key); the chip just turns it on and off.
-                    val trafficLive = trafficKey(appSettings) != null
-                    if (hasBuiltInTraffic || appSettings.tomtomKey.isNotBlank()) Text(
-                        if (trafficLive) "Traffic on" else "Traffic off",
-                        color = if (trafficLive) Color.Black else Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.align(Alignment.TopEnd).padding(10.dp).clip(RoundedCornerShape(50))
-                            .background(if (trafficLive) Color(0xFF34C759) else Color.Black.copy(alpha = 0.68f))
-                            .clickable { vm.c.settings.set(com.sonora.player.data.SettingsRepository.Keys.trafficOn, !appSettings.trafficOn) }
-                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                }
+            }
+        }
+        val skyHeader: @Composable () -> Unit = {
+            Column {
+                // Home-style sky header: the time big, then the day, weather and air at a glance.
+                Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(clock)),
+                        color = Color.White, fontSize = 56.sp, lineHeight = 58.sp, fontWeight = FontWeight.Light,
                     )
-                    // Bottom (clear of Google's pop-up): warnings, your next turn, your trip, speed and limit.
-                    Column(
-                        Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    Spacer(Modifier.weight(1f))
+                    weather?.let { w ->
+                        Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(bottom = 8.dp)) {
+                            Text("${w.tempC.toInt()}° ${w.kind.label}", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                            w.aqi?.let { Text("AQI $it · ${com.sonora.player.data.aqiLabel(it)}", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelMedium) }
+                        }
+                    }
+                }
+                Text(
+                    java.text.SimpleDateFormat("EEEE, d MMMM", java.util.Locale.getDefault()).format(Date(clock)) +
+                        (weather?.place?.let { " · $it" } ?: ""),
+                    color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodyLarge,
+                )
+                journey?.let { JourneyCard(it, Modifier.fillMaxWidth().padding(top = 12.dp)) }
+                Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        Modifier.glassPill(RoundedCornerShape(50))
+                            .clickable { askLocation.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION)) }
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (!precise) PreciseLocationChip(onClick = askPrecise)
-                        LiveAlertBanner()
-                        val j = journey
-                        if (j != null) JourneyCard(j, Modifier.fillMaxWidth())
-                        trip?.let { TripBar(it, Modifier.fillMaxWidth()) }
+                        LIcon(L.drawable.lucide_ic_map, null, tint = Color.White, size = 18.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Show a live map", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    if (!navAccess && journey == null) JourneyAccessChip()
+                }
+            }
+        }
+        val nowPlaying: @Composable (Boolean) -> Unit = { compact ->
+                // Now playing: swipe the artwork to skip.
+                var drag by remember { mutableFloatStateOf(0f) }
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 14.dp)
+                        .pointerInput(Unit) {
+                            detectHorizontalDragGestures(
+                                onDragEnd = { if (drag < -120f) conn.next() else if (drag > 120f) conn.previous(); drag = 0f },
+                                onDragCancel = { drag = 0f },
+                            ) { ch, dx -> ch.consume(); drag += dx }
+                        },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Artwork(
+                        state.artUri,
+                        Modifier.size(if (compact) 84.dp else 132.dp)
+                            .graphicsLayer {
+                                translationX = drag * 0.4f; alpha = 1f - (kotlin.math.abs(drag) / 600f).coerceAtMost(0.5f)
+                                shadowElevation = 18.dp.toPx(); shape = RoundedCornerShape(18.dp); clip = true
+                            },
+                        RoundedCornerShape(18.dp),
+                    )
+                    Spacer(Modifier.width(18.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            state.title.ifBlank { "Nothing playing" }, color = Color.White,
+                            fontSize = if (compact) 24.sp else 30.sp, lineHeight = if (compact) 28.sp else 34.sp,
+                            fontWeight = FontWeight.Bold, maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(state.artist, color = Color.White.copy(alpha = 0.7f), fontSize = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Spacer(Modifier.height(8.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            LiveSpeedBadge()
-                            Spacer(Modifier.weight(1f))
-                            if (j == null && !navAccess) JourneyAccessChip()
-                            else Text(
-                                DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(clock)), color = Color.White, fontSize = 18.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.6f))
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                            LIcon(
+                                if (output.deviceName != null) L.drawable.lucide_ic_bluetooth else L.drawable.lucide_ic_smartphone, null,
+                                tint = Color.White.copy(alpha = 0.55f), size = 15.dp,
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                output.deviceName ?: output.type.label, color = Color.White.copy(alpha = 0.55f),
+                                style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
                 }
-            } else {
-            // Home-style sky header: the time big, then the day, weather and air at a glance.
-            Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.Bottom) {
-                Text(
-                    DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(clock)),
-                    color = Color.White, fontSize = 56.sp, lineHeight = 58.sp, fontWeight = FontWeight.Light,
-                )
-                Spacer(Modifier.weight(1f))
-                weather?.let { w ->
-                    Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(bottom = 8.dp)) {
-                        Text("${w.tempC.toInt()}° ${w.kind.label}", color = Color.White, style = MaterialTheme.typography.titleMedium)
-                        w.aqi?.let { Text("AQI $it · ${com.sonora.player.data.aqiLabel(it)}", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelMedium) }
-                    }
-                }
-            }
-            Text(
-                java.text.SimpleDateFormat("EEEE, d MMMM", java.util.Locale.getDefault()).format(Date(clock)) +
-                    (weather?.place?.let { " · $it" } ?: ""),
-                color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodyLarge,
-            )
-            journey?.let { JourneyCard(it, Modifier.fillMaxWidth().padding(top = 12.dp)) }
-            Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    Modifier.glassPill(RoundedCornerShape(50))
-                        .clickable { askLocation.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION)) }
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    LIcon(L.drawable.lucide_ic_map, null, tint = Color.White, size = 18.dp)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Show a live map", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                }
-                if (!navAccess && journey == null) JourneyAccessChip()
-            }
-            }
-
-            // Now playing: swipe the artwork to skip.
-            var drag by remember { mutableFloatStateOf(0f) }
-            Row(
-                Modifier.fillMaxWidth().padding(top = 14.dp)
-                    .pointerInput(Unit) {
-                        detectHorizontalDragGestures(
-                            onDragEnd = { if (drag < -120f) conn.next() else if (drag > 120f) conn.previous(); drag = 0f },
-                            onDragCancel = { drag = 0f },
-                        ) { ch, dx -> ch.consume(); drag += dx }
-                    },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Artwork(
-                    state.artUri,
-                    Modifier.size(if (showMap) 84.dp else 132.dp)
-                        .graphicsLayer {
-                            translationX = drag * 0.4f; alpha = 1f - (kotlin.math.abs(drag) / 600f).coerceAtMost(0.5f)
-                            shadowElevation = 18.dp.toPx(); shape = RoundedCornerShape(18.dp); clip = true
-                        },
-                    RoundedCornerShape(18.dp),
-                )
-                Spacer(Modifier.width(18.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        state.title.ifBlank { "Nothing playing" }, color = Color.White,
-                        fontSize = if (showMap) 24.sp else 30.sp, lineHeight = if (showMap) 28.sp else 34.sp,
-                        fontWeight = FontWeight.Bold, maxLines = if (showMap) 1 else 2, overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(state.artist, color = Color.White.copy(alpha = 0.7f), fontSize = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Spacer(Modifier.height(8.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        LIcon(
-                            if (output.deviceName != null) L.drawable.lucide_ic_bluetooth else L.drawable.lucide_ic_smartphone, null,
-                            tint = Color.White.copy(alpha = 0.55f), size = 15.dp,
-                        )
-                        Spacer(Modifier.width(5.dp))
-                        Text(
-                            output.deviceName ?: output.type.label, color = Color.White.copy(alpha = 0.55f),
-                            style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(if (showMap) 12.dp else 20.dp))
-            // Progress in the album's colours, like the player's seek bar.
-            ProgressLine(vm, bright)
-
-            // Transport: solid shapes, the play button a white disc.
-            Transport(
-                playing = state.isPlaying, compact = showMap,
-                onPrevious = { conn.previous() }, onToggle = { conn.togglePlay() }, onNext = { conn.next() },
-                modifier = Modifier.fillMaxWidth().then(if (showMap) Modifier.height(140.dp) else Modifier.weight(1f)),
-            )
-
-            // Big action tiles.
+        }
+        val actionStrip: @Composable () -> Unit = {
             val liked = state.mediaId?.let { com.sonora.player.youtube.YtIds.statsId(it) ?: it.toLongOrNull() }?.let { it in favorites } == true
             ActionStrip(
                 listOf(
@@ -351,6 +350,50 @@ fun DriveScreen(vm: MainViewModel, actions: UiActions) {
                     DriveAction("Maps", L.drawable.lucide_ic_navigation, onClick = openMaps),
                 ),
             )
+
+        }
+        val landscape = LocalConfiguration.current.let { it.screenWidthDp > it.screenHeightDp }
+        if (landscape) Row(
+            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().displayCutoutPadding()
+                .padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+        ) {
+            // Left: the map (or the sky) under the top bar, as tall as the screen allows.
+            Column(Modifier.weight(1.15f).fillMaxHeight()) {
+                topBar()
+                if (showMap) mapPane(Modifier.fillMaxWidth().weight(1f))
+                else Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { skyHeader() }
+            }
+            Spacer(Modifier.width(18.dp))
+            // Right: the song, the controls and the actions.
+            Column(Modifier.weight(1f).fillMaxHeight().padding(top = 8.dp)) {
+                nowPlaying(true)
+                Spacer(Modifier.height(12.dp))
+                ProgressLine(vm, bright)
+                Transport(
+                    playing = state.isPlaying, compact = true,
+                    onPrevious = { conn.previous() }, onToggle = { conn.togglePlay() }, onNext = { conn.next() },
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                )
+                actionStrip()
+            }
+        } else Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp)) {
+            topBar()
+            if (showMap) mapPane(Modifier.fillMaxWidth().weight(1f).padding(top = 6.dp)) else skyHeader()
+
+            nowPlaying(showMap)
+            Spacer(Modifier.height(if (showMap) 12.dp else 20.dp))
+            // Progress in the album's colours, like the player's seek bar.
+            ProgressLine(vm, bright)
+
+            // Transport: solid shapes, the play button a white disc.
+            Transport(
+                playing = state.isPlaying, compact = showMap,
+                onPrevious = { conn.previous() }, onToggle = { conn.togglePlay() }, onNext = { conn.next() },
+                modifier = Modifier.fillMaxWidth().then(if (showMap) Modifier.height(140.dp) else Modifier.weight(1f)),
+            )
+
+
+            actionStrip()
 
             // One-tap music for the road.
             val mixes = buildList {
