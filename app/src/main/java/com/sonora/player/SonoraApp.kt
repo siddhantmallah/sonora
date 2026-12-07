@@ -47,7 +47,13 @@ class AppContainer(val app: Application) {
     val library = LibraryRepository(app, settings, scope)
     val stats = StatsRepository(database.statsDao(), scope)
     val playlists = PlaylistRepository(database.playlistDao())
-    val lyrics = LyricsRepository(database.lyricsDao(), settings)
+    // Lazy: it shares the HTTP client and YouTube Music, which are set up further down.
+    val lyrics by lazy {
+        LyricsRepository(
+            database.lyricsDao(), settings, http, app.getSharedPreferences("lyrics_misses", android.content.Context.MODE_PRIVATE),
+            youtube = if (com.sonora.player.BuildConfig.YOUTUBE) { t, a, d -> youtube.lyrics(t, a, d) } else null,
+        )
+    }
     val history = database.historyDao()
     val external = database.externalDao()
     val connections by lazy { com.sonora.player.data.ConnectionsRepository(app, http, external) }

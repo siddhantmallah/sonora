@@ -57,6 +57,11 @@ class NowPlayingInfo(
     private var shownKey: String? = null
     private var lyricsFor: String? = null
     private var lyrics: Lyrics? = null
+    private var lyricsVersion = -1
+
+    private companion object {
+        const val LEAD_MS = 250L
+    }
 
     init {
         // The Live Update pill from 1.4.0 is gone: clear its notification channels.
@@ -93,15 +98,34 @@ class NowPlayingInfo(
                 shownKey = "$id|$plain"
                 info.show { m -> m.buildUpon().setArtist(plain).setSubtitle(plain).build() }
             }
+            lyricsVersion = c.lyrics.version.value
+            lyrics = songFor(id, meta)?.let { runCatching { c.lyrics.load(it) }.getOrNull() }?.takeIf { it.synced }
+        } else if (c.lyrics.version.value != lyricsVersion) {
+            // Lyrics arrived or changed while it plays: read from the file's tags a moment after it starts, matched
+            // by hand, or their timing nudged.
+            lyricsVersion = c.lyrics.version.value
             lyrics = songFor(id, meta)?.let { runCatching { c.lyrics.load(it) }.getOrNull() }?.takeIf { it.synced }
         }
-        val l = lyrics
-        val sung = l?.lines?.getOrNull(l.indexAt(p.currentPosition))?.text?.takeIf { it.isNotBlank() }
+        val sung = lyrics?.let { lineAt(it, p.currentPosition) }
         val line = sung ?: listOfNotNull(artist.ifBlank { null }, album).joinToString(" — ")
         val key = "$id|$line"
         if (key == shownKey) return
         shownKey = key
         info.show { m -> m.buildUpon().setArtist(line).setSubtitle(line).build() }
+    }
+
+    /**
+     * The line being sung at [positionMs], switched a beat early (the card takes a moment to redraw), or null during
+     * a long instrumental break, so the card goes back to the artist instead of holding the last line for a minute.
+     */
+    private fun lineAt(l: Lyrics, positionMs: Long): String? {
+        val at = positionMs + LEAD_MS
+        val i = l.indexAt(at)
+        val line = l.lines.getOrNull(i)?.takeIf { it.text.isNotBlank() } ?: return null
+        val elapsed = at + l.offsetMs - line.timeMs
+        val hold = (line.text.length * 110L + 2_000).coerceIn(4_000, 10_000)
+        val gap = (l.lines.getOrNull(i + 1)?.timeMs ?: Long.MAX_VALUE) - line.timeMs
+        return if (gap > hold + 1_500 && elapsed > hold) null else line.text
     }
 
     private fun songFor(mediaId: String, meta: MediaMetadata): Song? {

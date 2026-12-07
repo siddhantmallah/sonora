@@ -175,6 +175,43 @@ class YouTubeRepository(private val context: Context, http: OkHttpClient, privat
         return art
     }
 
+    /**
+     * The words from YouTube Music's Lyrics tab for a song found by its title and artist (and length, when known), or
+     * null when it has none. Plain text: YouTube Music's lyrics come without timings. Throws when offline.
+     */
+    suspend fun lyrics(title: String, artist: String, durationSec: Int): String? {
+        if (!YT || title.isBlank()) return null
+        val norm = com.sonora.player.lyrics.LyricsRepository.Companion::norm
+        val wantTitle = norm(com.sonora.player.lyrics.LyricsRepository.cleanTitle(title))
+        val wantArtists = com.sonora.player.lyrics.LyricsRepository.artistVariants(artist).map(norm).filter { it.isNotBlank() }
+        val page = parse(api.search("$title $artist".trim(), YtSearchFilter.SONGS.params))
+        val song = page.allSongs.firstOrNull { s ->
+            val t = norm(com.sonora.player.lyrics.LyricsRepository.cleanTitle(s.title))
+            val titleOk = com.sonora.player.lyrics.LyricsRepository.similar(t, wantTitle)
+            val artistOk = wantArtists.isEmpty() || s.artists.any { a -> norm(a.name).let { n -> wantArtists.any { it.contains(n) || n.contains(it) } } }
+            val lengthOk = durationSec <= 0 || s.durationSec <= 0 || kotlin.math.abs(s.durationSec - durationSec) <= 6
+            titleOk && artistOk && lengthOk
+        } ?: return null
+        // The watch page names the Lyrics tab's page ("MPLY…"); that page holds the words.
+        val browseId = findLyricsBrowseId(api.next(song.videoId)) ?: return null
+        return lyricsText(api.browse(browseId))?.takeIf { it.isNotBlank() }
+    }
+
+    private fun findLyricsBrowseId(node: Any?): String? = when (node) {
+        is JSONObject -> node.optJSONObject("browseEndpoint")?.optString("browseId")?.takeIf { it.startsWith("MPLY") }
+            ?: node.keys().asSequence().firstNotNullOfOrNull { findLyricsBrowseId(node.opt(it)) }
+        is org.json.JSONArray -> (0 until node.length()).firstNotNullOfOrNull { findLyricsBrowseId(node.opt(it)) }
+        else -> null
+    }
+
+    private fun lyricsText(node: Any?): String? = when (node) {
+        is JSONObject -> node.optJSONObject("musicDescriptionShelfRenderer")?.optJSONObject("description")?.optJSONArray("runs")
+            ?.let { runs -> (0 until runs.length()).joinToString("") { runs.optJSONObject(it)?.optString("text").orEmpty() } }
+            ?: node.keys().asSequence().firstNotNullOfOrNull { lyricsText(node.opt(it)) }
+        is org.json.JSONArray -> (0 until node.length()).firstNotNullOfOrNull { lyricsText(node.opt(it)) }
+        else -> null
+    }
+
     /** "Song radio": YouTube Music's endless queue of similar tracks. */
     suspend fun radio(videoId: String, playlistId: String? = null): List<YtSong> {
         if (!YT) return emptyList()
