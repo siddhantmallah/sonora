@@ -19,9 +19,9 @@ RepoType: git
 Repo: https://github.com/siddhantmallah/sonora.git
 
 Builds:
-  - versionName: 1.7.4
-    versionCode: 32
-    commit: 8b85fc1f1fb22f193e00a59e100fb6484aef962a
+  - versionName: 1.8.0
+    versionCode: 33
+    commit: fac707db216845008fbc52a2196549ab6c417f8e
     subdir: app
     gradle:
       - fdroid
@@ -31,5 +31,5 @@ AllowedAPKSigningKeys: 53b67a105eb7ef0a680a58e360971f8183fa937c61673609a7ccbb89d
 AutoUpdateMode: Version
 UpdateCheckMode: Tags ^v[0-9.]+$
 Binaries: https://github.com/siddhantmallah/sonora/releases/download/v%v/Radioly_fdroid.apk
-CurrentVersion: 1.7.4
-CurrentVersionCode: 32
+CurrentVersion: 1.8.0
+CurrentVersionCode: 33
