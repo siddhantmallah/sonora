@@ -1,5 +1,6 @@
 package com.sonora.player.ui.screens
 
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
@@ -89,6 +90,8 @@ fun AmbientHeader(
     onBack: (() -> Unit)? = null,
     /** Extra controls on the right of the back button row (e.g. a Reset pill). */
     trailing: (@Composable () -> Unit)? = null,
+    /** Folded away while scrolling down (see [rememberHeaderCollapse]): the title row hides, [content] stays. */
+    collapsed: Boolean = false,
     content: @Composable ColumnScope.() -> Unit = {},
 ) {
     val weather by vm.weather.collectAsStateWithLifecycle()
@@ -117,6 +120,11 @@ fun AmbientHeader(
                     trailing?.invoke()
                 }
             }
+            androidx.compose.animation.AnimatedVisibility(
+                !collapsed,
+                enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
+                exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut(),
+            ) {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = if (onBack != null) 4.dp else 14.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(title, style = MaterialTheme.typography.headlineLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (onBack == null) Box(
@@ -128,9 +136,40 @@ fun AmbientHeader(
                     else LIcon(L.drawable.lucide_ic_settings, "Settings", size = 20.dp)
                 }
             }
+            }
+            if (collapsed) androidx.compose.foundation.layout.Spacer(Modifier.height(8.dp))
             content()
         }
     }
+}
+
+/**
+ * Watches a page's scrolling: [collapsed] turns true after you've scrolled down a little and false again as soon as
+ * you scroll back up (or pull at the top), so a header can give its room to the content while you browse.
+ */
+@androidx.compose.runtime.Stable
+class HeaderCollapse(private val threshold: Float) : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+    var collapsed by androidx.compose.runtime.mutableStateOf(false)
+    private var run = 0f
+
+    override fun onPostScroll(
+        consumed: androidx.compose.ui.geometry.Offset,
+        available: androidx.compose.ui.geometry.Offset,
+        source: androidx.compose.ui.input.nestedscroll.NestedScrollSource,
+    ): androidx.compose.ui.geometry.Offset {
+        val dy = consumed.y
+        // Pulled down at the top of the list: always open.
+        if (available.y > 0.5f) { collapsed = false; run = 0f }
+        if (dy < 0f) { run = minOf(run, 0f) + dy; if (run < -threshold) collapsed = true }
+        else if (dy > 0f) { run = maxOf(run, 0f) + dy; if (run > threshold) collapsed = false }
+        return androidx.compose.ui.geometry.Offset.Zero
+    }
+}
+
+@Composable
+fun rememberHeaderCollapse(): HeaderCollapse {
+    val px = with(androidx.compose.ui.platform.LocalDensity.current) { 56.dp.toPx() }
+    return androidx.compose.runtime.remember(px) { HeaderCollapse(px) }
 }
 
 /**

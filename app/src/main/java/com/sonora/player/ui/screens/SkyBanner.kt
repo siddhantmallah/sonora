@@ -455,7 +455,10 @@ private object SkyAssets {
 }
 
 /** Height of the sky hero below the status bar. */
-val SKY_HERO_HEIGHT = 312.dp
+val SKY_HERO_HEIGHT = 284.dp
+
+/** The hero sideways (phones held sideways, open foldables): one row of glass under the greeting. */
+val SKY_HERO_HEIGHT_WIDE = 176.dp
 
 /** The colour the sky settles into at its bottom: the page carries it on from there. */
 fun skyFloor(now: Long, weather: Weather?): Color = skyWash(now, weather)
@@ -576,9 +579,10 @@ fun SkyBanner(
     }
     val topInset = androidx.compose.foundation.layout.WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val pageColor = MaterialTheme.colorScheme.background
+    val wide = androidx.compose.ui.platform.LocalConfiguration.current.let { it.screenWidthDp > it.screenHeightDp }
 
     Box(
-        modifier.fillMaxWidth().height(topInset + SKY_HERO_HEIGHT)
+        modifier.fillMaxWidth().height(topInset + if (wide) SKY_HERO_HEIGHT_WIDE else SKY_HERO_HEIGHT)
             .drawWithContent {
                 drawContent()
                 if (Build.VERSION.SDK_INT < 33) return@drawWithContent
@@ -645,7 +649,7 @@ fun SkyBanner(
                 ),
             ),
         )
-        Column(Modifier.fillMaxSize().padding(start = 20.dp, end = 16.dp, top = topInset + 14.dp, bottom = 56.dp)) {
+        Column(Modifier.fillMaxSize().padding(start = 20.dp, end = 16.dp, top = topInset + 14.dp, bottom = if (wide) 22.dp else 44.dp)) {
             Row(verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -673,86 +677,98 @@ fun SkyBanner(
                 }
             }
             Spacer(Modifier.weight(1f))
-            // Weather and air quality: lit glass on the sky, one liquid. The air-quality bubble pours out of the
-            // weather capsule when Home appears, and both lean towards a hand held over the phone.
-            val weatherGoo = com.sonora.player.ui.fluid.rememberGoo()
-            com.sonora.player.ui.fluid.GooGroup(weatherGoo, Color.White, Modifier.fillMaxWidth(), alpha = 0.16f, softness = 9.dp, rim = 0.55f) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    if (weather != null) {
-                        Row(
-                            Modifier.weight(1f, fill = false).gooPiece(weatherGoo, "weather", 26.dp).padding(start = 10.dp, end = 16.dp, top = 5.dp, bottom = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            WeatherGlyph(weather.kind, isNight, Modifier.size(34.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                "${weather.tempC.toInt()}°", color = Color.White,
-                                style = MaterialTheme.typography.headlineLarge.copy(shadow = SkyTextShadow), fontWeight = FontWeight.Light,
-                                maxLines = 1, softWrap = false,
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Column {
-                                Text(weather.kind.label, color = Color.White, style = MaterialTheme.typography.labelLarge.copy(shadow = SkyTextShadow), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                val second = listOfNotNull(
-                                    weather.place?.substringBefore(','),
-                                    if (isNight) "${(moon.illumination * 100).toInt()}% moon" else null,
-                                ).joinToString(" · ")
-                                if (second.isNotBlank()) Text(second, color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelMedium.copy(shadow = SkyTextShadow), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val weatherBlock: @Composable (Modifier) -> Unit = { m ->
+                // Weather and air quality: lit glass on the sky, one liquid. The air-quality bubble pours out of the
+                // weather capsule when Home appears, and both lean towards a hand held over the phone.
+                val weatherGoo = com.sonora.player.ui.fluid.rememberGoo()
+                com.sonora.player.ui.fluid.GooGroup(weatherGoo, Color.White, m, alpha = 0.16f, softness = 9.dp, rim = 0.55f) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        if (weather != null) {
+                            Row(
+                                Modifier.weight(1f, fill = false).gooPiece(weatherGoo, "weather", 26.dp).padding(start = 10.dp, end = 16.dp, top = 5.dp, bottom = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                WeatherGlyph(weather.kind, isNight, Modifier.size(34.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    "${weather.tempC.toInt()}°", color = Color.White,
+                                    style = MaterialTheme.typography.headlineLarge.copy(shadow = SkyTextShadow), fontWeight = FontWeight.Light,
+                                    maxLines = 1, softWrap = false,
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Column {
+                                    Text(weather.kind.label, color = Color.White, style = MaterialTheme.typography.labelLarge.copy(shadow = SkyTextShadow), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    val second = listOfNotNull(
+                                        weather.place?.substringBefore(','),
+                                        if (isNight) "${(moon.illumination * 100).toInt()}% moon" else null,
+                                    ).joinToString(" · ")
+                                    if (second.isNotBlank()) Text(second, color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelMedium.copy(shadow = SkyTextShadow), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        } else if (!hasLocation) {
+                            Row(
+                                Modifier.gooPiece(weatherGoo, "weather", 22.dp).clip(RoundedCornerShape(50)).clickable(onClick = onEnableWeather)
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                com.sonora.player.ui.components.LIcon(L.drawable.lucide_ic_map_pin, null, tint = Color.White, size = 16.dp)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Show local weather", color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                             }
                         }
-                    } else if (!hasLocation) {
-                        Row(
-                            Modifier.gooPiece(weatherGoo, "weather", 22.dp).clip(RoundedCornerShape(50)).clickable(onClick = onEnableWeather)
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            com.sonora.player.ui.components.LIcon(L.drawable.lucide_ic_map_pin, null, tint = Color.White, size = 16.dp)
-                            Spacer(Modifier.width(8.dp))
-                            Text("Show local weather", color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                    weather?.aqi?.let {
-                        AqiBubble(it, Modifier.padding(start = 10.dp).gooPiece(weatherGoo, "aqi", 26.dp, pourFrom = "weather", delayMs = 250, pressable = false))
-                    }
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            // Sky Mix (one tap for music that fits this exact moment), your liked songs (a heart that beats) and
-            // Driving mode (a car on the road): one piece of lit liquid glass. The round buttons pour out of the
-            // Sky Mix pill when Home appears, and a pressed piece swells into its neighbours.
-            val mixGoo = com.sonora.player.ui.fluid.rememberGoo()
-            com.sonora.player.ui.fluid.GooGroup(mixGoo, Color.White, Modifier.fillMaxWidth(), alpha = 0.18f, softness = 8.dp, rim = 0.6f) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Row(
-                    Modifier.weight(1f, fill = false).gooPiece(mixGoo, "mix", 26.dp).clip(RoundedCornerShape(50))
-                        .clickable(
-                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null,
-                            onClickLabel = "Play Sky Mix",
-                        ) { onSkyMix(skyLabel, skyQuery) }.padding(start = 6.dp, end = 18.dp, top = 6.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.size(40.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) {
-                        com.sonora.player.ui.components.LIcon(L.drawable.lucide_ic_play, null, tint = Color.Black, size = 16.dp, modifier = Modifier.padding(start = 2.dp))
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Column {
-                        Text("Sky Mix", color = Color.White, style = MaterialTheme.typography.labelLarge.copy(shadow = SkyTextShadow), fontWeight = FontWeight.Bold, maxLines = 1)
-                        Text(skyLabel, color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelMedium.copy(shadow = SkyTextShadow), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-                Row(Modifier.padding(start = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    onLiked?.let {
-                        SkyRoundButton("Liked songs", it, Modifier.gooPiece(mixGoo, "liked", 26.dp, pourFrom = "mix", delayMs = 150)) {
-                            com.sonora.player.ui.fluid.BeatingHeart(40.dp)
-                        }
-                    }
-                    onDrive?.let {
-                        SkyRoundButton("Driving mode", it, Modifier.gooPiece(mixGoo, "drive", 26.dp, pourFrom = if (onLiked != null) "liked" else "mix", delayMs = 330)) {
-                            com.sonora.player.ui.fluid.DrivingCar(52.dp)
+                        weather?.aqi?.let {
+                            AqiBubble(it, Modifier.padding(start = 10.dp).gooPiece(weatherGoo, "aqi", 26.dp, pourFrom = "weather", delayMs = 250, pressable = false))
                         }
                     }
                 }
             }
+            val mixBlock: @Composable (Modifier) -> Unit = { m ->
+                // Sky Mix (one tap for music that fits this exact moment), your liked songs (a heart that beats) and
+                // Driving mode (a car on the road): one piece of lit liquid glass. The round buttons pour out of the
+                // Sky Mix pill when Home appears, and a pressed piece swells into its neighbours.
+                val mixGoo = com.sonora.player.ui.fluid.rememberGoo()
+                com.sonora.player.ui.fluid.GooGroup(mixGoo, Color.White, m, alpha = 0.18f, softness = 8.dp, rim = 0.6f) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier.weight(1f, fill = false).gooPiece(mixGoo, "mix", 26.dp).clip(RoundedCornerShape(50))
+                            .clickable(
+                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null,
+                                onClickLabel = "Play Sky Mix",
+                            ) { onSkyMix(skyLabel, skyQuery) }.padding(start = 6.dp, end = 18.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.size(40.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) {
+                            com.sonora.player.ui.components.LIcon(L.drawable.lucide_ic_play, null, tint = Color.Black, size = 16.dp, modifier = Modifier.padding(start = 2.dp))
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text("Sky Mix", color = Color.White, style = MaterialTheme.typography.labelLarge.copy(shadow = SkyTextShadow), fontWeight = FontWeight.Bold, maxLines = 1)
+                            Text(skyLabel, color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelMedium.copy(shadow = SkyTextShadow), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    Row(Modifier.padding(start = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        onLiked?.let {
+                            SkyRoundButton("Liked songs", it, Modifier.gooPiece(mixGoo, "liked", 26.dp, pourFrom = "mix", delayMs = 150)) {
+                                com.sonora.player.ui.fluid.BeatingHeart(40.dp)
+                            }
+                        }
+                        onDrive?.let {
+                            SkyRoundButton("Driving mode", it, Modifier.gooPiece(mixGoo, "drive", 26.dp, pourFrom = if (onLiked != null) "liked" else "mix", delayMs = 330)) {
+                                com.sonora.player.ui.fluid.DrivingCar(52.dp)
+                            }
+                        }
+                    }
+                }
+                }
+            }
+            if (wide) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                weatherBlock(Modifier.weight(1f))
+                Spacer(Modifier.width(16.dp))
+                mixBlock(Modifier.weight(1f))
+            } else {
+                weatherBlock(Modifier.fillMaxWidth())
+                Spacer(Modifier.height(10.dp))
+                mixBlock(Modifier.fillMaxWidth())
             }
         }
     }

@@ -1,5 +1,6 @@
 package com.sonora.player.ui.screens
 
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import com.sonora.player.ui.fluid.gooPiece
 import com.sonora.player.ui.fluid.liquidPress
 import com.sonora.player.ui.fluid.flowing
@@ -92,13 +93,23 @@ fun LibraryScreen(vm: MainViewModel, actions: UiActions) {
     val scope = rememberCoroutineScope()
     // Library itself stays built beside Search in the app's tabs pager; off-screen there, nothing in it is showing.
     val tabActive = androidx.compose.runtime.rememberUpdatedState(com.sonora.player.ui.fluid.LocalTabActive.current)
-    Column(Modifier.fillMaxSize()) {
-        AmbientHeader(vm, actions, "Library") {
+    // Scrolling a tab folds the title and this moment's card away, so the list gets the screen (most of all sideways).
+    val fold = rememberHeaderCollapse()
+    // A new tab starts with everything showing.
+    androidx.compose.runtime.LaunchedEffect(pager.currentPage) { fold.collapsed = false }
+    Column(Modifier.fillMaxSize().nestedScroll(fold)) {
+        AmbientHeader(vm, actions, "Library", collapsed = fold.collapsed) {
             PillTabs(libraryTabs.mapIndexed { i, l -> i to l }, pager.currentPage) { i -> scope.launch { pager.quickScrollTo(i) } }
         }
         // This moment's card for the library ("Your evening songs", "You're offline…"), over every tab.
         val libHint by vm.libraryHint.collectAsStateWithLifecycle()
-        com.sonora.player.ui.fluid.ContextHint(libHint, { vm.runNow(it) }, Modifier.padding(horizontal = 16.dp))
+        androidx.compose.animation.AnimatedVisibility(
+            !fold.collapsed,
+            enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
+            exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut(),
+        ) {
+            com.sonora.player.ui.fluid.ContextHint(libHint, { vm.runNow(it) }, Modifier.padding(horizontal = 16.dp))
+        }
         HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
             // Neighbouring tabs are built ahead of time; tell them whether they're actually showing so their
             // animations only run when you can see them.

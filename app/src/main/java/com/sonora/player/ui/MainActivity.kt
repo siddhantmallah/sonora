@@ -1,5 +1,8 @@
 package com.sonora.player.ui
 
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
 import com.sonora.player.ui.fluid.breathe
 import com.sonora.player.ui.components.bounceClick
 import com.sonora.player.ui.components.onPressChange
@@ -77,6 +80,9 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawOutline
+import com.sonora.player.ui.components.floatDp
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
@@ -895,7 +901,7 @@ private fun Dock(
         // Landscape: one slim bar (song on the left, tabs on the right) so the page keeps its height.
         Box(Modifier.fillMaxWidth().navigationBarsPadding().displayCutoutPadding().padding(bottom = 8.dp), contentAlignment = Alignment.Center) {
             Row(
-                Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(horizontal = 12.dp)
+                (if (state.hasMedia) Modifier.widthIn(max = 760.dp).fillMaxWidth() else Modifier.width(284.dp)).padding(horizontal = 12.dp)
                     // The player grows out of this bar sideways too (else it'd grow from where the portrait dock was).
                     .morphDock(with(androidx.compose.ui.platform.LocalDensity.current) { 26.dp.toPx() })
                     .shadow(12.dp, shape, ambientColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f), spotColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f))
@@ -904,8 +910,8 @@ private fun Dock(
                     .border(0.6.dp, glassRim(), shape),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.weight(1f)) {
-                    if (state.hasMedia) Box(Modifier.graphicsLayer { alpha = miniAlpha() }) { NowPlayingRow(state, connection, onOpen) }
+                if (state.hasMedia) Box(Modifier.weight(1f)) {
+                    Box(Modifier.graphicsLayer { alpha = miniAlpha() }) { NowPlayingRow(state, connection, onOpen) }
                 }
                 Box(Modifier.width(260.dp)) { DockTabs(nav, actions) }
             }
@@ -937,15 +943,66 @@ private fun Dock(
             // Paused, the bite settles in a little closer around the button, like liquid at rest.
             val settle by com.sonora.player.ui.components.rememberSettle(state.isPlaying)
             val bite = (64f - 7f * tension - 2f * settle).dp
-            val dockShape = if (state.hasMedia) com.sonora.player.ui.components.NotchShape(26.dp, (16f + 6f * tension).dp, topEnd = bite to (bite - 2.dp))
+            val pulse = com.sonora.player.ui.fluid.LocalPulse.current
+            // While the music plays the button floats up out of its bite and sinks back, and the bite follows it,
+            // shallower as it rises. Read only while drawing: the dock is redrawn, never recomposed, as it moves.
+            val floating = com.sonora.player.ui.components.rememberMusicClock(state.isPlaying && state.hasMedia)
+            val lift = { floating.floatDp(if (pulse.enabled) pulse.beat.floatValue else 0f) }
+            val fillet = (16f + 6f * tension).dp
+            fun dockShapeAt(liftDp: Float) = if (state.hasMedia) com.sonora.player.ui.components.NotchShape(26.dp, fillet, topEnd = bite to (bite - 2.dp - (2f * liftDp).dp))
                 else shape
+            val rim = glassRim()
+            val artColors by com.sonora.player.ui.player.rememberArtPalette(state.artUri, listOf(MaterialTheme.colorScheme.primary))
+            // The artwork's most colourful shades, made bright enough to read as light on any glass (dark brown
+            // artwork would otherwise only muddy it).
+            val glow = remember(artColors) {
+                val hsv = FloatArray(3)
+                val vivid = artColors.map { c ->
+                    android.graphics.Color.colorToHSV(android.graphics.Color.argb(255, (c.red * 255).toInt(), (c.green * 255).toInt(), (c.blue * 255).toInt()), hsv)
+                    val sat = hsv[1]
+                    hsv[1] = hsv[1].coerceAtLeast(0.55f); hsv[2] = hsv[2].coerceAtLeast(0.92f)
+                    sat to androidx.compose.ui.graphics.Color(android.graphics.Color.HSVToColor(hsv))
+                }.sortedByDescending { it.first }.map { it.second }
+                vivid.ifEmpty { listOf(androidx.compose.ui.graphics.Color.White) }
+            }
             Column(
                 Modifier.fillMaxWidth()
                     .morphDock(with(androidx.compose.ui.platform.LocalDensity.current) { 26.dp.toPx() })
-                    .shadow(12.dp, dockShape, ambientColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f), spotColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f))
-                    .clip(dockShape)
+                    .graphicsLayer {
+                        this.shape = dockShapeAt(lift()); clip = true
+                        shadowElevation = 12.dp.toPx()
+                        ambientShadowColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f)
+                        spotShadowColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f)
+                    }
                     .hazeBlur(dev.chrisbanes.haze.HazeInput.Sources(haze), glass)
-                    .border(0.6.dp, glassRim(), dockShape)
+                    // The song's colours pool out of the bite into the glass, over the song and the tabs alike,
+                    // swelling with the music and flaring on each beat (like Up next in the player).
+                    .drawBehind {
+                        if (!state.hasMedia || !pulse.enabled) return@drawBehind
+                        val level = pulse.level.floatValue
+                        val beat = pulse.beat.floatValue
+                        if (level < 0.004f && beat < 0.004f) return@drawBehind
+                        val a = glow.getOrElse(0) { androidx.compose.ui.graphics.Color.White }
+                        val b = glow.getOrElse(1) { a }
+                        val c = androidx.compose.ui.geometry.Offset(size.width - bite.toPx() / 2, bite.toPx() / 2 - lift().dp.toPx())
+                        val r1 = size.width * (0.40f + 0.10f * level + 0.06f * beat)
+                        drawCircle(
+                            androidx.compose.ui.graphics.Brush.radialGradient(listOf(a.copy(alpha = 0.16f + 0.30f * level + 0.20f * beat), androidx.compose.ui.graphics.Color.Transparent), c, r1),
+                            r1, c,
+                        )
+                        // A second colour lower and further in, so the song and the tabs blend rather than band.
+                        val c2 = androidx.compose.ui.geometry.Offset(size.width * 0.58f, size.height * 0.88f)
+                        val r2 = size.width * (0.36f + 0.08f * level)
+                        drawCircle(
+                            androidx.compose.ui.graphics.Brush.radialGradient(listOf(b.copy(alpha = 0.10f + 0.20f * level + 0.12f * beat), androidx.compose.ui.graphics.Color.Transparent), c2, r2),
+                            r2, c2,
+                        )
+                    }
+                    // The rim, following the bite as it floats (inside the clip, so drawn twice as thick).
+                    .drawWithContent {
+                        drawContent()
+                        drawOutline(dockShapeAt(lift()).createOutline(size, layoutDirection, this), rim, style = androidx.compose.ui.graphics.drawscope.Stroke(1.2.dp.toPx()))
+                    }
                     .animateContentSize(androidx.compose.animation.core.spring(stiffness = 500f)),
             ) {
                 if (state.hasMedia) {
@@ -960,7 +1017,7 @@ private fun Dock(
                 val ringTrack = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
                 Box(
                     Modifier.align(Alignment.TopEnd).padding(top = 5.dp, end = 6.dp).size(52.dp)
-                        .graphicsLayer { alpha = miniAlpha() }
+                        .graphicsLayer { alpha = miniAlpha(); translationY = -lift().dp.toPx() }
                         // The moat around the button is the song's progress, in the artwork's colour.
                         .moatRing(
                             progress = { progress }, color = { ring }, track = ringTrack,
@@ -1256,8 +1313,8 @@ private fun NowPlayingRow(state: PlayerState, connection: PlayerConnection, onOp
     val sheetDrag = com.sonora.player.ui.fluid.LocalSheetDrag.current
     // Polled often enough to look continuous, with no animation left running. Under the full player the
     // line can't be seen, so it stops polling until the player is pulled down again.
-    val smooth by rememberSongProgress(state, connection)
-    val bar by rememberArtAccent(state.artUri)
+    val smooth = rememberSongProgress(state, connection)
+    val palette by com.sonora.player.ui.player.rememberArtPalette(state.artUri, listOf(MaterialTheme.colorScheme.primary))
     // Swipe left/right: the song slides with your finger and the next one slides in beside it. Swipe up: the mini
     // player grows into the full player.
     val swipe = com.sonora.player.ui.fluid.rememberTrackSwipe(state, connection)
@@ -1326,14 +1383,10 @@ private fun NowPlayingRow(state: PlayerState, connection: PlayerConnection, onOp
             Box(Modifier.size(48.dp).bounceClick("Next") { connection.next() }, contentAlignment = Alignment.Center) { LIcon(L.drawable.lucide_ic_skip_forward, "Next", size = 22.dp) }
         }
         }
-        // Divider between the song and the tabs; the played part is drawn in the artwork's colour.
-        androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(2.dp)) {
-            val y = size.height / 2
-            drawLine(androidx.compose.ui.graphics.Color.Gray.copy(alpha = 0.18f), androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(size.width, y), 1.dp.toPx())
-            if (smooth > 0f) {
-                drawLine(bar, androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(size.width * smooth, y), 2.dp.toPx())
-            }
-        }
+        // Between the song and the tabs: the song's progress, a wave in the artwork's colours that flows with the music.
+        com.sonora.player.ui.components.MiniWaveLine(
+            smooth, palette, state.isPlaying, Modifier.fillMaxWidth().padding(horizontal = 14.dp).height(8.dp),
+        )
     }
 }
 
@@ -1384,7 +1437,16 @@ private fun androidx.navigation.NavGraphBuilder.page(
     androidx.compose.runtime.CompositionLocalProvider(com.sonora.player.ui.fluid.LocalNavScope provides this) {
         // Pages (not the tabs) pour out of the spot you tapped to open them.
         com.sonora.player.ui.fluid.PourIn(entry.id, enabled = route !in setOf(Routes.HOME, Routes.SEARCH, Routes.LIBRARY)) {
-            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { content(entry) }
+            Box(
+                Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+                    // Sideways with three-button navigation, the buttons sit at the side: keep the page clear of them.
+                    // Not the camera: it's a small hole mid-edge, and keeping the whole edge clear for it leaves a blank
+                    // strip down the page, cutting off the headers and rows.
+                    .windowInsetsPadding(
+                        androidx.compose.foundation.layout.WindowInsets.navigationBars
+                            .only(androidx.compose.foundation.layout.WindowInsetsSides.Horizontal),
+                    ),
+            ) { content(entry) }
         }
     }
 }

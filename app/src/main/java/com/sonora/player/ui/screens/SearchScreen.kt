@@ -1,5 +1,6 @@
 package com.sonora.player.ui.screens
 
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import com.sonora.player.ui.fluid.liquidPress
 import com.sonora.player.ui.fluid.flowing
 import com.sonora.player.ui.components.liquidNeck
@@ -165,8 +166,9 @@ fun SearchScreen(vm: MainViewModel, actions: UiActions) {
         focusManager.clearFocus()
     }
 
-    Column(Modifier.fillMaxSize()) {
-        AmbientHeader(vm, actions, "Search") {
+    val fold = rememberHeaderCollapse()
+    Column(Modifier.fillMaxSize().nestedScroll(fold)) {
+        AmbientHeader(vm, actions, "Search", collapsed = fold.collapsed) {
             SearchField(
                 query, onChange = { query = it; if (it.isBlank()) submitted = "" },
                 onSubmit = { submit(query) }, onFocus = { focused = it },
