@@ -122,6 +122,8 @@ fun LibraryScreen(vm: MainViewModel, actions: UiActions) {
 
 @Composable
 private fun SongsTab(vm: MainViewModel, actions: UiActions) {
+    // No music on the phone: YouTube Music instead of an empty tab.
+    if (rememberNoLocalMusic(vm)) { OnlineSongsTab(vm, actions); return }
     val songs by vm.sortedSongs.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     // Only the current song matters here, so the list doesn't recompose on every player event.
@@ -214,6 +216,7 @@ private fun SongsTab(vm: MainViewModel, actions: UiActions) {
 
 @Composable
 private fun AlbumsTab(vm: MainViewModel, actions: UiActions) {
+    if (rememberNoLocalMusic(vm)) { OnlineAlbumsTab(vm, actions); return }
     val albums by vm.albums.collectAsStateWithLifecycle()
     LazyVerticalGrid(
         GridCells.Adaptive(150.dp),
@@ -245,6 +248,7 @@ private val gridFull: androidx.compose.foundation.lazy.grid.LazyGridItemSpanScop
 
 @Composable
 private fun ArtistsTab(vm: MainViewModel, actions: UiActions) {
+    if (rememberNoLocalMusic(vm)) { OnlineArtistsTab(vm, actions); return }
     val artists by vm.artists.collectAsStateWithLifecycle()
     val top = remember(artists) { artists.sortedByDescending { it.songs.size }.take(10) }
     LazyVerticalGrid(
@@ -300,6 +304,7 @@ private fun tint(name: String): Color {
 
 @Composable
 private fun GenresTab(vm: MainViewModel, actions: UiActions) {
+    if (rememberNoLocalMusic(vm)) { OnlineGenresTab(vm, actions); return }
     val genres by vm.genres.collectAsStateWithLifecycle()
     if (genres.isEmpty()) {
         EmptyState(L.drawable.lucide_ic_tags, "No genres", "Genre tags are read from your files on Android 11 and newer.")
@@ -890,6 +895,8 @@ fun TabHero(
     inset: androidx.compose.ui.unit.Dp = 16.dp,
     /** Music from here is playing right now: the bite says so, with bars that move to it. */
     playingHere: Boolean = false,
+    /** The icon beside [label] in the bite: a phone for "On this phone". */
+    labelIcon: Int = L.drawable.lucide_ic_smartphone,
 ) {
     val white = Color.White
     val mosaic = arts.distinct().take(6)
@@ -946,10 +953,10 @@ fun TabHero(
             androidx.compose.animation.AnimatedContent(playingHere, label = "biteLabel") { live ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (live) LiveBars(MaterialTheme.colorScheme.primary)
-                    else LIcon(L.drawable.lucide_ic_smartphone, null, tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f), size = 14.dp)
+                    else LIcon(labelIcon, null, tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f), size = 14.dp)
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        if (live) "Playing here" else label.lowercase().replaceFirstChar { it.uppercase() },
+                        if (live) "Playing here" else if (label == label.uppercase()) label.lowercase().replaceFirstChar { it.uppercase() } else label,
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.SemiBold, maxLines = 1,
                     )
