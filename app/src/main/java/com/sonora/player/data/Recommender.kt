@@ -16,6 +16,7 @@ import java.util.Locale
  *    "jukebox / nonstop / mashup" uploads and hour-long compilations are dropped.
  *  - Freshness: songs you heard in the last couple of days are held back in familiar mixes; Discover only keeps songs
  *    you've never played.
+ *  - Time of day: artists you play at this hour (mornings, late nights…) rank up a little in familiar mixes.
  *  - Flow: no artist more than a few times, never the same artist twice in a row, and one version of each song.
  */
 object Recommender {
@@ -99,6 +100,7 @@ object Recommender {
             sc += 0.6 * (1.0 - ((bestPos[s.videoId] ?: 25).coerceAtMost(25) / 25.0))
             val aff = artists.maxOfOrNull { affinity[it] ?: 0.0 } ?: 0.0
             sc += when (mode) { Mode.FAMILIAR -> 1.2 * aff; Mode.SIMILAR -> 0.5 * aff; Mode.FRESH -> 0.0 }
+            if (mode != Mode.FRESH) sc += 0.5 * (artists.maxOfOrNull { p.daypartArtists[it] ?: 0.0 } ?: 0.0)
             TasteAnalyzer.languageOf("${s.title} ${s.artistNames}")?.let { lang ->
                 if (myLangs.isNotEmpty() && lang !in myLangs) sc -= 1.4 else if (lang == topLang) sc += 0.3
             }

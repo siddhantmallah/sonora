@@ -295,6 +295,7 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
                         _feed.update { it.copy(ytPlaylists = lists) }
                     }
                 },
+                // With no history yet the profile is a cold start (the phone's artists, or the charts): mixes still show.
                 launch { if (!p.isEmpty) runCatching { c.mixes.dailyMixes(p) }.getOrNull()?.let { m -> _feed.update { it.copy(dailyMixes = m) } } },
                 launch { if (!p.isEmpty) runCatching { c.mixes.becauseYouListened(p) }.getOrNull().let { b -> _feed.update { it.copy(because = b) } } },
                 launch { if (!p.isEmpty) runCatching { c.mixes.discover(p) }.getOrNull().let { d -> _feed.update { it.copy(discover = d) } } },

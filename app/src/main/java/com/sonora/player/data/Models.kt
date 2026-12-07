@@ -5,7 +5,8 @@ import android.net.Uri
 import android.provider.MediaStore
 import androidx.compose.runtime.Immutable
 
-private val ALBUM_ART_BASE: Uri = Uri.parse("content://media/external/audio/albumart")
+// Lazy, so plain JVM tests can use Song without Android's Uri.
+private val ALBUM_ART_BASE: Uri by lazy { Uri.parse("content://media/external/audio/albumart") }
 
 @Immutable
 data class Song(

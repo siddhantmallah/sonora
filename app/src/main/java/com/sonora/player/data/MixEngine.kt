@@ -37,6 +37,9 @@ data class TasteShelf(val title: String, val subtitle: String, val playlists: Li
  *  - "Because you listened to…": radio from what you played most recently.
  *  - Discover: radio from your top tracks with everything you've already heard filtered out.
  *  - Taste shelves: playlists matching your top language / vibe / time of day.
+ * Without YouTube Music (Play builds, offline, or when its radio fails) the Daily Mixes come from the phone's own
+ * library ([LocalMixes]). With no listening history yet, the songs on the phone (or the charts where you are) stand in
+ * for your taste, so Home has mixes from the first launch.
  */
 class MixEngine(
     private val yt: YouTubeRepository,
@@ -53,6 +56,9 @@ class MixEngine(
 
     /** The mixes Home made last (Daily Mixes, Because you listened, Discover), for Android Auto's For you. */
     @Volatile var lastMixes: List<SmartMix> = emptyList()
+
+    /** Radioly's own listens behind [lastProfile], for "played together" in local mixes and autoplay. */
+    @Volatile private var lastEvents: List<PlayEventEntity> = emptyList()
 
     /** [extra]: listens from outside Radioly (e.g. the user's YouTube Music account history). */
     suspend fun profile(extra: List<PlayEventEntity> = emptyList()): TasteProfile {
@@ -75,11 +81,48 @@ class MixEngine(
                 )
             }
         }
+        // Skipped three times, or twice in the first half minute, and never played through: not for you.
         val skipMemory = events.groupBy { it.mediaId }
-            .filter { (_, es) -> es.count { it.skipped } >= 3 && es.none { !it.skipped && it.listenedMs >= it.durationMs * 0.7 } }
+            .filter { (_, es) ->
+                (es.count { it.skipped } >= 3 || es.count { it.skipped && it.listenedMs < 30_000 } >= 2) &&
+                    es.none { !it.skipped && it.listenedMs >= it.durationMs * 0.7 }
+            }
             .keys
-        return TasteAnalyzer.analyze(events + legacy + favLocal + favOnline, now).copy(skippedIds = skipMemory).also { lastProfile = it }
+        lastEvents = events
+        val p = TasteAnalyzer.analyze(events + legacy + favLocal + favOnline, now).copy(skippedIds = skipMemory)
+        return (if (p.isEmpty) coldStart(now) ?: p else p).also { lastProfile = it }
     }
+
+    /**
+     * No listens yet: the artists you keep the most songs of stand in for your taste, or, with no songs on the phone,
+     * what's popular in your country. Null when there's neither.
+     */
+    private suspend fun coldStart(now: Long): TasteProfile? {
+        library.ensureLoaded()
+        val fromLibrary = LocalMixes.libraryEvents(library.songs.value, now)
+        val events = fromLibrary.ifEmpty {
+            val country = java.util.Locale.getDefault().country.ifBlank { "US" }
+            runCatching { yt.topSongs(country, 25) }.getOrDefault(emptyList()).map { s ->
+                PlayEventEntity(
+                    mediaId = s.mediaId, title = s.title, artist = s.artistNames, album = s.album?.name, artUri = s.thumbnail,
+                    durationMs = s.durationSec * 1000L, playedAt = now - 30L * 86_400_000, listenedMs = s.durationSec * 1000L, skipped = false,
+                )
+            }
+        }
+        if (events.isEmpty()) return null
+        return TasteAnalyzer.analyze(events, now).copy(coldStart = true)
+    }
+
+    /**
+     * Songs from the phone to play after [seedIds] (library song ids, most recent first) when a queue of phone songs
+     * runs out. [avoidArtists]: artists skipped this session.
+     */
+    suspend fun nextLocal(seedIds: List<Long>, exclude: Set<Long>, limit: Int = 15, avoidArtists: Set<String> = emptySet()): List<Song> =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val p = lastProfile ?: runCatching { profile() }.getOrDefault(TasteProfile())
+            val seeds = seedIds.mapNotNull { library.song(it) }
+            LocalMixes.next(seeds, library.songs.value, p, lastEvents, exclude, limit, avoidArtists)
+        }
 
     /**
      * What to play next after [seedIds] (YouTube video ids, most important first): radio from each seed, pooled and
@@ -143,7 +186,24 @@ class MixEngine(
             .filter { s -> s.artists.none { it.name in p.dislikedArtists } }
             .filter { s -> s.mediaId !in p.skippedIds }
 
-    suspend fun dailyMixes(p: TasteProfile, count: Int = 4): List<SmartMix> = coroutineScope {
+    suspend fun dailyMixes(p: TasteProfile, count: Int = 4): List<SmartMix> {
+        val local = suspend {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                LocalMixes.dailyMixes(library.songs.value, p, lastEvents, dayOfYear(), count, fromLibraryOnly = p.coldStart)
+            }
+        }
+        if (!com.sonora.player.BuildConfig.YOUTUBE) return local()
+        val online = onlineDailyMixes(p, count)
+        // A song in one mix only (top artists often share radio), and the phone's own mixes when radio fails.
+        val used = HashSet<String>()
+        val deduped = online.mapNotNull { m ->
+            val tracks = m.tracks.filter { used.add(it.key) }
+            if (tracks.size < 6) null else m.copy(tracks = tracks)
+        }
+        return deduped.ifEmpty { local() }
+    }
+
+    private suspend fun onlineDailyMixes(p: TasteProfile, count: Int): List<SmartMix> = coroutineScope {
         val seeds = p.artistSeeds.entries.take(count)
         seeds.mapIndexed { i, (artist, seed) ->
             async {
@@ -156,13 +216,18 @@ class MixEngine(
                 val blended = interleave(online, local, every = 3).distinctBy { it.key }
                 if (blended.size < 6) null else {
                     val others = blended.map { it.artist }.flatMap { splitArtists(it) }.filter { it != artist }.distinct().take(2)
-                    SmartMix("daily$i", "Daily Mix ${i + 1}", (listOf(artist) + others).joinToString(", "), blended, "Because you love $artist")
+                    SmartMix(
+                        "daily$i", "Daily Mix ${i + 1}", (listOf(artist) + others).joinToString(", "), blended,
+                        if (p.coldStart) "To get you started" else "Because you love $artist",
+                    )
                 }
             }
         }.awaitAll().filterNotNull()
     }
 
     suspend fun becauseYouListened(p: TasteProfile): SmartMix? {
+        // Nothing has been listened to yet: there's no "because".
+        if (p.coldStart) return null
         val seed = p.recent.firstOrNull() ?: return null
         val vid = videoIdFor(seed) ?: return null
         val helper = p.recent.getOrNull(1)?.let { videoIdFor(it) }

@@ -58,6 +58,10 @@ data class TasteProfile(
     /** Skip memory: songs skipped 3+ times and never played through. Left out of mixes and radio. */
     val skippedIds: Set<String> = emptySet(),
     val listens: Int = 0,
+    /** Artists (lower-cased) you play at this time of day, 0..1: mornings and late nights often sound different. */
+    val daypartArtists: Map<String, Double> = emptyMap(),
+    /** Built from the songs on the phone (or the charts), not from listening: there was no history yet. */
+    val coldStart: Boolean = false,
 ) {
     val isEmpty get() = listens == 0
 }
@@ -68,6 +72,26 @@ data class TasteProfile(
  */
 object TasteAnalyzer {
     private const val HALF_LIFE_DAYS = 21.0
+
+    /** Morning, afternoon, evening or night, for "what you play at this time of day". */
+    fun daypart(hour: Int) = when (hour) { in 5..11 -> 0; in 12..16 -> 1; in 17..21 -> 2; else -> 3 }
+
+    private fun hourOf(ms: Long): Int = java.util.Calendar.getInstance().apply { timeInMillis = ms }.get(java.util.Calendar.HOUR_OF_DAY)
+
+    /**
+     * How much one listen says about your taste, before recency: a song played through counts most; one skipped in
+     * the first half minute is a clear "not this"; one skipped near its end was mostly listened to.
+     */
+    fun listenWeight(e: PlayEventEntity): Double {
+        val ratio = if (e.durationMs > 0) (e.listenedMs.toDouble() / e.durationMs).coerceIn(0.0, 1.0)
+        else (e.listenedMs / 180_000.0).coerceIn(0.0, 1.0)
+        return when {
+            e.skipped && e.listenedMs < 30_000 -> -1.0
+            e.skipped && ratio < 0.5 -> -0.4
+            e.skipped -> 0.3
+            else -> 1.0 + ratio
+        }
+    }
 
     private val vibeWords = linkedMapOf(
         "Lo-fi" to listOf("lofi", "lo-fi", "lo fi", "chill"),
@@ -115,11 +139,22 @@ object TasteAnalyzer {
         val lang = HashMap<String, Double>()
         val vibe = HashMap<String, Double>()
 
+        val daypartNow = daypart(hourOf(now))
+        val daypartArtist = HashMap<String, Double>()
+        var daypartListens = 0
+        // Songs you come back to: played through more than once in the last two weeks.
+        val repeats = events.filter { !it.skipped && now - it.playedAt < 14L * 86_400_000 && listenWeight(it) >= 1.5 }
+            .groupingBy { it.mediaId }.eachCount()
+
         for (e in events) {
             val ageDays = (now - e.playedAt).coerceAtLeast(0) / 86_400_000.0
             val decay = exp(-ln(2.0) * ageDays / HALF_LIFE_DAYS)
-            val w = if (e.skipped) -0.6 * decay else decay * (1.0 + (e.listenedMs / 180_000.0).coerceAtMost(1.0))
+            val w = decay * listenWeight(e)
             val names = splitArtists(e.artist.ifBlank { "Unknown artist" })
+            if (!e.skipped && daypart(hourOf(e.playedAt)) == daypartNow) {
+                daypartListens++
+                for (a in names) daypartArtist[a.lowercase()] = (daypartArtist[a.lowercase()] ?: 0.0) + decay / names.size
+            }
             for (a in names) {
                 artist[a] = (artist[a] ?: 0.0) + w / names.size
                 if (e.skipped) artistSkips[a] = (artistSkips[a] ?: 0) + 1 else artistPlays[a] = (artistPlays[a] ?: 0) + 1
@@ -131,6 +166,13 @@ object TasteAnalyzer {
                 val hay = " ${e.title.lowercase()} ${e.album.orEmpty().lowercase()} "
                 vibeWords.forEach { (name, words) -> if (words.any { it in hay }) vibe[name] = (vibe[name] ?: 0.0) + decay }
             }
+        }
+
+        // On repeat: each extra play-through of a recent favourite counts a bit more, with diminishing returns.
+        for ((id, n) in repeats) if (n >= 2) {
+            val bonus = 0.6 * ln(n.toDouble())
+            track[id] = (track[id] ?: 0.0) + bonus
+            trackEvent[id]?.let { e -> splitArtists(e.artist).forEach { a -> artist[a] = (artist[a] ?: 0.0) + bonus / 2 } }
         }
 
         val topArtists = artist.filter { it.value > 0.05 && it.key != "Unknown artist" }
@@ -150,6 +192,11 @@ object TasteAnalyzer {
             dislikedArtists = artistSkips.filter { (a, s) -> s >= 3 && s > (artistPlays[a] ?: 0) * 2 }.keys,
             heardMediaIds = events.map { it.mediaId }.toSet(),
             listens = events.count { !it.skipped },
+            // Only with enough listens at this time of day to mean something.
+            daypartArtists = if (daypartListens < 8) emptyMap() else {
+                val max = daypartArtist.values.maxOrNull()?.takeIf { it > 0 } ?: 1.0
+                daypartArtist.mapValues { it.value / max }.filterValues { it >= 0.15 }
+            },
         )
     }
 }

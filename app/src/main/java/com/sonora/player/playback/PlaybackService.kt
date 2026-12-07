@@ -456,12 +456,28 @@ class PlaybackService : MediaLibraryService() {
         return false
     }
 
-    /** Keeps YouTube queues going forever with "song radio" when you near the end. */
+    /**
+     * Keeps queues going when you near the end: YouTube queues with "song radio", queues of phone songs with more
+     * from the phone that go with them ([com.sonora.player.data.LocalMixes]).
+     */
     private var radioJob: Job? = null
     private fun maybeExtendWithRadio() {
         if (!c.settings.state.value.ytAutoplay || radioJob?.isActive == true) return
         val remaining = player.mediaItemCount - player.currentMediaItemIndex - 1
         if (remaining > 2 || player.repeatMode != Player.REPEAT_MODE_OFF) return
+        val lastLocal = player.getMediaItemAt(player.mediaItemCount - 1).mediaId.toLongOrNull()
+        if (lastLocal != null) {
+            radioJob = scope.launch {
+                val ids = (0 until player.mediaItemCount).mapNotNull { player.getMediaItemAt(it).mediaId.toLongOrNull() }
+                val seeds = listOfNotNull(
+                    lastLocal, player.currentMediaItem?.mediaId?.toLongOrNull(),
+                    (player.currentMediaItemIndex - 1).takeIf { it >= 0 }?.let { player.getMediaItemAt(it).mediaId.toLongOrNull() },
+                ).distinct()
+                val more = runCatching { c.mixes.nextLocal(seeds, ids.toSet(), 15, sessionSkippedArtists.toSet()) }.getOrDefault(emptyList())
+                if (more.isNotEmpty()) player.addMediaItems(more.map { it.toMediaItem() })
+            }
+            return
+        }
         val lastYt = (player.mediaItemCount - 1 downTo 0).firstNotNullOfOrNull { YtIds.videoId(player.getMediaItemAt(it).mediaId) } ?: return
         val currentYt = YtIds.videoId(player.currentMediaItem?.mediaId) ?: return
         radioJob = scope.launch {

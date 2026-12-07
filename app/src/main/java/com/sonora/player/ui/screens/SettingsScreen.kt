@@ -143,10 +143,10 @@ fun SettingsScreen(vm: MainViewModel, actions: UiActions) {
                     detail = if (sources.isEmpty()) null else "${sources.size}",
                 ) { actions.connections() }
             }
+            row { IosToggleRow("Endless autoplay", L.drawable.lucide_ic_infinity, IosColors.Purple, s.ytAutoplay, subtitle = "Keep the music going with similar songs") { set.set(Keys.ytAutoplay, it) } }
             if (com.sonora.player.BuildConfig.YOUTUBE) {
             row { IosToggleRow("Data saver on mobile data", L.drawable.lucide_ic_signal, IosColors.Green, s.ytDataSaver) { set.set(Keys.ytDataSaver, it) } }
             row { IosToggleRow("Data saver on Wi-Fi", L.drawable.lucide_ic_wifi, IosColors.Blue, s.ytDataSaverWifi) { set.set(Keys.ytDataSaverWifi, it) } }
-            row { IosToggleRow("Endless autoplay", L.drawable.lucide_ic_infinity, IosColors.Purple, s.ytAutoplay, subtitle = "Keep the music going with similar songs") { set.set(Keys.ytAutoplay, it) } }
             row {
                 IosToggleRow(
                     "Video artwork", L.drawable.lucide_ic_film, IosColors.Pink, s.videoArt,
