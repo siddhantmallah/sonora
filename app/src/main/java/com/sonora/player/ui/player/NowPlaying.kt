@@ -593,8 +593,33 @@ fun NowPlayingScreen(
                 val bite = (60f - 7f * tension - 2f * settle).dp
                 val panel = if (next != null) com.sonora.player.ui.components.NotchShape(24.dp, (15f + 6f * tension).dp, topEnd = bite to bite)
                     else RoundedCornerShape(26.dp)
+                val pulse = com.sonora.player.ui.fluid.LocalPulse.current
                 Box(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 10.dp)) {
-                    Column(Modifier.fillMaxWidth().glassPill(panel)) {
+                    Column(
+                        Modifier.fillMaxWidth().glassPill(panel)
+                            // The queue button's light: the song's colours pool out of the bite into the glass,
+                            // swelling with the music and flaring on each beat, across both rows of the panel.
+                            .drawBehind {
+                                if (next == null || !pulse.enabled) return@drawBehind
+                                val level = pulse.level.floatValue
+                                val beat = pulse.beat.floatValue
+                                val c = Offset(size.width - bite.toPx() / 2, bite.toPx() / 2)
+                                val a = colors.getOrElse(0) { White }
+                                val b = colors.getOrElse(2) { colors.getOrElse(1) { a } }
+                                val r1 = size.width * (0.42f + 0.10f * level + 0.06f * beat)
+                                drawCircle(
+                                    Brush.radialGradient(listOf(a.copy(alpha = 0.16f + 0.22f * level + 0.18f * beat), Color.Transparent), c, r1),
+                                    r1, c,
+                                )
+                                // A second colour, lower and further in, so the two rows blend rather than band.
+                                val c2 = Offset(size.width * 0.62f, size.height * 0.85f)
+                                val r2 = size.width * (0.38f + 0.08f * level)
+                                drawCircle(
+                                    Brush.radialGradient(listOf(b.copy(alpha = 0.10f + 0.16f * level + 0.10f * beat), Color.Transparent), c2, r2),
+                                    r2, c2,
+                                )
+                            },
+                    ) {
                         if (next != null) Row(
                             Modifier.fillMaxWidth().clickable { sheet = Sheet.QUEUE }.padding(start = 10.dp, top = 10.dp, bottom = 6.dp, end = 66.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -624,21 +649,22 @@ fun NowPlayingScreen(
                             }
                         }
                     }
+                    // Centred in the bite, with the ring kept inside it: the light, not the ring, crosses the edge.
                     if (next != null) Box(
-                        Modifier.align(Alignment.TopEnd).padding(top = 5.dp, end = 5.dp).size(50.dp)
+                        Modifier.align(Alignment.TopEnd).padding(top = bite / 2 - 23.dp, end = bite / 2 - 23.dp).size(46.dp)
                             // The moat around the queue button drains as the next song comes closer.
                             .moatRing(
                                 progress = { if (state.durationMs > 0) 1f - position.value.toFloat() / state.durationMs else 0f },
                                 color = { White.copy(alpha = 0.9f) }, track = White.copy(alpha = 0.14f),
-                                radius = { (25.dp + (bite - 55.dp) / 2).toPx() }, stroke = 2.dp,
-                                pulse = com.sonora.player.ui.fluid.LocalPulse.current,
+                                radius = { (26.dp + (bite - 60.dp) / 4).toPx() }, stroke = 2.dp,
+                                pulse = pulse, glow = false,
                             )
-                            .then(Modifier.breathe(com.sonora.player.ui.fluid.LocalPulse.current, amount = 0.04f, kick = 0.03f))
+                            .then(Modifier.breathe(pulse, amount = 0.03f, kick = 0.02f))
                             .onPressChange { queuePressed = it }
                             .bounceClick("Queue", Color.Black, bounded = true, shape = CircleShape) { sheet = Sheet.QUEUE }
                             .background(White),
                         contentAlignment = Alignment.Center,
-                    ) { LIcon(L.drawable.lucide_ic_list_music, "Queue", tint = Color.Black, size = 22.dp) }
+                    ) { LIcon(L.drawable.lucide_ic_list_music, "Queue", tint = Color.Black, size = 21.dp) }
                 }
             }
         }

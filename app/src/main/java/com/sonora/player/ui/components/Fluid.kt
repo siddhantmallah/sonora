@@ -320,6 +320,8 @@ fun Modifier.moatRing(
     stroke: Dp = 2.5.dp,
     /** When given, the ring swells and glows with the music. */
     pulse: com.sonora.player.ui.fluid.MusicPulse? = null,
+    /** The ring's own soft glow. Off when the surface around it carries the light instead. */
+    glow: Boolean = true,
 ): Modifier = this.then(
     Modifier.drawBehind {
         val r = radius(this)
@@ -328,7 +330,7 @@ fun Modifier.moatRing(
         val beat = if (pulse != null && pulse.enabled) pulse.beat.floatValue else 0f
         val s = stroke.toPx() * (1f + 0.5f * level)
         // A soft glow of the ring's colour that breathes with the beat.
-        if (level > 0.02f) drawCircle(
+        if (glow && level > 0.02f) drawCircle(
             color().copy(alpha = 0.22f * level + 0.18f * beat), r, center,
             style = androidx.compose.ui.graphics.drawscope.Stroke(s * 3.2f),
         )

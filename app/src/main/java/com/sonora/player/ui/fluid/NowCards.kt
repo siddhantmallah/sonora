@@ -93,11 +93,13 @@ fun NowStack(vm: MainViewModel, modifier: Modifier = Modifier, onRecap: () -> Un
                     (fadeOut(tween(160)) + scaleOut(tween(220), targetScale = 1.06f)) using SizeTransform(clip = false)
             },
             label = "nowHero",
-            modifier = Modifier.padding(horizontal = 16.dp),
+            // A little room below: the round button in the card's bite swells with the music, and the stack's
+            // animated size clips anything past its edge (flattening the button when no chips follow).
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
         ) { card -> NowHero(card) { vm.runNow(card, onRecap) } }
         val others = cards.filter { it.id != hero.id }
         if (others.isNotEmpty()) Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp),
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             others.forEach { c -> NowChip(c) { chosen = c.id } }
