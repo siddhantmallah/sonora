@@ -1,0 +1,3 @@
+• Like an artist: a heart on every artist page, an "Artists you like" row on Home and in Library, and more of them in your mixes.
+• Smart mix, rebuilt: listens before it mixes. Beat-matched on the bar when the songs fit, a long blend over a fade-out, a clean filter cut when they don't.
+• Silence at the end and start of songs is skipped, and loudness is evened out.

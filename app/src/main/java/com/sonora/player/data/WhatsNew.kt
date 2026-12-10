@@ -18,6 +18,14 @@ object WhatsNew {
 
     private val playReleases: List<Release> = listOf(
         Release(
+            "1.9.0", "10 Dec 2026", "Like your artists, and mixes like a DJ",
+            new = listOf(
+                Item("Like an artist", "A heart on every artist page. The artists you like get their own row on Home and in Library, and show up more in your mixes."),
+                Item("Smart mix, rebuilt", "Radioly now listens to the end of one song and the start of the next before it mixes them. When the beats fit, the next song is matched to the tempo and dropped in on the bar, with the bass handed over and the old song filtered away. A fade-out gets a long, smooth blend; two songs that don't fit get a quick, clean cut. Silence at either end is skipped."),
+            ),
+            fixed = emptyList(),
+        ),
+        Release(
             "1.8.0", "7 Dec 2026", "Radioly in your car, on your fold, and sideways",
             new = listOf(
                 Item("Android Auto", "Browse For you, Recent, your Library and Radio on the car's screen, with artwork, and ask for a song, artist or station by voice."),
@@ -43,6 +51,14 @@ object WhatsNew {
     )
 
     private val fullReleases: List<Release> = listOf(
+        Release(
+            "1.9.0", "10 Dec 2026", "Like your artists, and mixes like a DJ",
+            new = listOf(
+                Item("Like an artist", "A heart on every artist page, from search or your library. The artists you like get their own row on Home and in Library, and show up more in your mixes and recommendations."),
+                Item("Smart mix, rebuilt", "Radioly now listens to the end of one song and the start of the next before it mixes them. When the beats fit, the next song is matched to the tempo and dropped in on the bar, kick on kick, with the bass handed over and the old song filtered away. A fade-out gets a long, smooth blend; two songs that don't fit get a quick, clean cut. Silence at either end is skipped and the two are evened out in loudness."),
+            ),
+            fixed = emptyList(),
+        ),
         Release(
             "1.8.0", "7 Dec 2026", "Radioly in your car, on your fold, and sideways",
             new = listOf(
