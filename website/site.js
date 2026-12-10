@@ -759,7 +759,7 @@ void main() {
       const tag = rel && typeof rel.tag_name === 'string' ? rel.tag_name.replace(/^v/, '') : '';
       if (!/^[0-9]+(\.[0-9]+)*$/.test(tag) || tag === ver.textContent) return;
       ver.textContent = tag;
-      const blurb = ver.nextSibling; // the 1.8.0 highlights no longer describe a newer release
+      const blurb = ver.nextSibling; // the 1.9.0 highlights no longer describe a newer release
       if (blurb && blurb.nodeType === 3) blurb.textContent = '. ';
     })
     .catch(() => {});
