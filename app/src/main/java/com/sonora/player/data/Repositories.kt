@@ -50,6 +50,39 @@ class StatsRepository(private val dao: StatsDao, scope: CoroutineScope) {
     }
 }
 
+/** Artists you like: a heart on their page. They count strongly in your taste (mixes, radio, autoplay). */
+class ArtistLikes(private val dao: com.sonora.player.data.db.LikedArtistDao, scope: CoroutineScope) {
+    val all: StateFlow<List<com.sonora.player.data.db.LikedArtistEntity>> = dao.observeAll()
+        .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    /** Lower-cased names, for "is this artist liked?". */
+    val keys: StateFlow<Set<String>> = all.map { l -> l.map { it.key }.toSet() }
+        .stateIn(scope, SharingStarted.Eagerly, emptySet())
+
+    fun isLiked(name: String) = key(name) in keys.value
+
+    /** Likes or unlikes [name]; liking again from another page fills in what was missing (their channel, a picture). */
+    suspend fun toggle(name: String, browseId: String?, artUri: String?): Boolean {
+        val k = key(name)
+        if (k.isEmpty()) return false
+        val cur = dao.get(k)
+        if (cur != null) { dao.delete(k); return false }
+        dao.upsert(com.sonora.player.data.db.LikedArtistEntity(k, name.trim(), browseId, artUri, System.currentTimeMillis()))
+        return true
+    }
+
+    /** Keeps a liked artist's YouTube Music channel and picture once they're known (from their page). */
+    suspend fun fillIn(name: String, browseId: String?, artUri: String?) {
+        val cur = dao.get(key(name)) ?: return
+        val next = cur.copy(browseId = cur.browseId ?: browseId, artUri = cur.artUri ?: artUri)
+        if (next != cur) dao.upsert(next)
+    }
+
+    companion object {
+        fun key(name: String) = name.trim().lowercase(java.util.Locale.ROOT)
+    }
+}
+
 class PlaylistRepository(private val dao: PlaylistDao) {
     val summaries: Flow<List<PlaylistSummary>> = dao.observeSummaries()
 

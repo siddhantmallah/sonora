@@ -144,6 +144,8 @@ fun OnlineSongsTab(vm: MainViewModel, actions: UiActions) {
 private fun OnlineCollectionsGrid(
     vm: MainViewModel, actions: UiActions, items: List<YtCollection>, unit: String, line: String, header: String,
     minSize: androidx.compose.ui.unit.Dp,
+    /** Rows between the hero and the grid (the artists you like, on the Artists tab). */
+    top: (androidx.compose.foundation.lazy.grid.LazyGridScope.() -> Unit)? = null,
 ) {
     LazyVerticalGrid(
         GridCells.Adaptive(minSize),
@@ -160,6 +162,7 @@ private fun OnlineCollectionsGrid(
                 inset = 0.dp,
             )
         }
+        top?.invoke(this)
         item(key = "h", span = full) { Text(header, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp)) }
         items(items, key = { it.browseId }) { YtCard(it, vm, actions, fill = true) }
     }
@@ -192,11 +195,16 @@ fun OnlineArtistsTab(vm: MainViewModel, actions: UiActions) {
         val followed = if (signedIn) runCatching { artists(vm.yt.browse(YtBrowse.LIBRARY_ARTISTS)) }.getOrDefault(emptyList()) else emptyList()
         if (followed.isNotEmpty()) true to followed else false to artists(vm.yt.browse(YtBrowse.CHARTS))
     }
+    val liked by vm.likedArtists.collectAsStateWithLifecycle()
     OnlineLoad(state, { it.second.isEmpty() }) { (mine, artists) ->
         OnlineCollectionsGrid(
             vm, actions, artists, if (artists.size == 1) "artist" else "artists",
             if (mine) "In your YouTube Music library · nothing on this phone yet" else "Top artists right now · nothing on this phone yet",
             if (mine) "Your artists on YouTube Music" else "Top artists", 104.dp,
+            top = if (liked.isEmpty()) null else ({
+                item(key = "liked-h", span = full) { Text("Artists you like", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp)) }
+                item(key = "liked", span = full) { LikedArtistsRow(vm, actions, PaddingValues(0.dp)) }
+            }),
         )
     }
 }

@@ -46,6 +46,7 @@ class MixEngine(
     private val library: LibraryRepository,
     private val history: HistoryDao,
     private val stats: StatsRepository,
+    private val likes: ArtistLikes,
 ) {
     private val localToVideo = ConcurrentHashMap<String, String>()
     private val radioCache = ConcurrentHashMap<String, List<YtSong>>()
@@ -89,8 +90,43 @@ class MixEngine(
             }
             .keys
         lastEvents = events
-        val p = TasteAnalyzer.analyze(events + legacy + favLocal + favOnline, now).copy(skippedIds = skipMemory)
-        return (if (p.isEmpty) coldStart(now) ?: p else p).also { lastProfile = it }
+        // Artists you like count as if you'd played their best songs a couple of days ago, every time: a strong,
+        // lasting signal that gives them a Daily Mix and ranks their songs up in radio and autoplay.
+        val liked = likes.all.value
+        val likedKeys = liked.map { it.key }.toSet()
+        val likedEvents = liked.flatMap { likedArtistEvents(it, now) }
+        val p = TasteAnalyzer.analyze(events + legacy + favLocal + favOnline + likedEvents, now).let { t ->
+            t.copy(
+                skippedIds = skipMemory,
+                likedArtists = likedKeys,
+                dislikedArtists = t.dislikedArtists.filterNot { ArtistLikes.key(it) in likedKeys }.toSet(),
+            )
+        }
+        return (if (p.isEmpty) coldStart(now)?.copy(likedArtists = likedKeys) ?: p else p).also { lastProfile = it }
+    }
+
+    /** Top songs of liked artists that were only ever seen on their YouTube Music page, by channel id. */
+    private val likedTopSongs = ConcurrentHashMap<String, List<YtSong>>()
+
+    /** Stand-in listens for a liked artist: their songs on the phone, and their songs known from YouTube Music. */
+    private suspend fun likedArtistEvents(a: com.sonora.player.data.db.LikedArtistEntity, now: Long): List<PlayEventEntity> {
+        val at = now - 2L * 86_400_000
+        val local = localByArtist(a.name).sortedByDescending { stats.all.value[it.id]?.playCount ?: 0 }.take(4).map { it.asEvent(at) }
+        val online = if (!com.sonora.player.BuildConfig.YOUTUBE) emptyList() else {
+            val known = yt.knownSongs().filter { s -> s.artists.any { it.name.equals(a.name, ignoreCase = true) } }.take(4)
+            known.ifEmpty {
+                // Liked from their page before playing anything of theirs: their top songs from that page.
+                val id = a.browseId ?: return@ifEmpty emptyList()
+                likedTopSongs[id] ?: runCatching { yt.browse(id).allSongs.take(5) }.getOrDefault(emptyList())
+                    .also { if (it.isNotEmpty()) likedTopSongs[id] = it }
+            }.map { s ->
+                PlayEventEntity(
+                    mediaId = s.mediaId, title = s.title, artist = s.artistNames, album = s.album?.name, artUri = s.thumbnail,
+                    durationMs = s.durationSec * 1000L, playedAt = at, listenedMs = s.durationSec * 1000L, skipped = false,
+                )
+            }
+        }
+        return (local + online).flatMap { e -> List(3) { e } }
     }
 
     /**

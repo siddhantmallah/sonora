@@ -62,6 +62,8 @@ data class TasteProfile(
     val daypartArtists: Map<String, Double> = emptyMap(),
     /** Built from the songs on the phone (or the charts), not from listening: there was no history yet. */
     val coldStart: Boolean = false,
+    /** Artists you like (the heart on their page), lower-cased: never "disliked", and ranked up everywhere. */
+    val likedArtists: Set<String> = emptySet(),
 ) {
     val isEmpty get() = listens == 0
 }

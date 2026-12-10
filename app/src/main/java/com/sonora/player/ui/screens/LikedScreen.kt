@@ -185,6 +185,8 @@ fun CollectionHero(
     coverKey: String? = null,
     /** Extra round glass buttons in the top bar (rename, download, radio…). */
     topActions: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)? = null,
+    /** A heart beside Play and Shuffle (artist pages): whether it's liked, and what a tap does. */
+    like: Pair<Boolean, () -> Unit>? = null,
     onPlay: () -> Unit,
     onShuffle: () -> Unit,
 ) {
@@ -245,8 +247,9 @@ fun CollectionHero(
                 )
                 Text(meta, style = MaterialTheme.typography.bodyLarge, color = Color.White.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(16.dp))
-                if (tracks.isNotEmpty()) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (tracks.isNotEmpty() || like != null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (tracks.isNotEmpty()) {
                         Row(
                             Modifier.height(46.dp).bounceClick(playLabel, Color.Black, bounded = true, scaleDown = 0.94f, shape = RoundedCornerShape(50), onClick = onPlay).background(Color.White)
                                 .padding(horizontal = 22.dp),
@@ -264,6 +267,15 @@ fun CollectionHero(
                             LIcon(shuffleIcon, null, tint = Color.White, size = 18.dp)
                             Spacer(Modifier.width(8.dp))
                             Text(shuffleLabel, color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                        }
+                        }
+                        if (like != null) {
+                            Box(
+                                Modifier.size(46.dp)
+                                    .bounceClick(if (like.first) "Unlike $title" else "Like $title", Color.White, bounded = true, scaleDown = 0.9f, shape = CircleShape, onClick = like.second)
+                                    .background(glass),
+                                contentAlignment = Alignment.Center,
+                            ) { com.sonora.player.ui.components.FavoriteHeart(like.first, size = 22.dp) }
                         }
                     }
                 }

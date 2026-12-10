@@ -261,6 +261,7 @@ private val gridFull: androidx.compose.foundation.lazy.grid.LazyGridItemSpanScop
 private fun ArtistsTab(vm: MainViewModel, actions: UiActions) {
     if (rememberNoLocalMusic(vm)) { OnlineArtistsTab(vm, actions); return }
     val artists by vm.artists.collectAsStateWithLifecycle()
+    val liked by vm.likedArtists.collectAsStateWithLifecycle()
     val top = remember(artists) { artists.sortedByDescending { it.songs.size }.take(10) }
     LazyVerticalGrid(
         GridCells.Adaptive(104.dp),
@@ -278,6 +279,10 @@ private fun ArtistsTab(vm: MainViewModel, actions: UiActions) {
                 secondary = top.firstOrNull()?.let { t -> "Play ${t.name}" to { vm.play(t.songs) } }, secondaryIcon = L.drawable.lucide_ic_mic_vocal,
                 inset = 0.dp,
             )
+        }
+        if (liked.isNotEmpty()) {
+            item(key = "liked-h", span = gridFull) { Text("Artists you like", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp)) }
+            item(key = "liked", span = gridFull) { LikedArtistsRow(vm, actions, PaddingValues(0.dp)) }
         }
         if (top.size >= 3) {
             item(key = "top-h", span = gridFull) { Text("Most on your phone", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp)) }
@@ -729,6 +734,8 @@ fun ArtistScreen(vm: MainViewModel, name: String, actions: UiActions) {
         return
     }
     val tracks = remember(artist) { artist.songs.map { com.sonora.player.data.Track.Local(it) } }
+    val likedKeys by vm.likedArtistKeys.collectAsStateWithLifecycle()
+    val liked = com.sonora.player.data.ArtistLikes.key(artist.name) in likedKeys
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = com.sonora.player.ui.components.bottomBarSpace())) {
             item(key = "hero") {
@@ -738,6 +745,7 @@ fun ArtistScreen(vm: MainViewModel, name: String, actions: UiActions) {
                     heroColors(artist.artUri, listOf(Color(0xFF3B2F8F), Color(0xFFB4235A))), actions,
                     badge = {}, cover = artist.artUri, coverShape = CircleShape, shuffleLabel = "Shuffle",
                     topActions = { HeroCircle(L.drawable.lucide_ic_list_plus, "Add to playlist") { actions.addToPlaylist(artist.songs) } },
+                    like = liked to { vm.toggleArtistLike(artist.name, null, artist.artUri?.toString()) },
                     onPlay = { vm.play(artist.songs) }, onShuffle = { vm.shuffle(artist.songs) },
                 )
             }

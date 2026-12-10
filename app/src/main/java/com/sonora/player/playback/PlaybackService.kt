@@ -194,6 +194,7 @@ class PlaybackService : MediaLibraryService() {
                     (c.settings.state.value.bitPerfectUsb && c.dsp.usbOutput)
             },
             makeDeck = ::makeDeck,
+            decoder = MixDecoder(buildDataSourceFactory()),
         )
         mixer.start(scope)
 

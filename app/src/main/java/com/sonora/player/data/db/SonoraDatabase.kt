@@ -189,9 +189,38 @@ interface ExternalDao {
     fun observeSummary(): Flow<List<SourceSummary>>
 }
 
+/**
+ * An artist you like (the heart on an artist page). [key] is the name in lower case, so the same artist liked from a
+ * YouTube Music page and from the phone's own artist page is one like. [browseId]: their YouTube Music channel, when
+ * liked from there.
+ */
+@Entity(tableName = "liked_artists")
+data class LikedArtistEntity(
+    @PrimaryKey val key: String,
+    val name: String,
+    val browseId: String?,
+    val artUri: String?,
+    val likedAt: Long,
+)
+
+@Dao
+interface LikedArtistDao {
+    @Query("SELECT * FROM liked_artists ORDER BY likedAt DESC")
+    fun observeAll(): Flow<List<LikedArtistEntity>>
+
+    @Query("SELECT * FROM liked_artists WHERE `key` = :key")
+    suspend fun get(key: String): LikedArtistEntity?
+
+    @Upsert
+    suspend fun upsert(e: LikedArtistEntity)
+
+    @Query("DELETE FROM liked_artists WHERE `key` = :key")
+    suspend fun delete(key: String)
+}
+
 @Database(
-    entities = [PlaylistEntity::class, PlaylistSongEntity::class, SongStatsEntity::class, LyricsEntity::class, PlayEventEntity::class, ExternalPlayEntity::class],
-    version = 3,
+    entities = [PlaylistEntity::class, PlaylistSongEntity::class, SongStatsEntity::class, LyricsEntity::class, PlayEventEntity::class, ExternalPlayEntity::class, LikedArtistEntity::class],
+    version = 4,
     exportSchema = false,
 )
 abstract class SonoraDatabase : RoomDatabase() {
@@ -200,6 +229,7 @@ abstract class SonoraDatabase : RoomDatabase() {
     abstract fun lyricsDao(): LyricsDao
     abstract fun historyDao(): HistoryDao
     abstract fun externalDao(): ExternalDao
+    abstract fun likedArtistDao(): LikedArtistDao
 
     companion object {
         /** v1 → v2 adds listening history; keeps playlists, favourites and lyrics. */
@@ -228,9 +258,19 @@ abstract class SonoraDatabase : RoomDatabase() {
             }
         }
 
+        /** v3 → v4 adds the artists you like. */
+        private val MIGRATION_3_4 = object : androidx.room.migration.Migration(3, 4) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `liked_artists` (`key` TEXT NOT NULL, `name` TEXT NOT NULL, `browseId` TEXT, " +
+                        "`artUri` TEXT, `likedAt` INTEGER NOT NULL, PRIMARY KEY(`key`))",
+                )
+            }
+        }
+
         fun build(context: Context): SonoraDatabase =
             Room.databaseBuilder(context, SonoraDatabase::class.java, "sonora.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
     }
 }

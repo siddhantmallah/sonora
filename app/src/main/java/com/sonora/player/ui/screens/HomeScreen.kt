@@ -95,6 +95,7 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
     val recentAlbums = remember(albums) { albums.sortedByDescending { it.dateAddedSec }.take(16) }
     val songs by vm.songs.collectAsStateWithLifecycle()
     val playlists by vm.playlists.collectAsStateWithLifecycle()
+    val likedArtists by vm.likedArtists.collectAsStateWithLifecycle()
     val account by vm.ytAccount.collectAsStateWithLifecycle()
     val signedIn by vm.ytSignedIn.collectAsStateWithLifecycle()
     val online by vm.online.collectAsStateWithLifecycle()
@@ -326,6 +327,12 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
                         itemsIndexed(recent, key = { _, t -> "recent-${t.key}" }) { i, t -> TrackCard(t) { vm.playTracks(recent, i) } }
                     }
                 }
+            }
+
+            // ---- Artists you like (the heart on their page)
+            if (likedArtists.isNotEmpty()) {
+                flowItem(list, jelly, key = "liked-artists-header", contentType = "header") { SectionHeader("Artists you like") }
+                flowItem(list, jelly, key = "liked-artists") { LikedArtistsRow(vm, actions) }
             }
 
             // ---- On this day: what you played a year ago

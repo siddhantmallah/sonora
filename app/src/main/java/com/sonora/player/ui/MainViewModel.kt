@@ -188,6 +188,23 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
 
     fun toggleFavorite(songId: Long) = viewModelScope.launch(storageGuard) { c.stats.toggleFavorite(songId) }
 
+    /** Artists you like, newest first, and their lower-cased names (see [com.sonora.player.data.ArtistLikes]). */
+    val likedArtists = c.artistLikes.all
+    val likedArtistKeys = c.artistLikes.keys
+
+    /** The heart on an artist page. Home's mixes are made again the next time it opens, with them in. */
+    fun toggleArtistLike(name: String, browseId: String?, artUri: String?) = viewModelScope.launch(storageGuard) {
+        if (name.isBlank()) return@launch
+        val liked = c.artistLikes.toggle(name, browseId, artUri)
+        com.sonora.player.ui.fluid.Island.say(c.app, if (liked) "You like $name: more of them in your mixes" else "$name is no longer in your artists")
+        feedLoadedAt = 0L
+    }
+
+    /** A liked artist's page told us their channel or picture: keep them for the liked-artists row. */
+    fun fillInLikedArtist(name: String, browseId: String?, artUri: String?) = viewModelScope.launch(storageGuard) {
+        c.artistLikes.fillIn(name, browseId, artUri)
+    }
+
     /**
      * Likes/unlikes any track (local or YouTube) straight in the database, so every heart in the app updates
      * instantly; the service sees the same change and refreshes the notification button.

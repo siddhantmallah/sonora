@@ -47,6 +47,7 @@ class AppContainer(val app: Application) {
     val library = LibraryRepository(app, settings, scope)
     val stats = StatsRepository(database.statsDao(), scope)
     val playlists = PlaylistRepository(database.playlistDao())
+    val artistLikes = com.sonora.player.data.ArtistLikes(database.likedArtistDao(), scope)
     // Lazy: it shares the HTTP client and YouTube Music, which are set up further down.
     val lyrics by lazy {
         LyricsRepository(
@@ -71,7 +72,7 @@ class AppContainer(val app: Application) {
     val youtube = com.sonora.player.youtube.YouTubeRepository(app, http, scope).also { yt ->
         yt.keep = { id -> downloads.states.value.containsKey(id) }
     }
-    val mixes = com.sonora.player.data.MixEngine(youtube, library, history, stats)
+    val mixes = com.sonora.player.data.MixEngine(youtube, library, history, stats, artistLikes)
     val ambient by lazy { com.sonora.player.data.AmbientRepository(app, http) }
     /** Internet radio from the open Radio Browser directory (both builds). */
     val radio = com.sonora.player.data.RadioRepository(app, http, scope)

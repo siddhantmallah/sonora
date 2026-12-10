@@ -81,6 +81,7 @@ object Recommender {
         val affinity = p.topArtists.associate { it.name.lowercase(Locale.ROOT) to (it.weight / topWeight) }
         val top5 = p.topArtists.take(5).map { it.name.lowercase(Locale.ROOT) }.toSet()
         val disliked = p.dislikedArtists.map { it.lowercase(Locale.ROOT) }.toSet() + avoidArtists.map { it.lowercase(Locale.ROOT) }
+        val liked = p.likedArtists
         val langTotal = p.languages.sumOf { it.weight }.takeIf { it > 0 } ?: 1.0
         val myLangs = p.languages.filter { it.weight / langTotal >= 0.08 }.map { it.name }.toSet()
         val topLang = p.languages.firstOrNull()?.name
@@ -101,6 +102,8 @@ object Recommender {
             val aff = artists.maxOfOrNull { affinity[it] ?: 0.0 } ?: 0.0
             sc += when (mode) { Mode.FAMILIAR -> 1.2 * aff; Mode.SIMILAR -> 0.5 * aff; Mode.FRESH -> 0.0 }
             if (mode != Mode.FRESH) sc += 0.5 * (artists.maxOfOrNull { p.daypartArtists[it] ?: 0.0 } ?: 0.0)
+            // An artist you like: up the list, whatever the plays say.
+            if (mode != Mode.FRESH && artists.any { it in liked }) sc += 0.6
             TasteAnalyzer.languageOf("${s.title} ${s.artistNames}")?.let { lang ->
                 if (myLangs.isNotEmpty() && lang !in myLangs) sc -= 1.4 else if (lang == topLang) sc += 0.3
             }
