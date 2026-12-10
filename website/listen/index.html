@@ -63,6 +63,12 @@
 </section>
 
 <main class="lp-main">
+  <section class="shelf" id="likesShelf" aria-labelledby="likesH" hidden>
+    <div class="shelf-head wrap">
+      <div><h2 id="likesH">Artists you like</h2><p class="shelf-sub">Their most played songs, and a few of them in your mixes.</p></div>
+    </div>
+    <div class="row-scroll artists" id="row-likes"></div>
+  </section>
   <div id="shelves"></div>
 
   <section class="shelf" id="radioShelf" aria-labelledby="radioH">
@@ -126,6 +132,7 @@
         <b id="npTitle">Press play</b>
         <span id="npSub">Music for where you are</span>
       </div>
+      <button class="like" id="npLike" hidden aria-pressed="false" aria-label="Like this artist" title="Like this artist"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.3l-1.3-1.2C5.9 14.8 3 12.2 3 8.9 3 6.3 5 4.3 7.6 4.3c1.5 0 2.9.7 3.8 1.8l.6.7.6-.7c.9-1.1 2.3-1.8 3.8-1.8C19 4.3 21 6.3 21 8.9c0 3.3-2.9 5.9-7.7 10.2z"/></svg></button>
       <span class="np-src" id="npSrc" hidden></span>
     </div>
     <div class="ctrl">
@@ -150,7 +157,7 @@
   <div class="full-main big">
     <div class="full-head">
       <div class="full-art" id="fullArt"></div>
-      <div class="full-text"><b id="fullTitle">Press play</b><span id="fullSub"></span></div>
+      <div class="full-text"><b id="fullTitle">Press play</b><span class="full-who"><span id="fullSub"></span><button class="like" id="fullLike" hidden aria-pressed="false" aria-label="Like this artist" title="Like this artist"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.3l-1.3-1.2C5.9 14.8 3 12.2 3 8.9 3 6.3 5 4.3 7.6 4.3c1.5 0 2.9.7 3.8 1.8l.6.7.6-.7c.9-1.1 2.3-1.8 3.8-1.8C19 4.3 21 6.3 21 8.9c0 3.3-2.9 5.9-7.7 10.2z"/></svg></button></span></div>
     </div>
     <div>
       <div class="seek" id="seek2" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-valuetext="0:00"><div class="seek-track"><i class="seek-buf"></i><i class="seek-fill"></i></div><i class="seek-thumb"></i><span class="seek-tip"></span></div>
@@ -166,6 +173,7 @@
 
 <div class="toast" id="toast" role="status"></div>
 <audio id="aTap" crossorigin="anonymous" preload="none"></audio>
+<audio id="aTap2" crossorigin="anonymous" preload="none"></audio>
 <audio id="aPlain" preload="none"></audio>
 <script src="listen.js" type="module"></script>
 </body>

@@ -6,6 +6,8 @@
  *   the mix        songs for this place and hour, ranked by mood (Audius search)
  *   trending rows  one row per genre
  *   live radio     Radio Browser stations, ones from your country first
+ *   your artists   artists you've liked (the heart by the artist): their most played songs, and a few in the mix
+ *   Smart mix      songs flow into each other the way a DJ mixes them (mixer.js)
  *   your music     files from this computer; they never leave it
  *   other tabs     the Radioly Connect extension, for music tabs already open
  * The colours of the page follow the album art of what's playing, and the full
@@ -13,6 +15,7 @@
  */
 
 import { Viz, VIZ_STYLES } from './viz.js';
+import { createMixer } from './mixer.js';
 
 const $ = id => document.getElementById(id);
 const STORE = 'radioly.listen.v2';
@@ -111,10 +114,11 @@ const ORDER = ['office', 'gym', 'cooking', 'relaxing', 'party'];
 const GENRE_NAME = { 'Hip-Hop/Rap': 'hip-hop', 'R&B/Soul': 'R&B and soul', 'Drum & Bass': 'drum and bass', 'Lo-Fi': 'lo-fi', 'Tech House': 'tech house', 'Pop': 'pop', 'House': 'house', 'Jazz': 'jazz', 'Ambient': 'ambient', 'Downtempo': 'downtempo', 'Trap': 'trap', 'Dubstep': 'dubstep', 'Funk': 'funk', 'Disco': 'disco', 'Acoustic': 'acoustic', 'Dancehall': 'dancehall', 'Classical': 'classical', 'Electronic': 'electronic' };
 /* Recent results are kept on this device for a few hours, so coming back shows songs and stations at once.
  * Results older than an hour still show straight away while fresh ones load in the background for next time. */
-const CACHE = 'radioly.listen.cache.';
+const CACHE = 'radioly.listen.c2.'; // c2: songs know their artist (for likes)
 const FRESH = 3600e3, KEEP = 12 * 3600e3;
 const forget = (all = false) => {
   try {
+    Object.keys(localStorage).filter(k => k.startsWith('radioly.listen.cache.')).forEach(k => localStorage.removeItem(k));
     Object.keys(localStorage).filter(k => k.startsWith(CACHE)).forEach(k => {
       let at = 0; try { at = JSON.parse(localStorage.getItem(k)).at || 0; } catch {}
       if (all || Date.now() - at > KEEP) localStorage.removeItem(k);
@@ -311,6 +315,8 @@ const audius = async path => {
 const usable = t => t && t.is_streamable !== false && !t.is_delete && t.duration >= 60 && t.duration <= 1500 && !/explicit/i.test(t.parental_warning_type || '');
 const toTrack = (t, genre) => ({
   kind: 'mix', uid: `a:${t.id}`, id: t.id, title: t.title, artist: t.user?.name || 'Unknown artist', dur: t.duration, mood: t.mood,
+  artistId: t.user?.id || '', pic: t.user?.profile_picture?.['150x150'] || t.user?.profile_picture?.['480x480'] || '',
+  picMirrors: t.user?.profile_picture?.mirrors || [],
   genre: genre || t.genre || '',
   art: t.artwork?.['480x480'] || t.artwork?.['1000x1000'] || t.artwork?.['150x150'] || '',
   thumb: t.artwork?.['150x150'] || t.artwork?.['480x480'] || '',
@@ -404,15 +410,18 @@ const buildRadio = async (id, w) => {
 };
 
 // ---------------------------------------------------------------- player
-/* Two audio elements. aTap asks for CORS and runs through WebAudio, so the page
- * can move with the music. A stream that refuses CORS can't load in it, and if it
- * were routed through WebAudio anyway it would play silence, so it falls back to
- * aPlain, which plays normally and simply isn't analysed. */
+/* Three audio elements. aTap and aTap2 ask for CORS and run through WebAudio, so the
+ * page can move with the music, and so Smart mix can play two songs at once, with its
+ * own volume, bass and filter on each (the two swap roles at every mix). A stream that
+ * refuses CORS can't load in them, and if it were routed through WebAudio anyway it
+ * would play silence, so it falls back to aPlain, which plays normally and simply
+ * isn't analysed or mixed. */
 
-const aTap = $('aTap'), aPlain = $('aPlain');
-let ac = null, analyser = null, freq = null;
+const aTap = $('aTap'), aTap2 = $('aTap2'), aPlain = $('aPlain');
+const isTap = a => a === aTap || a === aTap2;
+let ac = null, analyser = null, freq = null, mixer = null;
 let el = aTap;
-const lists = { flow: [], mix: [], radio: [], files: [] };
+const lists = { flow: [], mix: [], radio: [], files: [], artist: [] };
 let cur = null; // { key, kind, list, index, plain }
 let wantPlay = false;
 let stallT = 0;
@@ -423,20 +432,49 @@ const ensureAudio = () => {
     ac = new (window.AudioContext || window.webkitAudioContext)();
     analyser = ac.createAnalyser(); analyser.fftSize = 2048; analyser.smoothingTimeConstant = 0.55;
     analyser.minDecibels = -88; analyser.maxDecibels = -22;
-    ac.createMediaElementSource(aTap).connect(analyser);
+    // Each deck: its song, then a bass shelf, a high-pass and a fader, into the shared analyser.
+    const decks = [aTap, aTap2].map(a => {
+      const shelf = ac.createBiquadFilter(); shelf.type = 'lowshelf'; shelf.frequency.value = 160; shelf.gain.value = 0;
+      const hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 10; hp.Q.value = 0.707;
+      const gain = ac.createGain();
+      ac.createMediaElementSource(a).connect(shelf); shelf.connect(hp); hp.connect(gain); gain.connect(analyser);
+      return { el: a, shelf, hp, gain };
+    });
     analyser.connect(ac.destination);
+    mixer = createMixer({
+      decks, ctx: () => ac,
+      current: () => (cur && item() ? { el, item: item() } : null),
+      upNext, playing: () => wantPlay && isPlaying(),
+      handover: (index, deckEl) => {
+        // The song coming in becomes the one playing: the bar, the art and the colours move to it.
+        el = deckEl;
+        cur = { key: cur.key, kind: cur.list[index].kind, list: cur.list, index, attempt: 0, plain: false };
+        clearTimeout(stallT);
+        showNow(item());
+        if (!deckEl.paused) { setLoading(false); setPlaying(true); }
+      },
+      log: m => console.debug('[Smart mix]', m),
+    });
     freq = new Uint8Array(analyser.frequencyBinCount);
   } catch { analyser = null; }
 };
 
 const item = () => cur && cur.list[cur.index];
+/** The song after this one, when it's one Smart mix can flow into (next() would play it too). */
+const upNext = () => {
+  if (!cur || cur.kind !== 'mix' || !cur.list.length) return null;
+  if (!manual && pickPlace() !== place) return null;
+  if (cur.key === 'mix' && cur.index === cur.list.length - 1) return null;
+  const index = (cur.index + 1) % cur.list.length;
+  return cur.list[index] ? { item: cur.list[index], index } : null;
+};
 const setLoading = on => body.classList.toggle('loading', on);
 const setPlaying = on => { body.classList.toggle('playing', on); ['play', 'play2'].forEach(id => $(id).setAttribute('aria-label', on ? 'Pause' : 'Play')); if (on) wakeBeat(); };
 
 const showNow = it => {
   const art = $('npArt');
   art.className = 'np-art'; art.style.backgroundImage = ''; art.innerHTML = '';
-  if (!it) { $('npTitle').textContent = 'Press play'; $('npSub').textContent = `Trending for ${PLACES[place].name.toLowerCase()}`; $('npSrc').hidden = true; paintFull(); return; }
+  if (!it) { paintLikes(); $('npTitle').textContent = 'Press play'; $('npSub').textContent = `Trending for ${PLACES[place].name.toLowerCase()}`; $('npSrc').hidden = true; paintFull(); return; }
   if (it.kind === 'radio') {
     art.classList.add('tile');
     if (it.logo) { const img = new Image(); img.alt = ''; img.referrerPolicy = 'no-referrer'; img.onerror = () => { art.className = 'np-art'; art.innerHTML = IC.radio; }; img.src = it.logo; art.appendChild(img); }
@@ -455,6 +493,7 @@ const showNow = it => {
     navigator.mediaSession.metadata = new MediaMetadata({ title: it.title, artist: it.artist, album: `Radioly · ${PLACES[place].name}`, artwork });
   }
   tintFrom(it.kind === 'mix' ? it.thumb : '');
+  paintLikes();
   if (cur?.key === 'flow') flowTo(cur.index);
   markRows();
   paintSeek();
@@ -468,10 +507,11 @@ const load = (key, index, attempt = 0, list = lists[key]) => {
   const [url, tryPlain] = attemptsOf(list[index])[attempt];
   cur = { key, kind: list[index].kind, list, index, attempt, plain: tryPlain };
   const it = item();
-  [aTap, aPlain].forEach(a => a.pause());
-  el = tryPlain ? aPlain : aTap;
-  const other = el === aTap ? aPlain : aTap;
-  other.removeAttribute('src'); other.load();
+  mixer?.cancel();
+  [aTap, aTap2, aPlain].forEach(a => a.pause());
+  el = tryPlain ? aPlain : isTap(el) ? el : aTap;
+  [aTap, aTap2, aPlain].filter(a => a !== el && a.getAttribute('src')).forEach(a => { a.removeAttribute('src'); a.load(); });
+  el.playbackRate = 1;
   el.src = url;
   el.volume = volEl.value / 100;
   wantPlay = true;
@@ -506,7 +546,7 @@ const fail = () => {
   next(); if (cur) cur.fails = f;
 };
 
-[aTap, aPlain].forEach(a => {
+[aTap, aTap2, aPlain].forEach(a => {
   a.addEventListener('playing', () => { if (a !== el) return; setLoading(false); setPlaying(true); if (cur) cur.fails = 0; });
   a.addEventListener('pause', () => { if (a !== el) return; setPlaying(false); });
   a.addEventListener('waiting', () => { if (a === el && wantPlay) setLoading(true); });
@@ -521,9 +561,10 @@ const play = () => {
   ensureAudio(); wantPlay = true;
   if (cur.kind === 'radio') { load(cur.key, cur.index, cur.attempt, cur.list); return; } // radio rejoins live
   el.play().catch(() => {});
+  mixer?.resume();
   pauseTabs();
 };
-const pause = () => { wantPlay = false; el.pause(); setLoading(false); };
+const pause = () => { wantPlay = false; el.pause(); mixer?.pause(); setLoading(false); };
 const toggle = () => (isPlaying() || (wantPlay && body.classList.contains('loading'))) ? pause() : play();
 const next = auto => {
   if (!cur) return startPlace();
@@ -533,7 +574,7 @@ const next = auto => {
 };
 const prev = () => {
   if (!cur) return;
-  if (cur.kind !== 'radio' && el.currentTime > 4) { el.currentTime = 0; return; }
+  if (cur.kind !== 'radio' && el.currentTime > 4) { mixer?.cancel(); el.currentTime = 0; return; }
   load(cur.key, (cur.index - 1 + cur.list.length) % cur.list.length, 0, cur.list);
 };
 /** Play a list from a place in it; pressing what's already playing pauses it. */
@@ -575,6 +616,7 @@ const paintSeek = () => {
 const seekTo = t => {
   const d = el.duration;
   if (!cur || cur.kind === 'radio' || !isFinite(d) || !d) return;
+  mixer?.cancel();
   el.currentTime = clamp(t, 0, d - .25); paintSeek();
 };
 seeks.forEach(bar => {
@@ -606,7 +648,7 @@ seeks.forEach(bar => {
 });
 
 volEl.value = saved.volume ?? 80; fillRange(volEl);
-volEl.addEventListener('input', () => { aTap.volume = aPlain.volume = volEl.value / 100; fillRange(volEl); save(); });
+volEl.addEventListener('input', () => { aTap.volume = aTap2.volume = aPlain.volume = volEl.value / 100; fillRange(volEl); save(); });
 
 ['play', 'play2'].forEach(id => $(id).addEventListener('click', toggle));
 ['next', 'next2'].forEach(id => $(id).addEventListener('click', () => next()));
@@ -762,6 +804,86 @@ flowEl.addEventListener('keydown', e => {
 });
 addEventListener('resize', () => { measureFlow(); layoutFlow(); });
 
+// ---------------------------------------------------------------- artists you like
+/* The heart by the artist's name likes them (Audius songs only: those know who made them).
+ * Liked artists get a row of their own, which plays their most played songs, and a few of
+ * their songs are slipped into each place's mix. Kept in this browser only. */
+
+const LIKES = 'radioly.listen.artists';
+let liked = (() => { try { return JSON.parse(localStorage.getItem(LIKES) || '[]').filter(a => a && a.id); } catch { return []; } })();
+const saveLikes = () => { try { localStorage.setItem(LIKES, JSON.stringify(liked)); } catch {} };
+const isLiked = id => liked.some(a => a.id === id);
+
+/** An artist's songs, most played first. */
+const artistSongs = id => remember(`u:${id}`, async () => {
+  const ts = await audius(`users/${encodeURIComponent(id)}/tracks?limit=50`);
+  return ts.filter(usable).sort((a, b) => (b.play_count || 0) - (a.play_count || 0)).slice(0, 25).map(t => toTrack(t));
+});
+
+const paintLikes = () => {
+  const it = cur ? item() : null, id = it?.kind === 'mix' ? it.artistId : '';
+  ['npLike', 'fullLike'].forEach(b => {
+    const btn = $(b);
+    btn.hidden = !id;
+    const on = !!id && isLiked(id);
+    btn.setAttribute('aria-pressed', String(on));
+    const say = on ? `Unlike ${it.artist}` : `Like ${it?.artist || 'this artist'}`;
+    btn.setAttribute('aria-label', say); btn.title = say;
+  });
+};
+
+const faceHTML = a => {
+  const pic = a.pic ? `<img src="${esc(a.pic)}" data-alts="${esc(altsOf(a.pic, a.picMirrors))}" alt="" loading="lazy" decoding="async">` : `<b>${esc((a.name || '?').trim().charAt(0).toUpperCase())}</b>`;
+  return `<button class="artist" data-artist="${esc(a.id)}" title="Play ${esc(a.name)}"><span class="face">${pic}<span class="go" aria-hidden="true">${IC.play}</span></span><span>${esc(a.name)}</span></button>`;
+};
+const renderLikes = () => {
+  $('likesShelf').hidden = !liked.length;
+  $('row-likes').innerHTML = liked.map(faceHTML).join('');
+  markRows();
+};
+
+const toggleLike = btn => {
+  const it = cur ? item() : null;
+  if (!it || it.kind !== 'mix' || !it.artistId) return;
+  if (isLiked(it.artistId)) {
+    liked = liked.filter(a => a.id !== it.artistId);
+    toast(`Removed ${it.artist} from artists you like.`);
+  } else {
+    liked.unshift({ id: it.artistId, name: it.artist, pic: it.pic || '', picMirrors: it.picMirrors || [] });
+    liked = liked.slice(0, 60);
+    toast(`You like ${it.artist}. Their songs will turn up in your mixes.`);
+    btn.classList.remove('pop'); void btn.offsetWidth; btn.classList.add('pop');
+  }
+  saveLikes(); paintLikes(); renderLikes();
+};
+['npLike', 'fullLike'].forEach(b => $(b).addEventListener('click', e => { e.stopPropagation(); toggleLike(e.currentTarget); }));
+
+const playArtist = async id => {
+  const a = liked.find(x => x.id === id); if (!a) return;
+  const by = cur && cur.kind === 'mix' ? item()?.artistId : '';
+  if (by === id && cur.key === 'artist') { toggle(); return; }
+  const songs = await artistSongs(id).catch(() => []);
+  if (!songs.length) { toast(`${a.name}'s songs couldn’t be reached just now.`); return; }
+  lists.artist = songs;
+  load('artist', 0);
+};
+
+/** A place's mix with a few songs by artists you like slipped in: one each from up to four of them. */
+const withLiked = async mix => {
+  if (!liked.length || !mix.length) return mix;
+  const pick = shuffle(liked).slice(0, 4);
+  const got = await Promise.allSettled(pick.map(a => artistSongs(a.id)));
+  const have = new Set(mix.map(t => t.uid)), out = mix.slice();
+  let at = 2;
+  got.forEach(r => {
+    if (r.status !== 'fulfilled') return;
+    const s = shuffle(r.value.slice(0, 8)).find(t => !have.has(t.uid));
+    if (!s) return;
+    have.add(s.uid); out.splice(Math.min(at, out.length), 0, s); at += 4;
+  });
+  return out;
+};
+
 // ---------------------------------------------------------------- shelves
 
 const cardHTML = (t, key, i) => `<button class="card" data-key="${key}" data-i="${i}" data-id="${esc(t.uid)}">
@@ -791,8 +913,12 @@ const renderStations = () => {
 const markRows = () => {
   const id = cur ? item()?.uid : '';
   document.querySelectorAll('.card[data-id], .row[data-id], .fc[data-id]').forEach(e => e.classList.toggle('on', !!id && e.dataset.id === id));
+  const by = cur && cur.kind === 'mix' ? item()?.artistId : '';
+  document.querySelectorAll('.artist[data-artist]').forEach(e => e.classList.toggle('on', !!by && e.dataset.artist === by));
 };
 document.addEventListener('click', e => {
+  const a = e.target.closest('.artist[data-artist]');
+  if (a) { playArtist(a.dataset.artist); return; }
   const c = e.target.closest('.card[data-key], .row[data-key]');
   if (c) { playAt(c.dataset.key, +c.dataset.i); return; }
   const nav = e.target.closest('.shelf-nav [data-dir]');
@@ -826,7 +952,7 @@ const refreshMusic = async then => {
   trend.forEach((p, i) => p.then(ts => { if (my === gen) { lists[genreKeys[i]] = ts; fillRow(genreKeys[i]); } }));
   // A mix that just ran out asks for a new one rather than the saved one.
   const mixP = remember(`m:${place}:${now}`, () => buildMix(place, now), then !== 'mix').catch(() => []);
-  mixP.then(m => { if (my !== gen) return; lists.mix = m; fillRow('mix'); if (then === 'mix' && m.length) load('mix', 0); });
+  mixP.then(withLiked).then(m => { if (my !== gen) return; lists.mix = m; fillRow('mix'); if (then === 'mix' && m.length) load('mix', 0); });
   const all = await soon(trend, 700);
   if (my !== gen) return;
   lists.flow = interleave(all);
@@ -1005,7 +1131,7 @@ const madeUp = t => {
 const spectrum = () => {
   if (follow) return bandsFrom(follow.an, follow.freq);
   if (!isPlaying()) { bands.fill(0); return bands; }
-  if (analyser && el === aTap) return bandsFrom(analyser, freq);
+  if (analyser && isTap(el)) return bandsFrom(analyser, freq);
   return madeUp(performance.now());
 };
 
@@ -1020,7 +1146,7 @@ const beatFrame = t => {
   if (fullOpen) return;
   const dt = Math.min(50, t - last) / 16.67; last = t;
   let hit = 0;
-  const src = follow ? follow : (analyser && el === aTap && isPlaying() ? { an: analyser, freq } : null);
+  const src = follow ? follow : (analyser && isTap(el) && isPlaying() ? { an: analyser, freq } : null);
   if (src) {
     src.an.getByteFrequencyData(src.freq);
     let low = 0; for (let i = 2; i < 9; i++) low += src.freq[i]; low /= 7 * 255;
@@ -1117,6 +1243,7 @@ setInterval(() => {
 
 paintScene();
 showNow(null);
+renderLikes();
 paintSeek();
 refreshMusic();
 refreshRadio();

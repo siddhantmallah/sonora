@@ -174,6 +174,19 @@ body:not(.playing) .fc.on .fc-play .i-play { display: block; }
 .card b { font-size: .95rem; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .card .who { color: var(--muted); font-size: .86rem; margin-top: -6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card.on b { color: var(--volt); }
+/* Artists you like: round photos, the one playing ringed. */
+.row-scroll.artists { grid-auto-columns: 132px; }
+.artist { scroll-snap-align: start; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 6px 0 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; min-width: 0; }
+.artist .face { position: relative; width: 120px; height: 120px; border-radius: 50%; overflow: hidden; display: grid; place-items: center; background: linear-gradient(150deg, color-mix(in srgb, var(--accent) 35%, #1a1924), #101017 70%); box-shadow: 0 18px 30px -18px rgba(0,0,0,.9); transition: transform .25s, box-shadow .25s; }
+.artist .face img { width: 100%; height: 100%; object-fit: cover; }
+.artist .face b { font: 700 2.4rem var(--display); color: rgba(255,255,255,.85); }
+.artist .face .go { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.35); opacity: 0; transition: opacity .2s; }
+.artist .face .go svg { width: 30px; height: 30px; color: #fff; }
+.artist:hover .face { transform: translateY(-4px) scale(1.03); }
+.artist:hover .face .go, .artist:focus-visible .face .go { opacity: 1; }
+.artist.on .face { box-shadow: 0 0 0 3px var(--volt), 0 18px 30px -18px rgba(0,0,0,.9); }
+.artist > span { max-width: 100%; font-size: .92rem; font-weight: 600; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.artist.on > span { color: var(--volt); }
 
 /* Bars on whatever is playing, in any shelf. */
 .eq { position: absolute; left: 10px; bottom: 10px; display: none; gap: 3px; align-items: flex-end; height: 18px; padding: 5px 6px; border-radius: 6px; background: rgba(0,0,0,.55); box-sizing: content-box; }
@@ -267,6 +280,16 @@ body:not(.playing) .eq i { animation: none; }
 .np-text b, .np-text span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .np-text b { font-size: .98rem; }
 .np-text span { color: rgba(255,255,255,.66); font-size: .86rem; }
+/* The heart by the artist: outline until you like them, then filled, with a beat. */
+.like { flex: none; width: 34px; height: 34px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: none; color: rgba(255,255,255,.7); cursor: pointer; transition: color .2s, background .2s; }
+.like[hidden] { display: none; }
+.like:hover { background: rgba(255,255,255,.1); color: #fff; }
+.like svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linejoin: round; transition: fill .2s; }
+.like[aria-pressed="true"] { color: #ff4f7a; }
+.like[aria-pressed="true"] svg { fill: currentColor; }
+.like.pop svg { animation: like-pop .45s cubic-bezier(.3,1.6,.5,1); }
+@keyframes like-pop { 0% { transform: scale(.6); } 60% { transform: scale(1.25); } 100% { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .like.pop svg { animation: none; } }
 .np-src { flex: none; font: 800 .66rem var(--body); letter-spacing: .06em; text-transform: uppercase; padding: 3px 7px; border-radius: 5px; background: rgba(255,255,255,.12); }
 .np-src.live { background: #ff2d55; }
 
@@ -442,6 +465,8 @@ input[type="range"]:hover::-webkit-slider-thumb, input[type="range"]:focus-visib
 .full-text { min-width: 0; }
 .full-text b { display: block; font: 700 clamp(1.3rem, 2vw, 1.8rem)/1.2 var(--display); letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .full-text span { display: block; margin-top: 6px; color: rgba(255,255,255,.72); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.full-text .full-who { display: flex; align-items: center; gap: 4px; margin-top: 4px; overflow: visible; }
+.full-text .full-who #fullSub { margin-top: 0; min-width: 0; }
 .full-ctrl { display: flex; align-items: center; justify-content: center; gap: 18px; }
 .full-ctrl .ic { width: 56px; height: 56px; }
 .full-ctrl .ic svg { width: 28px; height: 28px; }
