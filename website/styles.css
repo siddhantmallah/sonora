@@ -499,6 +499,18 @@ section { position: relative; }
 .mx-tags .down { background: rgba(255,255,255,.06); color: var(--muted); }
 .mx-tags .down::before { content: "\2193  "; }
 
+/* Artists you like: round pictures, a heart on the one you tapped */
+.mini.likes { grid-template-rows: 1fr auto; padding: 22px 0 14px; gap: 10px; }
+.lk { display: flex; align-items: center; gap: 0; }
+.lk .cv { width: 62px; height: 62px; border-radius: 50%; overflow: visible; margin: 0 -8px; border: 3px solid #12121b; transition: transform .5s cubic-bezier(.2,1.4,.4,1); }
+.lk .cv:nth-child(2) { width: 78px; height: 78px; z-index: 1; }
+.feat:hover .lk .cv:nth-child(1) { transform: translateX(-8px); }
+.feat:hover .lk .cv:nth-child(3) { transform: translateX(8px); }
+.lk-heart { position: absolute; right: -4px; bottom: -2px; z-index: 2; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: #ff3d6e; color: #fff; border: 3px solid #12121b; animation: lk-beat 2.4s ease-in-out infinite; }
+.lk-heart svg { width: 14px; height: 14px; }
+@keyframes lk-beat { 0%, 70%, 100% { transform: scale(1); } 78% { transform: scale(1.22); } 86% { transform: scale(.96); } }
+.lk-name { padding: 5px 12px; border-radius: 999px; background: rgba(255,61,110,.12); color: #ff7d9d; font-weight: 800; font-size: .74rem; }
+
 .get-card .latest { color: var(--muted); font-size: 0.85rem; }
 .get-card .latest b { color: var(--text); }
 .get-card .latest a { color: var(--volt); font-weight: 700; }

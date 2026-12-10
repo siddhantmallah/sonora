@@ -514,7 +514,7 @@ void main() {
     if (reduce) lines[0].classList.add('now');
   }
 
-  // ---------- Smart mix: two waveforms crossing over ----------
+  // ---------- Smart mix: two songs on the same beat, kick on kick ----------
   const mix = watch(document.getElementById('mix'));
   if (mix) {
     const ctx = mix.getContext('2d');
@@ -524,23 +524,32 @@ void main() {
       if (onScreen(mix)) {
         const W = mix.width, H = mix.height, mid = H / 2;
         ctx.clearRect(0, 0, W, H);
-        const head = reduce ? 0.5 : (t / 6000) % 1;
-        const bars = 90, bw = W / bars;
+        const head = reduce ? 0.5 : (t / 7000) % 1;
+        // 96 slices, a beat every 6: both songs' kicks fall on the same slices while they overlap.
+        const bars = 96, bw = W / bars, beat = 6;
+        const ease = x => { const c = Math.max(0, Math.min(1, x)); return c * c * (3 - 2 * c); };
         for (let i = 0; i < bars; i++) {
           const f = i / (bars - 1);
-          const a = Math.max(0, Math.min(1, (0.75 - f) / 0.5)); // song A fades out
-          const b = Math.max(0, Math.min(1, (f - 0.25) / 0.5)); // song B fades in
-          const env = n => 0.35 + 0.65 * Math.abs(Math.sin(i * n) * Math.cos(i * 0.31 + n));
-          const ha = env(0.9) * a * H * 0.42, hb = env(1.7) * b * H * 0.42;
+          const x = ease((f - 0.28) / 0.44);
+          const a = Math.cos(x * Math.PI / 2), b = Math.sin(x * Math.PI / 2); // equal power
+          const k = i % beat, kick = Math.exp(-k / 1.1);
+          const texA = 0.22 + 0.16 * Math.abs(Math.sin(i * 0.9) * Math.cos(i * 0.31));
+          const texB = 0.22 + 0.16 * Math.abs(Math.sin(i * 1.7) * Math.cos(i * 0.47 + 1));
+          // Song A leaves through the filter: its kicks thin out first.
+          const ha = (texA + 0.62 * kick * (1 - ease((f - 0.45) / 0.2))) * a * H * 0.44;
+          const hb = (texB + 0.62 * kick) * b * H * 0.44;
           const past = f < head;
           ctx.fillStyle = past ? 'rgba(255,61,139,.95)' : 'rgba(255,61,139,.35)';
           ctx.fillRect(i * bw, mid - ha, bw - 2, ha);
           ctx.fillStyle = past ? 'rgba(56,225,255,.95)' : 'rgba(56,225,255,.35)';
           ctx.fillRect(i * bw, mid, bw - 2, hb);
+          // Where both play, a faint line joins each pair of kicks: they land together.
+          if (k === 0 && a > 0.08 && b > 0.08) {
+            ctx.fillStyle = past ? 'rgba(239,255,26,.55)' : 'rgba(239,255,26,.18)';
+            ctx.fillRect(i * bw + (bw - 2) / 2 - dpr() / 2, mid - ha - 6 * dpr(), dpr(), ha + hb + 12 * dpr());
+          }
         }
         ctx.fillStyle = '#efff1a'; ctx.fillRect(head * W - 1, 0, 2 * dpr(), H);
-        ctx.setLineDash([4 * dpr(), 6 * dpr()]); ctx.strokeStyle = 'rgba(255,255,255,.3)';
-        ctx.beginPath(); ctx.moveTo(W / 2, 0); ctx.lineTo(W / 2, H); ctx.stroke(); ctx.setLineDash([]);
       }
       requestAnimationFrame(draw);
     };
