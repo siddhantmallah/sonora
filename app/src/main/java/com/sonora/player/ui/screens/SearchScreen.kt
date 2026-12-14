@@ -303,6 +303,7 @@ private val moods = listOf(
     Mood("Hip-hop", "hip hop hits", 0xFF4A4A4A), Mood("Latin", "latin hits", 0xFFB5338A),
 )
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun SearchHome(vm: MainViewModel, actions: UiActions, history: SearchHistory, onQuery: (String) -> Unit) {
     val feed by vm.feed.collectAsStateWithLifecycle()
@@ -329,7 +330,6 @@ private fun SearchHome(vm: MainViewModel, actions: UiActions, history: SearchHis
             }
             // Recent searches as chips: tap to search again, hold to forget one.
             item(key = "recent") {
-                @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
                 androidx.compose.foundation.layout.FlowRow(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
