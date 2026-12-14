@@ -594,7 +594,7 @@ fun NowPlayingScreen(
 
                 // ---- Seek bar + quality badge (Apple puts "Lossless" right under the scrubber)
                 Spacer(Modifier.height(10.dp))
-                SeekBar(position, state.durationMs, state.isPlaying, live, colors, frozen = sheetOpen, isLive = com.sonora.player.data.RadioIds.isRadio(state.mediaId)) { conn.seekTo(it) }
+                SeekBar(position, state.durationMs, state.isPlaying, live, colors, frozen = sheetOpen, isLive = com.sonora.player.data.RadioIds.isRadio(state.mediaId), ruler = vm.c.settings.state.collectAsStateWithLifecycle().value.rulerSeek) { conn.seekTo(it) }
                 if (state.audio.summary != null) {
                     Box(Modifier.fillMaxWidth().padding(top = 2.dp), contentAlignment = Alignment.Center) {
                         QualityChip(state) { sheet = Sheet.AUDIO }
@@ -783,9 +783,17 @@ fun SeekBar(
     frozen: Boolean = false,
     /** A live stream (internet radio): no length to seek through. */
     isLive: Boolean = false,
+    /**
+     * The ruler style: the song runs along under a fixed line like a tape measure, a tick every 2 seconds (taller
+     * every 10 and 30, labelled every 30). Drag it sideways to seek, with a light tick every 10 seconds; a tap does
+     * nothing. The ticks near the line rise with the bass, and the played ones take the artwork's colours.
+     */
+    ruler: Boolean = false,
     onSeek: (Long) -> Unit,
 ) {
     var drag by remember { mutableStateOf<Float?>(null) }
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val labels = androidx.compose.ui.text.rememberTextMeasurer(cacheSize = 16)
     val seek = remember { SeekMotion() }
     val currentOnSeek by androidx.compose.runtime.rememberUpdatedState(onSeek)
     fun commit(f: Float) {
@@ -839,7 +847,7 @@ fun SeekBar(
     val shownSec by remember(duration) { androidx.compose.runtime.derivedStateOf { (fraction * duration / 1000).toLong() } }
     Column {
         Box(
-            Modifier.fillMaxWidth().height(36.dp)
+            Modifier.fillMaxWidth().height(if (ruler) RULER_H else 36.dp)
                 // TalkBack: a slider it can read and move (swipe up/down or the volume keys while focused).
                 .semantics {
                     contentDescription = "Song position"
@@ -849,10 +857,34 @@ fun SeekBar(
                     )
                     if (duration > 0) setProgress { v -> commit(v.coerceIn(0f, 1f)); true }
                 }
-                .pointerInput(duration) {
-                    detectTapGestures { o -> if (duration > 0) commit((o.x / size.width).coerceIn(0f, 1f)) }
-                }
-                .pointerInput(duration) {
+                .then(
+                    if (ruler) Modifier.pointerInput(duration) {
+                        // A tape: your finger moves the song, not the line. Dragging left goes forward.
+                        val pps = RULER_PPS.toPx()
+                        var tick = 0L
+                        detectHorizontalDragGestures(
+                            onDragStart = {
+                                drag = fraction
+                                tick = (fraction * duration / 10_000).toLong()
+                                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                            },
+                            onHorizontalDrag = { ch, dx ->
+                                ch.consume()
+                                if (duration <= 0) return@detectHorizontalDragGestures
+                                val f = ((drag ?: fraction) - dx / pps * 1000f / duration).coerceIn(0f, 1f)
+                                drag = f
+                                val t = (f * duration / 10_000).toLong()
+                                if (t != tick) { tick = t; haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove) }
+                            },
+                            onDragEnd = { drag?.let { if (duration > 0) commit(it) }; drag = null },
+                            onDragCancel = { drag = null },
+                        )
+                    } else Modifier.pointerInput(duration) {
+                        detectTapGestures { o -> if (duration > 0) commit((o.x / size.width).coerceIn(0f, 1f)) }
+                    }
+                )
+                .pointerInput(duration, ruler) {
+                    if (ruler) return@pointerInput
                     detectHorizontalDragGestures(
                         onDragStart = { o -> drag = (o.x / size.width).coerceIn(0f, 1f) },
                         onHorizontalDrag = { ch, dx -> ch.consume(); drag = ((drag ?: 0f) + dx / size.width).coerceIn(0f, 1f) },
@@ -862,7 +894,9 @@ fun SeekBar(
                 },
             contentAlignment = Alignment.Center,
         ) {
-            Canvas(Modifier.fillMaxWidth().height(36.dp)) {
+            if (ruler) Canvas(Modifier.fillMaxWidth().height(RULER_H)) {
+                drawRuler(fraction, duration, seek.amp, seek.env, seek.phase, gradient, drag != null, labels, isLive)
+            } else Canvas(Modifier.fillMaxWidth().height(36.dp)) {
                 val y = size.height / 2
                 val x = size.width * fraction
                 val stroke = 4.dp.toPx()
@@ -911,6 +945,56 @@ fun SeekBar(
             }
         }
     }
+}
+
+private val RULER_H = 64.dp
+/** How far the tape moves for each second of the song. */
+private val RULER_PPS = 4.dp
+
+/** The ruler seek bar's tape: ticks scrolling under a fixed line in the middle. */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawRuler(
+    fraction: Float, duration: Long, amp: Float, env: Float, phase: Float, gradient: List<Color>,
+    dragging: Boolean, labels: androidx.compose.ui.text.TextMeasurer, isLive: Boolean,
+) {
+    val cx = size.width / 2f
+    val top = 4.dp.toPx()
+    val fade = 28.dp.toPx()
+    val played = androidx.compose.ui.graphics.Brush.horizontalGradient(gradient, 0f, cx)
+    val labelStyle = androidx.compose.ui.text.TextStyle(
+        color = White.copy(alpha = 0.55f), fontSize = 10.sp,
+        fontFeatureSettings = "tnum",
+    )
+    if (!isLive && duration > 0) {
+        val pps = RULER_PPS.toPx()
+        val nowSec = fraction * duration / 1000f
+        val durSec = duration / 1000f
+        var sec = (kotlin.math.floor((nowSec - cx / pps) / 2f) * 2f).coerceAtLeast(0f)
+        val last = minOf(durSec, nowSec + cx / pps + 2f)
+        val bump = 18.dp.toPx() * amp * (0.2f + env)
+        while (sec <= last) {
+            val x = cx + (sec - nowSec) * pps
+            val whole = sec.toInt()
+            val major = whole % 30 == 0
+            val base = when { major -> 22.dp; whole % 10 == 0 -> 14.dp; else -> 8.dp }.toPx()
+            val near = (1f - kotlin.math.abs(x - cx) / cx).coerceAtLeast(0f).let { it * it }
+            val wobble = 0.55f + 0.45f * kotlin.math.sin(whole * 1.7f + phase * 1.3f)
+            val h = base + bump * near * wobble
+            val edge = smooth01(minOf(x, size.width - x) / fade)
+            val w = if (major) 2.dp.toPx() else 1.2.dp.toPx()
+            if (x < cx) drawLine(played, Offset(x, top), Offset(x, top + h), w, StrokeCap.Round, alpha = edge)
+            else drawLine(White.copy(alpha = 0.3f * edge), Offset(x, top), Offset(x, top + h), w, StrokeCap.Round)
+            if (major && edge > 0.05f) {
+                val m = whole / 60
+                val t = labels.measure("$m:${if (whole % 60 < 10) "0" else ""}${whole % 60}", labelStyle)
+                drawText(t, topLeft = Offset(x - t.size.width / 2f, top + 42.dp.toPx()), alpha = edge)
+            }
+            sec += 2f
+        }
+    }
+    // The line: still, in the middle, a little taller while you hold the tape.
+    val lineH = (if (dragging) 46.dp else 38.dp).toPx()
+    drawLine(White, Offset(cx, 0f), Offset(cx, lineH), 2.5.dp.toPx(), StrokeCap.Round)
+    drawCircle(White, 3.5.dp.toPx(), Offset(cx, lineH))
 }
 
 private fun smooth01(v: Float): Float {
@@ -2138,7 +2222,7 @@ private fun LandscapeStage(
         }
     }
     val transport: @Composable () -> Unit = {
-        SeekBar(position, state.durationMs, state.isPlaying, live, colors, frozen = sheetOpen, isLive = com.sonora.player.data.RadioIds.isRadio(state.mediaId)) { conn.seekTo(it) }
+        SeekBar(position, state.durationMs, state.isPlaying, live, colors, frozen = sheetOpen, isLive = com.sonora.player.data.RadioIds.isRadio(state.mediaId), ruler = vm.c.settings.state.collectAsStateWithLifecycle().value.rulerSeek) { conn.seekTo(it) }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { conn.toggleShuffle() }) {
                 LIcon(L.drawable.lucide_ic_shuffle, "Shuffle", tint = if (state.shuffle) White else White.copy(alpha = 0.45f), size = 20.dp)

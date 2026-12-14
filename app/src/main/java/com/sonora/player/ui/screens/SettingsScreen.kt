@@ -232,6 +232,11 @@ fun SettingsScreen(vm: MainViewModel, actions: UiActions) {
                     set.set(Keys.waveControl, it)
                 }
             }
+            row {
+                IosToggleRow("Ruler seek bar", L.drawable.lucide_ic_ruler, IosColors.Orange, s.rulerSeek, subtitle = "Drag the song along under a fixed line instead of the wave. Its ticks rise with the bass") {
+                    set.set(Keys.rulerSeek, it)
+                }
+            }
         }
 
         IosGroup(
