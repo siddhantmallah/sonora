@@ -98,8 +98,36 @@ fun LibraryScreen(vm: MainViewModel, actions: UiActions) {
     // A new tab starts with everything showing.
     androidx.compose.runtime.LaunchedEffect(pager.currentPage) { fold.collapsed = false }
     Column(Modifier.fillMaxSize().nestedScroll(fold)) {
-        AmbientHeader(vm, actions, "Library", collapsed = fold.collapsed) {
-            PillTabs(libraryTabs.mapIndexed { i, l -> i to l }, pager.currentPage) { i -> scope.launch { pager.quickScrollTo(i) } }
+        // Each tab's size, raised after its name. Only the phone's own library is counted: with no music on the
+        // phone, those tabs show YouTube Music instead, so they get no number.
+        val playlists by vm.playlists.collectAsStateWithLifecycle()
+        val songs by vm.songs.collectAsStateWithLifecycle()
+        val albums by vm.albums.collectAsStateWithLifecycle()
+        val artists by vm.artists.collectAsStateWithLifecycle()
+        val genres by vm.genres.collectAsStateWithLifecycle()
+        val folders by vm.folders.collectAsStateWithLifecycle()
+        val noLocal = rememberNoLocalMusic(vm)
+        val counts = remember(playlists.size, songs.size, albums.size, artists.size, genres.size, folders.size, noLocal) {
+            fun n(v: Int) = if (v > 0) "%,d".format(v) else null
+            buildMap {
+                n(playlists.size)?.let { put(1, it) }
+                if (!noLocal) {
+                    n(songs.size)?.let { put(2, it) }
+                    n(albums.size)?.let { put(3, it) }
+                    n(artists.size)?.let { put(4, it) }
+                    n(genres.size)?.let { put(5, it) }
+                    n(folders.size)?.let { put(6, it) }
+                }
+            }
+        }
+        AmbientHeader(
+            vm, actions, "Library", collapsed = fold.collapsed,
+            // The tab's name in big type, sliding with the pages; the next tabs wait faintly beside it.
+            titleContent = {
+                BigTabTitle(libraryTabs, pager, Modifier.weight(1f).padding(end = 12.dp)) { i -> scope.launch { pager.quickScrollTo(i) } }
+            },
+        ) {
+            PillTabs(libraryTabs.mapIndexed { i, l -> i to l }, pager.currentPage, counts = counts) { i -> scope.launch { pager.quickScrollTo(i) } }
         }
         // This moment's card for the library ("Your evening songs", "You're offline…"), over every tab.
         val libHint by vm.libraryHint.collectAsStateWithLifecycle()

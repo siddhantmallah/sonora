@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -92,6 +93,8 @@ fun AmbientHeader(
     trailing: (@Composable () -> Unit)? = null,
     /** Folded away while scrolling down (see [rememberHeaderCollapse]): the title row hides, [content] stays. */
     collapsed: Boolean = false,
+    /** Drawn in place of [title]'s plain heading (e.g. [BigTabTitle]); give it `Modifier.weight(1f)`. */
+    titleContent: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit = {},
 ) {
     val weather by vm.weather.collectAsStateWithLifecycle()
@@ -126,7 +129,8 @@ fun AmbientHeader(
                 exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut(),
             ) {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = if (onBack != null) 4.dp else 14.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(title, style = MaterialTheme.typography.headlineLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (titleContent != null) titleContent()
+                else Text(title, style = MaterialTheme.typography.headlineLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (onBack == null) Box(
                     Modifier.size(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f)).clickable(onClick = actions::settings),
                     contentAlignment = Alignment.Center,
@@ -184,6 +188,8 @@ fun <T> PillTabs(
     sidePadding: androidx.compose.ui.unit.Dp = 16.dp,
     /** Background of unselected pills; inside a grouped list use a shade that differs from the group. */
     idle: Color = Color.Unspecified,
+    /** A small raised count after a tab's name ("Songs¹²⁸⁴"), by tab; tabs without one show just the name. */
+    counts: Map<T, String> = emptyMap(),
     onSelect: (T) -> Unit,
 ) {
     Row(
@@ -195,12 +201,25 @@ fun <T> PillTabs(
             val idleColor = if (idle == Color.Unspecified) MaterialTheme.colorScheme.surfaceContainerHigh else idle
             val bg by animateColorAsState(if (sel) MaterialTheme.colorScheme.onSurface else idleColor, androidx.compose.animation.core.tween(120), label = "pillBg")
             val fg by animateColorAsState(if (sel) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurface, androidx.compose.animation.core.tween(120), label = "pillFg")
-            Text(
-                label, style = MaterialTheme.typography.labelLarge, color = fg,
-                fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium,
-                modifier = Modifier.clip(RoundedCornerShape(50)).background(bg).clickable { onSelect(value) }
+            val count = counts[value]
+            // The count sits raised beside the name in its own small text, so the name keeps the same baseline (and
+            // the pill the same height) as the tabs without one.
+            Row(
+                Modifier.clip(RoundedCornerShape(50)).background(bg).clickable { onSelect(value) }
                     .padding(horizontal = 14.dp, vertical = 8.dp),
-            )
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    label, style = MaterialTheme.typography.labelLarge, color = fg,
+                    fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium,
+                )
+                if (count != null) Text(
+                    count, color = fg.copy(alpha = 0.7f),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 10.sp, fontFeatureSettings = "tnum"),
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.align(Alignment.Top).padding(start = 3.dp),
+                )
+            }
         }
     }
 }
