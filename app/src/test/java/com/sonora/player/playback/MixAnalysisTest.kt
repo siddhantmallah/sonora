@@ -21,6 +21,14 @@ class MixAnalysisTest {
     private fun song(
         bpm: Double, lengthMs: Long, firstBeatMs: Double = 0.0, silenceStartMs: Long = 0, silenceEndMs: Long = 0,
         fadeMs: Long = 0, startMs: Long = 0, seed: Int = 1, beats: Boolean = true,
+        /** A loud lead line (a voice, say) around 1 kHz, while this says so (song time, ms). */
+        lead: (Double) -> Boolean = { false },
+        /** A bass line at 82 Hz, while this says so. */
+        bass: (Double) -> Boolean = { false },
+        /** How hard the other three beats of a bar hit, against 1 for the first. */
+        weakBeat: Double = 0.55,
+        /** Chord roots, one bar each, round and round (null: no chords). */
+        barChords: List<Int>? = null,
     ): Pcm {
         val n = (lengthMs * rate / 1000).toInt()
         val out = FloatArray(n)
@@ -33,11 +41,18 @@ class MixAnalysisTest {
             if (beats) {
                 val sinceBeat = (tMs - firstBeatMs).mod(period)
                 val beatNo = Math.floorDiv(((tMs - firstBeatMs) / period).toLong(), 1L)
-                val accent = if (Math.floorMod(beatNo, 4L) == 0L) 1.0 else 0.55
+                val accent = if (Math.floorMod(beatNo, 4L) == 0L) 1.0 else weakBeat
                 v += accent * 0.7 * exp(-sinceBeat / 45) * sin(2 * PI * 55 * sinceBeat / 1000)
                 val sinceHat = (tMs - firstBeatMs - period / 2).mod(period)
                 v += 0.12 * exp(-sinceHat / 12) * (r.nextFloat() * 2 - 1)
             }
+            if (barChords != null) {
+                val bar = Math.floorDiv(((tMs - firstBeatMs) / (period * 4)).toLong(), 1L)
+                val root = barChords[Math.floorMod(bar, barChords.size.toLong()).toInt()]
+                for (iv in listOf(0, 4, 7)) v += 0.07 * sin(2 * PI * 261.63 * Math.pow(2.0, (root + iv) / 12.0) * tMs / 1000)
+            }
+            if (lead(tMs)) v += 0.25 * sin(2 * PI * 880 * tMs / 1000) + 0.15 * sin(2 * PI * 1320 * tMs / 1000)
+            if (bass(tMs)) v += 0.3 * sin(2 * PI * 82 * tMs / 1000)
             val end = startMs + lengthMs - silenceEndMs
             if (fadeMs > 0 && tMs > end - fadeMs) v *= (end - tMs) / fadeMs
             out[i] = v.toFloat()
@@ -62,6 +77,17 @@ class MixAnalysisTest {
         val down = g.downbeatAtOrAfter(10_000.0)
         val bar = (down - 230.0).mod(period * 4)
         assertTrue("bar off by $bar ms", bar < 25 || period * 4 - bar < 25)
+    }
+
+    @Test fun findsTheBarFromTheChords() {
+        // Four even kicks to the bar: only the chords (changing on each bar's first beat) say where it starts.
+        val pcm = song(122.0, 60_000, firstBeatMs = 410.0, weakBeat = 1.0, barChords = listOf(0, 9, 5, 7))
+        val head = MixAnalysis.analyzeHead(pcm)!!
+        val p = 60_000 / 122.0
+        val down = head.grid!!.downbeatAtOrAfter(5_000.0)
+        val bar = (down - 410.0).mod(4 * p)
+        println("bar from chords: off by %.0f ms".format(minOf(bar, 4 * p - bar)))
+        assertTrue("bar off by $bar ms", bar < 30 || 4 * p - bar < 30)
     }
 
     @Test fun noBeatInAPad() {
@@ -99,7 +125,8 @@ class MixAnalysisTest {
         // The new song starts on one of its bar lines, the old one hands over on one of its own.
         val inBar = (plan.inStartMs - 800.0).mod(4 * 60_000 / 126.0)
         assertTrue("in on a bar ($inBar)", inBar < 25 || 4 * 60_000 / 126.0 - inBar < 25)
-        assertTrue("16 beats long (${plan.lengthMs})", abs(plan.lengthMs - 16 * 60_000 / 124.0) < 60_000 / 124.0 * 4)
+        assertTrue("16 or 32 beats (${plan.beats})", plan.beats == 16 || plan.beats == 32)
+        assertEquals(plan.beats * 60_000 / 124.0, plan.lengthMs.toDouble(), 60_000 / 124.0 / 2)
     }
 
     @Test fun halfTimeStillMatches() {
@@ -110,32 +137,107 @@ class MixAnalysisTest {
         assertEquals(plan.note, MixStyle.BEATMATCH, plan.style)
     }
 
-    @Test fun blendsAFadeAndCutsTheRest() {
+    @Test fun blendsAFadeAndEchoesTheRest() {
         val dur = 200_000L
         val fading = MixAnalysis.analyzeTail(song(124.0, 45_000, startMs = dur - 45_000, fadeMs = 9_000), dur)!!
         val hard = MixAnalysis.analyzeTail(song(124.0, 45_000, startMs = dur - 45_000), dur)!!
         val slow = MixAnalysis.analyzeHead(song(88.0, 40_000))!!
         assertEquals(MixStyle.BLEND, MixPlanner.plan(fading, slow, 6_000, dur - 45_000).style)
-        val cut = MixPlanner.plan(hard, slow, 6_000, dur - 45_000)
-        assertEquals(cut.note, MixStyle.CUT, cut.style)
-        assertTrue(cut.lengthMs in 1_000..2_500)
+        val echo = MixPlanner.plan(hard, slow, 6_000, dur - 45_000)
+        println("echo: ${echo.note}, from ${echo.outStartMs}, drops at ${echo.outStartMs + echo.inDelayMs}")
+        assertEquals(echo.note, MixStyle.ECHO, echo.style)
+        assertTrue("${echo.lengthMs}", echo.lengthMs in 1_500..4_000)
+        // The new song drops in on one of the old song's downbeats.
+        val bar = (echo.outStartMs + echo.inDelayMs).toDouble().mod(4 * 60_000 / 124.0)
+        assertTrue("drop on a bar ($bar)", bar < 25 || 4 * 60_000 / 124.0 - bar < 25)
     }
 
     @Test fun curvesNeverPileUpOrDrop() {
-        for (style in MixStyle.values()) {
+        for (style in MixStyle.values()) for (clash in 0..2) {
+            val plan = MixPlan(style, 0, 2_400, 0, beats = if (style == MixStyle.BEATMATCH) 16 else 0, clash = clash, inDelayMs = if (style == MixStyle.ECHO) 480 else 0, echoMs = 360f)
             var t = 0f
             while (t <= 1f) {
-                val f = MixPlanner.frame(style, t)
-                val power = f.inGain * f.inGain + f.outGain * f.outGain
+                val f = MixPlanner.frame(plan, t)
+                // The old song's own sound (an echo-out drops it in the processor, before the volume).
+                val out = f.outGain * f.outDry
+                val power = f.inGain * f.inGain + out * out
                 assertTrue("$style at $t: power $power", power <= 1.05f)
-                if (style != MixStyle.CUT) assertTrue("$style at $t: dip $power", power >= 0.45f)
-                assertTrue(f.inBassDb <= 0f && f.outBassDb <= 0f)
+                if (style != MixStyle.ECHO) assertTrue("$style at $t: dip $power", power >= 0.45f)
+                assertTrue(f.inBassDb <= 0f && f.outBassDb <= 0f && f.inMidDb <= 0f && f.outMidDb <= 0f)
+                // Bass never doubled: one side or the other is cut at any moment past the start.
+                if (style == MixStyle.BEATMATCH && t in 0.1f..0.9f) assertTrue("$style bass at $t", f.inBassDb < -6f || f.outBassDb < -6f)
                 t += 0.02f
             }
-            val end = MixPlanner.frame(style, 1f)
+            val end = MixPlanner.frame(plan, 1f)
             assertEquals(1f, end.inGain, 0.01f)
-            assertEquals(0f, end.outGain, 0.01f)
+            assertEquals(0f, end.outGain * end.outDry, 0.01f)
         }
+    }
+
+    /** Triads of [chords] (pitch classes of their roots, major), two seconds each, round and round. */
+    private fun chords(lengthMs: Long, roots: List<Int>, minorThird: Boolean = false): Pcm {
+        val n = (lengthMs * rate / 1000).toInt()
+        val out = FloatArray(n)
+        for (i in 0 until n) {
+            val tMs = i * 1000.0 / rate
+            val root = roots[((tMs / 2_000).toInt()) % roots.size]
+            var v = 0.0
+            for (iv in listOf(0, if (minorThird) 3 else 4, 7)) {
+                val midi = 48 + root + iv
+                val f = 440.0 * Math.pow(2.0, (midi - 69) / 12.0)
+                v += 0.12 * sin(2 * PI * f * tMs / 1000) + 0.05 * sin(2 * PI * 2 * f * tMs / 1000)
+            }
+            // The root again, an octave down.
+            v += 0.1 * sin(2 * PI * 440.0 * Math.pow(2.0, (36 + root - 69) / 12.0) * tMs / 1000)
+            out[i] = v.toFloat()
+        }
+        return Pcm(rate, 0, out)
+    }
+
+    @Test fun readsTheKeyAndKnowsWhatClashes() {
+        fun key(roots: List<Int>) = MixAnalysis.findKey(MixAnalysis.spectrum(chords(30_000, roots)), 0.0, 30_000.0)
+        val c = key(listOf(0, 5, 7, 0)) // C F G C
+        val g = key(listOf(7, 0, 2, 7)) // G C D G
+        val fs = key(listOf(6, 11, 1, 6)) // F# B C# F#
+        println("keys: C ${c?.name} ${c?.strength}, G ${g?.name}, F# ${fs?.name}")
+        assertNotNull(c); assertNotNull(g); assertNotNull(fs)
+        assertEquals("C major is 8B (or its relative, 8A)", 8, c!!.camelot)
+        assertEquals(0, MixAnalysis.keyClash(c, g))
+        assertEquals(2, MixAnalysis.keyClash(c, fs))
+        assertEquals(0, MixAnalysis.keyClash(c, null))
+    }
+
+    @Test fun comesInWhereTheSingingStops() {
+        // 124 BPM, singing until four bars before the last beat, then drums only.
+        val dur = 200_000L
+        val p = 60_000 / 124.0
+        val first = dur - 80_000 + 100.0
+        // The song's last beat, and the bar line 16 beats before it.
+        val lastBeat = first + Math.floor((dur - 1_000 - first) / (4 * p)) * 4 * p
+        val stop = lastBeat - 16 * p
+        val tail = MixAnalysis.analyzeTail(
+            song(124.0, 80_000, startMs = dur - 80_000, firstBeatMs = first, silenceEndMs = (dur - lastBeat).toLong() - 300, lead = { it < stop }, bass = { it < stop }),
+            dur,
+        )!!
+        val head = MixAnalysis.analyzeHead(song(124.0, 60_000, firstBeatMs = 0.0))!!
+        val plan = MixPlanner.plan(tail, head, 6_000, dur - 80_000)
+        println("singing stops at %.0f: ${plan.note}, from ${plan.outStartMs} for ${plan.beats} beats".format(stop))
+        assertEquals(plan.note, MixStyle.BEATMATCH, plan.style)
+        assertEquals(stop, plan.outStartMs.toDouble(), p / 2)
+    }
+
+    @Test fun mixesForAsLongAsTheIntro() {
+        // The new song: 16 beats of kick only, then the bass and the lead come in.
+        val dur = 200_000L
+        val p = 60_000 / 126.0
+        val tail = MixAnalysis.analyzeTail(song(125.0, 80_000, startMs = dur - 80_000, firstBeatMs = 40.0), dur)!!
+        val head = MixAnalysis.analyzeHead(song(126.0, 60_000, firstBeatMs = 500.0, silenceStartMs = 500, lead = { it > 500 + 16 * p }, bass = { it > 500 + 16 * p }))!!
+        println("intro lifts at ${head.riseMs} (expected %.0f)".format(500 + 16 * p))
+        assertNotNull(head.riseMs)
+        assertEquals(500 + 16 * p, head.riseMs!!.toDouble(), p)
+        val plan = MixPlanner.plan(tail, head, 6_000, dur - 80_000)
+        println("intro mix: ${plan.note}")
+        assertEquals(plan.note, 16, plan.beats)
     }
 
     @Test fun kicksLandTogetherThroughTheMix() {

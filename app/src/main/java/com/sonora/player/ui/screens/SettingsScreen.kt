@@ -282,7 +282,7 @@ fun SettingsScreen(vm: MainViewModel, actions: UiActions) {
                     }
                 }
             }
-            row { IosToggleRow("Smart mix", L.drawable.lucide_ic_sparkles, IosColors.Pink, s.smartMix, subtitle = "Mixes like a DJ: on the outro, with a bass swap") { set.set(Keys.smartMix, it) } }
+            row { IosToggleRow("Smart mix", L.drawable.lucide_ic_sparkles, IosColors.Pink, s.smartMix, subtitle = "Like a DJ: beat-matched on the phrase, key-aware, bass handed over") { set.set(Keys.smartMix, it) } }
             row { IosToggleRow("Skip silence", L.drawable.lucide_ic_scissors, IosColors.Gray, s.skipSilence) { set.set(Keys.skipSilence, it) } }
         }
 

@@ -34,13 +34,24 @@ import kotlin.math.sqrt
 /** The knobs the mixer turns on one deck while two songs overlap (0 = untouched). */
 class MixParams {
     @Volatile var lowShelfDb = 0f
+    /** A wide cut (or boost) around 1 kHz, where voices and chords sit; 0 is off. */
+    @Volatile var midDb = 0f
     /** A high-pass filter's cutoff, Hz; 0 is off. The outgoing song leaves through it, as on a DJ mixer. */
     @Volatile var highPassHz = 0f
+    /** The song's own sound, 0..1 (an echo-out drops it while its echoes play on). */
+    @Volatile var dry = 1f
+    /** How much of the song feeds the echo, 0..1; 0 lets the echoes die away. */
+    @Volatile var echoSend = 0f
+    /** Time between echoes, ms (set before the echo starts). */
+    @Volatile var echoMs = 375f
+
+    fun reset() { lowShelfDb = 0f; midDb = 0f; highPassHz = 0f; dry = 1f; echoSend = 0f }
 }
 
 /**
- * The mixer's EQ on one deck: a low shelf at 160 Hz (the bass swap) and a high-pass (the filter sweep), both RBJ
- * biquads. Both knobs glide, never jump. Passes audio through bit-for-bit while both are at rest.
+ * The mixer's EQ on one deck, as on a DJ mixer: a low shelf at 160 Hz (the bass swap), a wide mid band at 1 kHz (to
+ * keep two songs' voices and chords apart), a high-pass (the filter sweep), and a beat-synced echo for an echo-out.
+ * The EQ is RBJ biquads; every knob glides, never jumps. Passes audio through bit-for-bit while everything is at rest.
  */
 @OptIn(UnstableApi::class)
 class MixEqProcessor(private val p: MixParams) : BaseAudioProcessor() {
@@ -48,9 +59,17 @@ class MixEqProcessor(private val p: MixParams) : BaseAudioProcessor() {
     private var fs = 44_100f
     private var float = true
     private var curDb = 0f
+    private var curMid = 0f
     private var curHz = 0f
+    private var curDry = 1f
+    private var curSend = 0f
     private val shelf = Biquad()
+    private val mid = Biquad()
     private val hp = Biquad()
+    // The echo: a ring buffer of up to 1.2 s, interleaved like the audio.
+    private var line = FloatArray(0)
+    private var lineAt = 0
+    private var echoActive = false
 
     private class Biquad {
         var b0 = 1.0; var b1 = 0.0; var b2 = 0.0; var a1 = 0.0; var a2 = 0.0
@@ -70,6 +89,9 @@ class MixEqProcessor(private val p: MixParams) : BaseAudioProcessor() {
         channels = inputAudioFormat.channelCount
         fs = inputAudioFormat.sampleRate.toFloat()
         float = enc == C.ENCODING_PCM_FLOAT
+        line = FloatArray((fs * 1.2f).toInt() * channels)
+        lineAt = 0
+        echoActive = false
         return inputAudioFormat
     }
 
@@ -86,6 +108,19 @@ class MixEqProcessor(private val p: MixParams) : BaseAudioProcessor() {
         shelf.b2 = a * ((a + 1) - (a - 1) * cw - sa) / a0
         shelf.a1 = -2 * ((a - 1) + (a + 1) * cw) / a0
         shelf.a2 = ((a + 1) + (a - 1) * cw - sa) / a0
+    }
+
+    private fun designMid(db: Float) {
+        // RBJ cookbook peaking EQ at 1 kHz, Q 0.7 (about two octaves wide: 400 Hz to 2.5 kHz).
+        val a = 10.0.pow(db / 40.0)
+        val w = 2 * PI * 1000.0 / fs
+        val cw = cos(w); val alpha = sin(w) / (2 * 0.7)
+        val a0 = 1 + alpha / a
+        mid.b0 = (1 + alpha * a) / a0
+        mid.b1 = -2 * cw / a0
+        mid.b2 = (1 - alpha * a) / a0
+        mid.a1 = -2 * cw / a0
+        mid.a2 = (1 - alpha / a) / a0
     }
 
     private fun designHighPass(hz: Float) {
@@ -105,12 +140,20 @@ class MixEqProcessor(private val p: MixParams) : BaseAudioProcessor() {
         if (n == 0) return
         val out = replaceOutputBuffer(n)
         val targetDb = p.lowShelfDb
+        val targetMid = p.midDb
         val targetHz = p.highPassHz
+        val targetDry = p.dry.coerceIn(0f, 1f)
+        val targetSend = p.echoSend.coerceIn(0f, 1f)
         val shelfOn = !(targetDb == 0f && abs(curDb) < 0.05f)
+        val midOn = !(targetMid == 0f && abs(curMid) < 0.05f)
         val hpOn = !(targetHz < 20f && curHz < 22f)
+        if (targetSend > 0f) echoActive = true
+        val dryOn = !(targetDry >= 1f && curDry >= 0.999f)
         if (!shelfOn && curDb != 0f) { curDb = 0f; shelf.reset() }
+        if (!midOn && curMid != 0f) { curMid = 0f; mid.reset() }
         if (!hpOn && curHz != 0f) { curHz = 0f; hp.reset() }
-        if (!shelfOn && !hpOn) {
+        if (!dryOn) curDry = 1f
+        if (!shelfOn && !midOn && !hpOn && !dryOn && !echoActive) {
             out.put(inputBuffer).flip()
             return
         }
@@ -118,6 +161,10 @@ class MixEqProcessor(private val p: MixParams) : BaseAudioProcessor() {
         if (shelfOn) {
             curDb += (targetDb - curDb).coerceIn(-0.8f, 0.8f)
             designShelf(curDb)
+        }
+        if (midOn) {
+            curMid += (targetMid - curMid).coerceIn(-0.8f, 0.8f)
+            designMid(curMid)
         }
         if (hpOn) {
             val from = max(curHz, 20f)
@@ -129,21 +176,49 @@ class MixEqProcessor(private val p: MixParams) : BaseAudioProcessor() {
         val inB = inputBuffer.order(ByteOrder.LITTLE_ENDIAN)
         out.order(ByteOrder.LITTLE_ENDIAN)
         val bps = if (float) 4 else 2
-        repeat(n / (bps * channels)) {
+        val frames = n / (bps * channels)
+        // Dry level and echo send move sample by sample within a buffer (a step would click), at most 0.25 a buffer.
+        val dryTo = curDry + (targetDry - curDry).coerceIn(-0.25f, 0.25f)
+        val sendTo = curSend + (targetSend - curSend).coerceIn(-0.25f, 0.25f)
+        val delay = ((p.echoMs.coerceIn(60f, 1_150f) * fs / 1000f).toInt() * channels).coerceAtMost(line.size - channels)
+        var wetPeak = 0f
+        for (f in 0 until frames) {
+            val u = (f + 1).toFloat() / frames
+            val dryG = curDry + (dryTo - curDry) * u
+            val sendG = curSend + (sendTo - curSend) * u
             for (c in 0 until channels) {
-                var y = (if (float) inB.float else inB.short / 32768f).toDouble()
-                if (shelfOn) y = shelf.run(c, y)
-                if (runHp) y = hp.run(c, y)
-                val v = y.toFloat()
-                if (float) out.putFloat(v) else out.putShort((v.coerceIn(-1f, 1f) * 32767f).toInt().toShort())
+                val x = if (float) inB.float else inB.short / 32768f
+                var y = x * dryG
+                if (echoActive && line.isNotEmpty()) {
+                    var r = lineAt - delay
+                    if (r < 0) r += line.size
+                    val wet = line[r]
+                    // Each echo comes back at 45 % of the last.
+                    line[lineAt] = x * sendG + wet * 0.45f
+                    y += wet
+                    wetPeak = max(wetPeak, abs(wet))
+                    if (++lineAt == line.size) lineAt = 0
+                }
+                var v = y.toDouble()
+                if (shelfOn) v = shelf.run(c, v)
+                if (midOn) v = mid.run(c, v)
+                if (runHp) v = hp.run(c, v)
+                val o = v.toFloat()
+                if (float) out.putFloat(o) else out.putShort((o.coerceIn(-1f, 1f) * 32767f).toInt().toShort())
             }
         }
+        curDry = dryTo
+        curSend = sendTo
+        // The echoes have died away: back to passing audio straight through.
+        if (echoActive && targetSend == 0f && curSend == 0f && wetPeak < 1e-4f) { echoActive = false; line.fill(0f); lineAt = 0 }
         while (inB.hasRemaining()) out.put(inB.get())
         out.flip()
     }
 
     override fun onFlush(streamMetadata: AudioProcessor.StreamMetadata) {
-        shelf.reset(); hp.reset()
+        shelf.reset(); mid.reset(); hp.reset()
+        line.fill(0f); lineAt = 0; echoActive = false
+        curSend = 0f; curDry = 1f
     }
 }
 
@@ -165,20 +240,23 @@ object MixState {
 /**
  * Radioly's mixer, a two-deck auto-DJ that listens before it mixes.
  *
- * About a minute and a half before a song ends, it decodes the song's last 45 seconds and the next song's first 40
- * (through the player's own cache, so this is data the player needs anyway) and reads them: where the sound really
- * stops and starts, whether there's a fade, and the beat. [MixPlanner] then picks the transition:
- * - BEATMATCH: the next song is nudged to the old one's tempo (pitch kept) and dropped in on a bar line, kick on kick.
- *   It stays locked to the beat while both play; the bass swaps from old to new halfway; the old song leaves through
- *   a rising high-pass filter. Afterwards the new song eases back to its own tempo, too slowly to hear.
- * - BLEND: across a fade-out or under a quiet intro, a long equal-power blend with the bass swapped in the middle.
- * - CUT: two full-on songs whose beats don't fit: the old one is swept away through the filter in under two seconds
- *   and the new one comes in as it goes, so two rhythms never fight.
+ * Two and a half minutes before a song ends, it decodes the song's last 80 seconds and the next song's first 60
+ * (through the player's own cache, so this is data the player needs anyway) and reads them (see MixAnalysis): where
+ * the sound really stops and starts, fades, the beat and its bars, where the phrases change, how loud the bass, the
+ * voice and the highs are in each bar, and the key. [MixPlanner] then scores every way in and keeps the best:
+ * - BEATMATCH: the next song is nudged to the old one's tempo (pitch kept) and dropped in on a bar line, kick on kick,
+ *   at a phrase where the old one winds down, for as long as the new one's intro lasts. It stays locked to the beat
+ *   while both play; the bass changes hands on the middle bar line; clashing keys keep their mids apart; the old song
+ *   leaves through a rising high-pass filter. Afterwards the new song eases back to its own tempo, too slowly to hear.
+ * - BLEND: across a fade-out, under a quiet intro, or between two songs with no beat to clash, a long equal-power
+ *   blend with the bass swapped in the middle.
+ * - ECHO: two full-on songs whose beats don't fit: on the old one's last downbeat it hits an echo and drops out, the
+ *   echoes climb away through the filter, and the new song lands on that downbeat, so two rhythms never fight.
  * Silence at the end of the old song and the start of the new one is skipped, and the two are levelled in loudness.
  *
  * The next song plays on a second deck (same audio session, so your EQ and effects sound the same). When the mix is
  * over, the main player takes the new song back: it starts silently at the deck's spot, locks to it sample-close, and
- * a 250 ms equal-power swap hands it over with no seam. If the songs can't be read in time, a plain blend is used.
+ * a 250 ms equal-power swap hands it over with no seam. If the songs can't be read in time, a plain crossfade is used.
  */
 @OptIn(UnstableApi::class)
 class SmartMixer(
@@ -323,10 +401,10 @@ class SmartMixer(
 
         measure(pos, remaining)
         if (skipThisTrack) { note("skipping this song"); return }
-        if (smart && phase == Phase.IDLE && remaining < 100_000 && gaplessAlbum()) { skipThisTrack = true; android.util.Log.i(TAG, "same album: gapless"); return }
+        if (smart && phase == Phase.IDLE && remaining < LISTEN_MS && gaplessAlbum()) { skipThisTrack = true; android.util.Log.i(TAG, "same album: gapless"); return }
 
         // Listen ahead, then plan.
-        if (smart && remaining < 100_000) listenAhead(cur, dur, next)
+        if (smart && remaining < LISTEN_MS) listenAhead(cur, dur, next)
         if (plan == null || planKey != key) {
             plan = null
             val tail = tails["${cur.mediaId}@$dur"]
@@ -398,17 +476,19 @@ class SmartMixer(
             if (heads.size > 24) heads.clear()
             if (!tails.containsKey(tailKey)) {
                 val t0 = System.currentTimeMillis()
-                val tail = decoder.decode(curUri, max(0, dur - 45_000), dur)?.let { MixAnalysis.analyzeTail(it, dur) }
+                val tail = decoder.decode(curUri, max(0, dur - 80_000), dur)?.let { MixAnalysis.analyzeTail(it, dur) }
                 tails[tailKey] = Heard(tail)
                 android.util.Log.i(TAG, "heard the end of this song in ${System.currentTimeMillis() - t0} ms: " +
-                    if (tail == null) "unreadable" else "ends ${tail.endMs}, fade ${tail.outroStartMs}, ${tail.grid?.let { "%.1f BPM (%.2f)".format(it.bpm, it.confidence) } ?: "no steady beat"}")
+                    if (tail == null) "unreadable" else "ends ${tail.endMs} (useful to ${tail.usefulEndMs}, last beat ${tail.beatEndMs}), fade ${tail.outroStartMs}, " +
+                        "${tail.grid?.let { "%.1f BPM (%.2f)".format(it.bpm, it.confidence) } ?: "no steady beat"}, ${tail.bars.count { it.phrase }} phrases, key ${tail.key?.name}")
             }
             if (!heads.containsKey(next.mediaId)) {
                 val t0 = System.currentTimeMillis()
-                val head = decoder.decode(nextUri, 0, 40_000)?.let { MixAnalysis.analyzeHead(it) }
+                val head = decoder.decode(nextUri, 0, 60_000)?.let { MixAnalysis.analyzeHead(it) }
                 heads[next.mediaId] = Heard(head)
                 android.util.Log.i(TAG, "heard the start of the next song in ${System.currentTimeMillis() - t0} ms: " +
-                    if (head == null) "unreadable" else "starts ${head.startMs}, intro to ${head.introEndMs}, ${head.grid?.let { "%.1f BPM (%.2f)".format(it.bpm, it.confidence) } ?: "no steady beat"}")
+                    if (head == null) "unreadable" else "starts ${head.startMs}, intro to ${head.introEndMs}, lifts at ${head.riseMs}, " +
+                        "${head.grid?.let { "%.1f BPM (%.2f)".format(it.bpm, it.confidence) } ?: "no steady beat"}, key ${head.key?.name}")
             }
         }
     }
@@ -416,7 +496,9 @@ class SmartMixer(
     /** Loads the next song on the deck, paused at its first note (or bar), at the tempo it'll be mixed at. */
     private fun cue(next: MediaItem, nextIdx: Int, p: MixPlan) {
         val (d, eq) = deck?.let { it to deckEq!! } ?: makeDeck().also { deck = it.first; deckEq = it.second }
-        eq.lowShelfDb = 0f; eq.highPassHz = 0f
+        eq.reset()
+        mainEq.reset()
+        mainEq.echoMs = if (p.echoMs > 0f) p.echoMs else 375f
         d.volume = 0f
         val b = base()
         deckRate = (b.speed * p.rate).toFloat()
@@ -502,7 +584,7 @@ class SmartMixer(
 
         val t = ((mp - p.outStartMs).toFloat() / p.lengthMs).coerceIn(0f, 1f)
         if (deckStarted) show(t, if (main.isPlaying) main.playbackParameters.speed / p.lengthMs else 0f)
-        val f = MixPlanner.frame(p.style, t)
+        val f = MixPlanner.frame(p, t)
         // Loudness: the old song eases down to meet the new one at the start, the new one eases back up to its own
         // level over the second half (so the main player takes it over at full volume).
         val inDb = p.inGainDb * (1f - smooth((t - 0.5f) / 0.45f))
@@ -511,8 +593,12 @@ class SmartMixer(
         d.volume = (f.inGain * db(inDb)).coerceIn(0f, 1f)
         if (p.style != MixStyle.PLAIN) {
             mainEq.lowShelfDb = f.outBassDb
+            mainEq.midDb = f.outMidDb
             mainEq.highPassHz = f.outHighPassHz
+            mainEq.dry = f.outDry
+            mainEq.echoSend = f.outEcho
             deckEq?.lowShelfDb = f.inBassDb
+            deckEq?.midDb = f.inMidDb
         }
 
         if (t >= 1f || main.playbackState == Player.STATE_ENDED) { if (deckStarted) handBack() else finish() }
@@ -524,8 +610,8 @@ class SmartMixer(
         val p = plan ?: return finish()
         main.volume = 0f
         d.volume = 1f
-        mainEq.lowShelfDb = 0f; mainEq.highPassHz = 0f
-        deckEq?.lowShelfDb = 0f
+        mainEq.reset()
+        deckEq?.reset()
         val b = base()
         deckRate = (b.speed * p.rate).toFloat()
         d.playbackParameters = PlaybackParameters(deckRate, b.pitch)
@@ -625,7 +711,9 @@ class SmartMixer(
         val from = (b.speed * (plan?.rate ?: 1.0)).toFloat()
         // You changed the speed meanwhile: yours wins.
         if (abs(main.playbackParameters.speed - mainRate) > 0.01f) return finish(restoreSpeed = false)
-        val u = ((now - stageStarted) / 8_000f).coerceIn(0f, 1f)
+        // Longer the further it has to go: about 3 % of tempo every 8 seconds.
+        val settleMs = (8_000f * abs(from - b.speed) / b.speed / 0.03f).coerceIn(8_000f, 24_000f)
+        val u = ((now - stageStarted) / settleMs).coerceIn(0f, 1f)
         val speed = from + (b.speed - from) * smooth(u)
         if (abs(speed - mainRate) > 0.001f || u >= 1f) {
             mainRate = if (u >= 1f) b.speed else speed
@@ -637,8 +725,8 @@ class SmartMixer(
     private fun disarm() {
         MixState.now.value = null
         deck?.let { it.stop(); it.clearMediaItems() }
-        deckEq?.let { it.lowShelfDb = 0f; it.highPassHz = 0f }
-        mainEq.lowShelfDb = 0f; mainEq.highPassHz = 0f
+        deckEq?.reset()
+        mainEq.reset()
         main.volume = 1f
         phase = Phase.IDLE
         plan = null; planKey = ""
@@ -647,8 +735,8 @@ class SmartMixer(
     private fun finish(restoreSpeed: Boolean = true) {
         MixState.now.value = null
         deck?.let { it.stop(); it.clearMediaItems() }
-        deckEq?.let { it.lowShelfDb = 0f; it.highPassHz = 0f }
-        mainEq.lowShelfDb = 0f; mainEq.highPassHz = 0f
+        deckEq?.reset()
+        mainEq.reset()
         main.volume = 1f
         if (restoreSpeed) {
             val b = base()
@@ -697,5 +785,7 @@ class SmartMixer(
     private companion object {
         const val TAG = "SonoraMix"
         const val PREROLL_MS = 2_500L
+        /** How long before a song ends the mixer starts listening ahead. */
+        const val LISTEN_MS = 150_000L
     }
 }
