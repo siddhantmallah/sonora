@@ -148,7 +148,11 @@ import com.composables.icons.lucide.R as L
 
 private enum class Sheet { NONE, QUEUE, SLEEP, AUDIO, LYRICS_SEARCH, OUTPUT, STORY, MORE }
 
-private val pages = listOf("Cover", "Visualizer", "Lyrics")
+private val pages = listOf("Cover", "Record", "Visualizer", "Lyrics")
+private const val PAGE_COVER = 0
+private const val PAGE_RECORD = 1
+private const val PAGE_VIZ = 2
+private const val PAGE_LYRICS = 3
 private val White = Color.White
 
 /**
@@ -249,7 +253,7 @@ fun NowPlayingScreen(
     val stageLyrics = stage == STAGE_LYRICS
     var pendingPage by remember { mutableStateOf(-1) }
     LaunchedEffect(landscape) {
-        if (landscape) { if (stage != STAGE_QUEUE) stage = if (pager.currentPage == 2) STAGE_LYRICS else STAGE_VIZ }
+        if (landscape) { if (stage != STAGE_QUEUE) stage = if (pager.currentPage == PAGE_LYRICS) STAGE_LYRICS else STAGE_VIZ }
         else if (pendingPage >= 0) { val p = pendingPage; pendingPage = -1; pager.scrollToPage(p) }
     }
 
@@ -260,7 +264,7 @@ fun NowPlayingScreen(
     LaunchedEffect(deepLink, awake) {
         if (!awake) return@LaunchedEffect
         when (deepLink) {
-            "lyrics" -> { if (landscape) stage = STAGE_LYRICS else pager.scrollToPage(2); com.sonora.player.ui.DeepLink.target.value = null }
+            "lyrics" -> { if (landscape) stage = STAGE_LYRICS else pager.scrollToPage(PAGE_LYRICS); com.sonora.player.ui.DeepLink.target.value = null }
             "queue" -> { sheet = Sheet.QUEUE; com.sonora.player.ui.DeepLink.target.value = null }
         }
     }
@@ -268,7 +272,8 @@ fun NowPlayingScreen(
     // while one is open. On the cover only the seek wave listens, and it needs just the bass and beat.
     val sheetOpen = sheet != Sheet.NONE
     val live = rememberLiveAudio(state.isPlaying && !sheetOpen && awake) {
-        landscape || pager.currentPage + pager.currentPageOffsetFraction > 0.01f
+        // The record page, like the cover, only has the seek wave listening.
+        landscape || pager.currentPage + pager.currentPageOffsetFraction > PAGE_RECORD + 0.01f
     }
     val fallback = listOf(Color(0xFF6D5BD0), Color(0xFF2B2250), Color(0xFFB2537A), Color(0xFF3A6EA5))
     val colors by rememberArtPalette(state.artUri, fallback)
@@ -387,7 +392,7 @@ fun NowPlayingScreen(
         // Only drifts while the lyrics page is (partly) on screen and music is playing; on the cover, or paused, it
         // would redraw the whole player every frame for nothing. A 16-second sweep looks the same at ~30 fps.
         val onLyrics by remember(landscape) {
-            androidx.compose.runtime.derivedStateOf { if (landscape) stageLyrics else pager.currentPage + pager.currentPageOffsetFraction > 1.001f }
+            androidx.compose.runtime.derivedStateOf { if (landscape) stageLyrics else pager.currentPage + pager.currentPageOffsetFraction > PAGE_LYRICS - 1 + 0.001f }
         }
         val landLyrics by animateFloatAsState(if (landscape && stageLyrics) 1f else 0f, tween(400), label = "landLyrics")
         val driftClock = remember { androidx.compose.runtime.mutableFloatStateOf(0f) } // 0..2, ping-pong
@@ -408,7 +413,7 @@ fun NowPlayingScreen(
         }
         Box(
             Modifier.fillMaxSize()
-                .graphicsLayer { alpha = if (landscape) landLyrics else (pager.currentPage + pager.currentPageOffsetFraction - 1f).coerceIn(0f, 1f) }
+                .graphicsLayer { alpha = if (landscape) landLyrics else (pager.currentPage + pager.currentPageOffsetFraction - (PAGE_LYRICS - 1)).coerceIn(0f, 1f) }
                 .drawBehind {
                     if (!onLyrics) return@drawBehind
                     val drift = driftClock.floatValue.let { if (it <= 1f) it else 2f - it }
@@ -436,7 +441,7 @@ fun NowPlayingScreen(
         // Portrait: the visualizer spans the whole screen behind the player while its page is showing, fading as you
         // swipe away. Its shape is centred where the page is.
         if (!landscape) {
-            val nearViz by remember { androidx.compose.runtime.derivedStateOf { abs(pager.currentPage + pager.currentPageOffsetFraction - 1f) < 1f } }
+            val nearViz by remember { androidx.compose.runtime.derivedStateOf { abs(pager.currentPage + pager.currentPageOffsetFraction - PAGE_VIZ) < 1f } }
             Box(Modifier.fillMaxSize().onPlaced { vizAnchor.page = it })
             val style = vizStyle
             if (nearViz && style != null) {
@@ -445,7 +450,7 @@ fun NowPlayingScreen(
                 Visualizer(
                     live, colors, style, state.artUri,
                     Modifier.fillMaxSize().graphicsLayer {
-                        alpha = (1f - abs(pager.currentPage + pager.currentPageOffsetFraction - 1f)).coerceIn(0f, 1f)
+                        alpha = (1f - abs(pager.currentPage + pager.currentPageOffsetFraction - PAGE_VIZ)).coerceIn(0f, 1f)
                     },
                     edges = false,
                     focus = focus,
@@ -456,7 +461,7 @@ fun NowPlayingScreen(
             vm, state, live, colors, position, vizStyle, nextViz, song, onCollapse, { base.value },
             sheetOpen = sheetOpen,
             stage = stage,
-            onStage = { stage = it; pendingPage = when (it) { STAGE_LYRICS -> 2; STAGE_VIZ -> 1; else -> -1 } },
+            onStage = { stage = it; pendingPage = when (it) { STAGE_LYRICS -> PAGE_LYRICS; STAGE_VIZ -> PAGE_VIZ; else -> -1 } },
             openSheet = { sheet = it },
         ) else
         Column(
@@ -490,13 +495,20 @@ fun NowPlayingScreen(
                 GlassCircle(L.drawable.lucide_ic_ellipsis, "More") { sheet = Sheet.MORE }
             }
 
-            // ---- Pages: live cover / visualizer / lyrics
+            // ---- Pages: live cover / record / visualizer / lyrics
             HorizontalPager(pager, Modifier.fillMaxWidth().weight(1f), beyondViewportPageCount = 0) { page ->
                 Box(Modifier.fillMaxSize().padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {
                     when (page) {
                         // The live artwork is the backdrop of the whole screen; the cover page just leaves it clear.
-                        0 -> Spacer(Modifier.fillMaxSize())
-                        1 -> Box(Modifier.fillMaxSize()) {
+                        PAGE_COVER -> Spacer(Modifier.fillMaxSize())
+                        // The cover as the label of a still record: the wedge is how far in you are, drag round to seek.
+                        PAGE_RECORD -> RecordPage(
+                            artUri = state.artUri, position = position, durationMs = state.durationMs,
+                            isPlaying = state.isPlaying, colors = colors,
+                            seekable = !com.sonora.player.data.RadioIds.isRadio(state.mediaId),
+                            onSeek = { conn.seekTo(it) }, onToggle = { conn.togglePlay() },
+                        )
+                        PAGE_VIZ -> Box(Modifier.fillMaxSize()) {
                             // Marks where the shape sits (above the style chip); the visualizer itself is drawn across
                             // the whole screen behind the player, so it isn't boxed into this page.
                             Spacer(Modifier.fillMaxSize().padding(top = 16.dp, bottom = 48.dp).onPlaced { vizAnchor.area = it })
@@ -671,8 +683,8 @@ fun NowPlayingScreen(
                         }
                         // ---- Lyrics · output device · sleep (· queue, when there's no bite for it)
                         Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = { scope.launch { pager.quickScrollTo(if (pager.currentPage == 2) 0 else 2) } }) {
-                                LIcon(L.drawable.lucide_ic_mic_vocal, "Lyrics", tint = if (pager.currentPage == 2) White else White.copy(alpha = 0.6f))
+                            IconButton(onClick = { scope.launch { pager.quickScrollTo(if (pager.currentPage == PAGE_LYRICS) PAGE_COVER else PAGE_LYRICS) } }) {
+                                LIcon(L.drawable.lucide_ic_mic_vocal, "Lyrics", tint = if (pager.currentPage == PAGE_LYRICS) White else White.copy(alpha = 0.6f))
                             }
                             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { OutputPill(vm) { sheet = Sheet.OUTPUT } }
                             IconButton(onClick = { sheet = Sheet.SLEEP }) {
@@ -717,7 +729,7 @@ fun NowPlayingScreen(
                 // Keyed to the song: if the track changes while you search, the fields, results and any save start
                 // over for the new song instead of filing the old song's lyrics under it.
                 androidx.compose.runtime.key(song.id) {
-                    LyricsSearchSheet(vm, song, glass) { sheet = Sheet.NONE; scope.launch { pager.quickScrollTo(2) } }
+                    LyricsSearchSheet(vm, song, glass) { sheet = Sheet.NONE; scope.launch { pager.quickScrollTo(PAGE_LYRICS) } }
                 }
             }
             else -> Unit
