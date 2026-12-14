@@ -95,6 +95,8 @@ fun AmbientHeader(
     collapsed: Boolean = false,
     /** Drawn in place of [title]'s plain heading (e.g. [BigTabTitle]); give it `Modifier.weight(1f)`. */
     titleContent: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)? = null,
+    /** Shown over the title row, and folded away with it. */
+    aboveTitle: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit = {},
 ) {
     val weather by vm.weather.collectAsStateWithLifecycle()
@@ -128,6 +130,8 @@ fun AmbientHeader(
                 enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
                 exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut(),
             ) {
+            Column {
+            aboveTitle?.invoke()
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = if (onBack != null) 4.dp else 14.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (titleContent != null) titleContent()
                 else Text(title, style = MaterialTheme.typography.headlineLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -139,6 +143,7 @@ fun AmbientHeader(
                     if (photo != null) Artwork(Uri.parse(photo), Modifier.fillMaxSize(), CircleShape, L.drawable.lucide_ic_circle_user)
                     else LIcon(L.drawable.lucide_ic_settings, "Settings", size = 20.dp)
                 }
+            }
             }
             }
             if (collapsed) androidx.compose.foundation.layout.Spacer(Modifier.height(8.dp))

@@ -124,6 +124,8 @@ fun LibraryScreen(vm: MainViewModel, actions: UiActions) {
         }
         AmbientHeader(
             vm, actions, "Library", collapsed = fold.collapsed,
+            // Your artists' pictures in mixed sizes over the title, folding away with it.
+            aboveTitle = { PortraitStrip(vm, actions) },
             // The tab's name in big type, sliding with the pages; the next tabs wait faintly beside it.
             titleContent = {
                 BigTabTitle(libraryTabs, pager, Modifier.weight(1f).padding(end = 12.dp)) { i -> scope.launch { pager.quickScrollTo(i) } }
@@ -277,6 +279,48 @@ private fun AlbumsTab(vm: MainViewModel, actions: UiActions) {
             }
         }
         items(albums, key = { it.id }) { album -> AlbumCard(album) { actions.album(album.id) } }
+    }
+}
+
+/**
+ * A few of your artists' pictures in mixed sizes, like photos pinned up over Library's title: artists you've liked
+ * first (their own photos), then the phone's artists with the most songs. Tap one to open them. Hidden with fewer
+ * than two pictures.
+ */
+@Composable
+private fun PortraitStrip(vm: MainViewModel, actions: UiActions) {
+    val liked by vm.likedArtists.collectAsStateWithLifecycle()
+    val onPhone by vm.artists.collectAsStateWithLifecycle()
+    val people = remember(liked, onPhone) {
+        val out = ArrayList<Triple<String, Uri, () -> Unit>>()
+        val seen = HashSet<String>()
+        for (a in liked) {
+            val uri = a.artUri?.let(Uri::parse) ?: continue
+            if (seen.add(a.name.lowercase())) out += Triple(a.name, uri) { actions.likedArtist(a) }
+        }
+        for (a in onPhone.sortedByDescending { it.songs.size }) {
+            if (out.size >= 4) break
+            val uri = a.artUri ?: continue
+            if (seen.add(a.name.lowercase())) out += Triple(a.name, uri) { actions.artist(a.name) }
+        }
+        out.take(4)
+    }
+    if (people.size < 2) return
+    val sizes = listOf(92.dp to 118.dp, 108.dp to 152.dp, 78.dp to 84.dp, 64.dp to 112.dp)
+    Row(
+        Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        people.forEachIndexed { i, (name, uri, open) ->
+            val (w, h) = sizes[i]
+            Artwork(
+                uri,
+                Modifier.size(w, h).clip(RoundedCornerShape(6.dp)).clickable(onClickLabel = "Open $name", onClick = open)
+                    .semantics { contentDescription = name },
+                RoundedCornerShape(6.dp), L.drawable.lucide_ic_mic_vocal,
+            )
+        }
     }
 }
 
