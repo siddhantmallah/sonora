@@ -67,6 +67,8 @@ data class AppSettings(
     val breathe: Boolean = true,
     /** The player's seek bar is a ruler you drag under a fixed line (its ticks rise with the bass), not the wave. */
     val rulerSeek: Boolean = false,
+    /** The player is one flat colour from the cover (the cover a card on it), with big buttons to play and skip. */
+    val songColourPlayer: Boolean = false,
     /** Air gestures: wave over the top of the phone to skip, hold a hand there to pause (proximity sensor). */
     val waveControl: Boolean = true,
     // Playback extras
@@ -139,6 +141,7 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
         val musicTint = booleanPreferencesKey("music_tint")
         val breathe = booleanPreferencesKey("breathe")
         val rulerSeek = booleanPreferencesKey("ruler_seek")
+        val songColourPlayer = booleanPreferencesKey("song_colour_player")
         val waveControl = booleanPreferencesKey("wave_control")
         val ytDataSaverWifi = booleanPreferencesKey("yt_data_saver_wifi")
         val crossfadeSec = intPreferencesKey("crossfade_sec")
@@ -191,6 +194,7 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
             musicTint = p[Keys.musicTint] ?: d.musicTint,
             breathe = p[Keys.breathe] ?: d.breathe,
             rulerSeek = p[Keys.rulerSeek] ?: d.rulerSeek,
+            songColourPlayer = p[Keys.songColourPlayer] ?: d.songColourPlayer,
             waveControl = p[Keys.waveControl] ?: d.waveControl,
             ytDataSaverWifi = p[Keys.ytDataSaverWifi] ?: d.ytDataSaverWifi,
             crossfadeSec = p[Keys.crossfadeSec] ?: d.crossfadeSec,

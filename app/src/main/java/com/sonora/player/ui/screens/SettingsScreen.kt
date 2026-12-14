@@ -237,6 +237,11 @@ fun SettingsScreen(vm: MainViewModel, actions: UiActions) {
                     set.set(Keys.rulerSeek, it)
                 }
             }
+            row {
+                IosToggleRow("Song colour player", L.drawable.lucide_ic_palette, IosColors.Blue, s.songColourPlayer, subtitle = "The player turns one flat colour from the song's cover, with big buttons to play and skip") {
+                    set.set(Keys.songColourPlayer, it)
+                }
+            }
         }
 
         IosGroup(

@@ -106,6 +106,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.geometry.Offset
@@ -277,6 +278,9 @@ fun NowPlayingScreen(
     }
     val fallback = listOf(Color(0xFF6D5BD0), Color(0xFF2B2250), Color(0xFFB2537A), Color(0xFF3A6EA5))
     val colors by rememberArtPalette(state.artUri, fallback)
+    // Song colour player: one flat colour from the cover fills the player, the cover is a card on it, and play and
+    // next are big tiles.
+    val songColour = vm.c.settings.state.collectAsStateWithLifecycle().value.songColourPlayer
 
     // Kept as State and only read by the seek bar / lyrics, so ticking doesn't recompose the whole screen.
     // Paused, it still looks every half second, so a seek while paused (a tapped lyric, the notification, the lock
@@ -293,9 +297,12 @@ fun NowPlayingScreen(
     }
 
     // Background tone: the album's darkest colour, deepened so white text always reads.
-    val baseTarget = remember(colors) {
-        val darkest = colors.minBy { it.luminance() }
-        androidx.compose.ui.graphics.lerp(darkest, Color.Black, 0.55f)
+    val baseTarget = remember(colors, songColour) {
+        if (songColour) songFlatColour(colors)
+        else {
+            val darkest = colors.minBy { it.luminance() }
+            androidx.compose.ui.graphics.lerp(darkest, Color.Black, 0.55f)
+        }
     }
     // Kept as State and only read while drawing: the 700 ms fade on a track change then just redraws, instead of
     // recomposing the whole player every frame.
@@ -363,7 +370,8 @@ fun NowPlayingScreen(
       val mixClosed = mixNow == null && (mixReveal.floatValue == 0f || (lastMix?.nextId == state.mediaId && mixReveal.floatValue >= 1f))
       LaunchedEffect(mixClosed) { if (mixClosed) { lastMix = null; mixReveal.floatValue = 0f } }
       Box(Modifier.fillMaxSize().then(if (sheetOpen) Modifier.hazeSource(glass) else Modifier)) {
-        LiveBackdrop(
+        // The song colour player is the flat colour alone (drawn behind everything above); no artwork backdrop.
+        if (!songColour) LiveBackdrop(
             // Once the new song is playing, the old cover stays underneath until the new one's opening has filled.
             if (mix != null && mix.nextId == state.mediaId && mix.fromArt != null) mix.fromArt else state.artUri, state.isPlaying, live, tiltActive = awake && pager.currentPage == 0, base = { base.value }, showCover = !landscape,
             coverAlpha = coverAlpha,
@@ -500,7 +508,7 @@ fun NowPlayingScreen(
                 Box(Modifier.fillMaxSize().padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {
                     when (page) {
                         // The live artwork is the backdrop of the whole screen; the cover page just leaves it clear.
-                        PAGE_COVER -> Spacer(Modifier.fillMaxSize())
+                        PAGE_COVER -> if (songColour) SongColourCover(state.artUri) else Spacer(Modifier.fillMaxSize())
                         // The cover as the label of a still record: the wedge is how far in you are, drag round to seek.
                         PAGE_RECORD -> RecordPage(
                             artUri = state.artUri, position = position, durationMs = state.durationMs,
@@ -595,14 +603,47 @@ fun NowPlayingScreen(
                 // ---- Seek bar + quality badge (Apple puts "Lossless" right under the scrubber)
                 Spacer(Modifier.height(10.dp))
                 SeekBar(position, state.durationMs, state.isPlaying, live, colors, frozen = sheetOpen, isLive = com.sonora.player.data.RadioIds.isRadio(state.mediaId), ruler = vm.c.settings.state.collectAsStateWithLifecycle().value.rulerSeek) { conn.seekTo(it) }
-                if (state.audio.summary != null) {
+                if (songColour) {
+                    // Shuffle and repeat move up beside the quality badge, so play and next get the whole row.
+                    Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(44.dp).bounceClick("Shuffle", White) { conn.toggleShuffle() }, contentAlignment = Alignment.Center) {
+                            LIcon(L.drawable.lucide_ic_shuffle, "Shuffle", tint = if (state.shuffle) White else White.copy(alpha = 0.55f))
+                        }
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                            if (state.audio.summary != null) QualityChip(state) { sheet = Sheet.AUDIO }
+                        }
+                        Box(Modifier.size(44.dp).bounceClick("Repeat", White) { conn.cycleRepeat() }, contentAlignment = Alignment.Center) {
+                            LIcon(
+                                if (state.repeatMode == Player.REPEAT_MODE_ONE) L.drawable.lucide_ic_repeat_1 else L.drawable.lucide_ic_repeat,
+                                "Repeat", tint = if (state.repeatMode != Player.REPEAT_MODE_OFF) White else White.copy(alpha = 0.55f),
+                            )
+                        }
+                    }
+                } else if (state.audio.summary != null) {
                     Box(Modifier.fillMaxWidth().padding(top = 2.dp), contentAlignment = Alignment.Center) {
                         QualityChip(state) { sheet = Sheet.AUDIO }
                     }
                 }
 
                 // ---- Transport
-                Row(
+                if (songColour) Row(
+                    Modifier.fillMaxWidth().padding(vertical = 6.dp).height(84.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    TransportTile("Previous", Modifier.weight(0.7f), onClick = { conn.previous() }) {
+                        LIcon(L.drawable.lucide_ic_skip_back, null, tint = White, size = 30.dp)
+                    }
+                    TransportTile(if (state.isPlaying) "Pause" else "Play", Modifier.weight(1.3f), onClick = { conn.togglePlay() }) {
+                        when {
+                            state.isBuffering -> androidx.compose.material3.CircularProgressIndicator(Modifier.size(30.dp), color = White, strokeWidth = 3.dp)
+                            state.isPlaying -> LIcon(L.drawable.lucide_ic_pause, null, tint = White, size = 40.dp)
+                            else -> LIcon(L.drawable.lucide_ic_play, null, tint = White, size = 40.dp)
+                        }
+                    }
+                    TransportTile("Next", Modifier.weight(1f), onClick = { conn.next() }) {
+                        LIcon(L.drawable.lucide_ic_skip_forward, null, tint = White, size = 36.dp)
+                    }
+                } else Row(
                     Modifier.fillMaxWidth().padding(vertical = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
@@ -995,6 +1036,42 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawRuler(
     val lineH = (if (dragging) 46.dp else 38.dp).toPx()
     drawLine(White, Offset(cx, 0f), Offset(cx, lineH), 2.5.dp.toPx(), StrokeCap.Round)
     drawCircle(White, 3.5.dp.toPx(), Offset(cx, lineH))
+}
+
+/** One big pressable square of the song colour player's transport: a lighter panel of the song's colour. */
+@Composable
+private fun TransportTile(label: String, modifier: Modifier, onClick: () -> Unit, icon: @Composable () -> Unit) {
+    Box(
+        modifier.fillMaxHeight().clip(RoundedCornerShape(14.dp)).background(White.copy(alpha = 0.14f))
+            .bounceClick(label, White, bounded = true, scaleDown = 0.95f, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { icon() }
+}
+
+/** The song colour player's cover page: the still cover as a card on the flat colour. */
+@Composable
+private fun SongColourCover(art: android.net.Uri?) {
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        val side = minOf(maxWidth, maxHeight) * 0.92f
+        Artwork(
+            art,
+            Modifier.size(side).shadow(24.dp, RoundedCornerShape(18.dp), clip = false),
+            RoundedCornerShape(18.dp),
+        )
+    }
+}
+
+/**
+ * The song colour player's one colour: the cover's most colourful shade, deepened until white text reads on it
+ * (4.5:1), or a soft graphite for black-and-white covers.
+ */
+private fun songFlatColour(colors: List<Color>): Color {
+    fun chroma(c: Color) = maxOf(c.red, c.green, c.blue) - minOf(c.red, c.green, c.blue)
+    val best = colors.maxByOrNull(::chroma)
+    var c = if (best == null || chroma(best) < 0.15f) Color(0xFF3B3D42) else best
+    var i = 0
+    while (c.luminance() > 0.18f && i < 12) { c = androidx.compose.ui.graphics.lerp(c, Color.Black, 0.12f); i++ }
+    return c
 }
 
 private fun smooth01(v: Float): Float {
