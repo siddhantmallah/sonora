@@ -96,6 +96,7 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
     val songs by vm.songs.collectAsStateWithLifecycle()
     val playlists by vm.playlists.collectAsStateWithLifecycle()
     val likedArtists by vm.likedArtists.collectAsStateWithLifecycle()
+    val likedSongs by vm.likedTracks.collectAsStateWithLifecycle()
     val account by vm.ytAccount.collectAsStateWithLifecycle()
     val signedIn by vm.ytSignedIn.collectAsStateWithLifecycle()
     val online by vm.online.collectAsStateWithLifecycle()
@@ -233,7 +234,7 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
             },
             state = list, contentPadding = PaddingValues(bottom = com.sonora.player.ui.components.bottomBarSpace()),
         ) {
-            // ---- Sky hero: greeting, time, weather, air quality and Sky Mix; the sky follows the real sun.
+            // ---- Sky hero: the greeting, then tiles for the weather, the air, Sky Mix, Liked and Drive; the sky follows the real sun.
             item(key = "sky") {
                 SkyBanner(
                     weather = weather,
@@ -249,6 +250,7 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
                     onSkyMix = { label, query -> vm.playSkyMix(label, query) },
                     onLiked = actions::liked,
                     onDrive = actions::drive,
+                    likedCount = likedSongs.size,
                     // Drawn above the rows below it, so its sunlight can spill over them.
                     modifier = Modifier.zIndex(1f),
                 )

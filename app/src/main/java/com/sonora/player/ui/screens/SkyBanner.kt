@@ -2,7 +2,6 @@ package com.sonora.player.ui.screens
 
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import com.sonora.player.ui.fluid.gooPiece
 import androidx.compose.ui.preferredFrameRate
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
@@ -60,6 +59,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.foundation.layout.fillMaxHeight
+import com.sonora.player.ui.components.bounceClick
 import com.sonora.player.R
 import com.sonora.player.data.Sky
 import com.sonora.player.data.Weather
@@ -455,10 +458,10 @@ private object SkyAssets {
 }
 
 /** Height of the sky hero below the status bar. */
-val SKY_HERO_HEIGHT = 284.dp
+val SKY_HERO_HEIGHT = 436.dp
 
-/** The hero sideways (phones held sideways, open foldables): one row of glass under the greeting. */
-val SKY_HERO_HEIGHT_WIDE = 176.dp
+/** The hero sideways (phones held sideways, open foldables): one row of tiles under the greeting. */
+val SKY_HERO_HEIGHT_WIDE = 250.dp
 
 /** The colour the sky settles into at its bottom: the page carries it on from there. */
 fun skyFloor(now: Long, weather: Weather?): Color = skyWash(now, weather)
@@ -519,6 +522,8 @@ fun SkyBanner(
     /** Round glass shortcuts beside Sky Mix: your liked songs, and Driving mode (null hides it). */
     onLiked: (() -> Unit)? = null,
     onDrive: (() -> Unit)? = null,
+    /** How many songs you've liked, shown on the Liked tile. */
+    likedCount: Int? = null,
     modifier: Modifier = Modifier,
 ) {
     val realNow by produceState(System.currentTimeMillis()) {
@@ -649,27 +654,31 @@ fun SkyBanner(
                 ),
             ),
         )
-        Column(Modifier.fillMaxSize().padding(start = 20.dp, end = 16.dp, top = topInset + 14.dp, bottom = if (wide) 22.dp else 44.dp)) {
-            Row(verticalAlignment = Alignment.Top) {
+        Column(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = topInset + 14.dp, bottom = if (wide) 18.dp else 20.dp)) {
+            // ---- The greeting in big type with a thin cut through it; your name, the time and the date under it.
+            Row(Modifier.padding(start = 4.dp), verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            "${phase.greeting}${firstName?.let { ", $it" } ?: ""}",
-                            color = Color.White, style = MaterialTheme.typography.headlineSmall.copy(shadow = SkyTextShadow),
-                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        PhaseGlyph(phase, (weather?.cloudFraction ?: 0f) >= 0.6f, Modifier.size(26.dp))
-                    }
                     Text(
-                        (if (previewSteps > 0) "Preview · " else "") +
-                            DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(now)) + " · " +
+                        phase.greeting.replace(' ', '\n'), color = Color.White,
+                        style = MaterialTheme.typography.displaySmall.copy(
+                            fontWeight = FontWeight.Black, fontSize = 40.sp, lineHeight = 38.sp, letterSpacing = (-1.2).sp, shadow = SkyTextShadow,
+                        ),
+                        maxLines = 2, modifier = Modifier.skyCut(38.sp),
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        listOfNotNull(
+                            firstName,
+                            (if (previewSteps > 0) "Preview " else "") + DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(now)),
                             java.text.SimpleDateFormat("EEEE, d MMMM", java.util.Locale.getDefault()).format(Date(now)),
+                        ).joinToString(" · "),
                         color = Color.White.copy(alpha = 0.88f), style = MaterialTheme.typography.bodySmall.copy(shadow = SkyTextShadow),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Box(
-                    Modifier.size(36.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.18f)).clickable(onClick = onAvatar),
+                    Modifier.size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.18f))
+                        .clickable(onClickLabel = "Open settings", onClick = onAvatar),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (avatar != null) Artwork(Uri.parse(avatar), Modifier.fillMaxSize(), CircleShape, L.drawable.lucide_ic_circle_user)
@@ -677,99 +686,195 @@ fun SkyBanner(
                 }
             }
             Spacer(Modifier.weight(1f))
-            val weatherBlock: @Composable (Modifier) -> Unit = { m ->
-                // Weather and air quality: lit glass on the sky, one liquid. The air-quality bubble pours out of the
-                // weather capsule when Home appears, and both lean towards a hand held over the phone.
-                val weatherGoo = com.sonora.player.ui.fluid.rememberGoo()
-                com.sonora.player.ui.fluid.GooGroup(weatherGoo, Color.White, m, alpha = 0.16f, softness = 9.dp, rim = 0.55f) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        if (weather != null) {
-                            Row(
-                                Modifier.weight(1f, fill = false).gooPiece(weatherGoo, "weather", 26.dp).padding(start = 10.dp, end = 16.dp, top = 5.dp, bottom = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                WeatherGlyph(weather.kind, isNight, Modifier.size(34.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    "${weather.tempC.toInt()}°", color = Color.White,
-                                    style = MaterialTheme.typography.headlineLarge.copy(shadow = SkyTextShadow), fontWeight = FontWeight.Light,
-                                    maxLines = 1, softWrap = false,
-                                )
-                                Spacer(Modifier.width(10.dp))
-                                Column {
-                                    Text(weather.kind.label, color = Color.White, style = MaterialTheme.typography.labelLarge.copy(shadow = SkyTextShadow), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    val second = listOfNotNull(
-                                        weather.place?.substringBefore(','),
-                                        if (isNight) "${(moon.illumination * 100).toInt()}% moon" else null,
-                                    ).joinToString(" · ")
-                                    if (second.isNotBlank()) Text(second, color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelMedium.copy(shadow = SkyTextShadow), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
-                        } else if (!hasLocation) {
-                            Row(
-                                Modifier.gooPiece(weatherGoo, "weather", 22.dp).clip(RoundedCornerShape(50)).clickable(onClick = onEnableWeather)
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                com.sonora.player.ui.components.LIcon(L.drawable.lucide_ic_map_pin, null, tint = Color.White, size = 16.dp)
-                                Spacer(Modifier.width(8.dp))
-                                Text("Show local weather", color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                        weather?.aqi?.let {
-                            AqiBubble(it, Modifier.padding(start = 10.dp).gooPiece(weatherGoo, "aqi", 26.dp, pourFrom = "weather", delayMs = 250, pressable = false))
-                        }
-                    }
+            // ---- The tiles: weather and air side by side, Sky Mix across, then Liked and Drive. Flat colour, big numbers.
+            val gap = 6.dp
+            val weatherTile: @Composable (Modifier) -> Unit = { m ->
+                if (weather != null) WeatherTile(weather, isNight, if (isNight) "${(moon.illumination * 100).toInt()}% moon" else null, m)
+                else if (!hasLocation) TileBox(Color(0xFF141A3E), "Show local weather", onEnableWeather, m) {
+                    com.sonora.player.ui.components.LIcon(L.drawable.lucide_ic_map_pin, null, tint = Color.White, size = 22.dp)
+                    Spacer(Modifier.weight(1f))
+                    Text("Show local weather", color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("Weather, air and a mix for your sky", color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.labelMedium)
                 }
             }
-            val mixBlock: @Composable (Modifier) -> Unit = { m ->
-                // Sky Mix (one tap for music that fits this exact moment), your liked songs (a heart that beats) and
-                // Driving mode (a car on the road): one piece of lit liquid glass. The round buttons pour out of the
-                // Sky Mix pill when Home appears, and a pressed piece swells into its neighbours.
-                val mixGoo = com.sonora.player.ui.fluid.rememberGoo()
-                com.sonora.player.ui.fluid.GooGroup(mixGoo, Color.White, m, alpha = 0.18f, softness = 8.dp, rim = 0.6f) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Row(
-                        Modifier.weight(1f, fill = false).gooPiece(mixGoo, "mix", 26.dp).clip(RoundedCornerShape(50))
-                            .clickable(
-                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null,
-                                onClickLabel = "Play Sky Mix",
-                            ) { onSkyMix(skyLabel, skyQuery) }.padding(start = 6.dp, end = 18.dp, top = 6.dp, bottom = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(Modifier.size(40.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) {
-                            com.sonora.player.ui.components.LIcon(L.drawable.lucide_ic_play, null, tint = Color.Black, size = 16.dp, modifier = Modifier.padding(start = 2.dp))
-                        }
-                        Spacer(Modifier.width(10.dp))
-                        Column {
-                            Text("Sky Mix", color = Color.White, style = MaterialTheme.typography.labelLarge.copy(shadow = SkyTextShadow), fontWeight = FontWeight.Bold, maxLines = 1)
-                            Text(skyLabel, color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelMedium.copy(shadow = SkyTextShadow), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                    Row(Modifier.padding(start = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        onLiked?.let {
-                            SkyRoundButton("Liked songs", it, Modifier.gooPiece(mixGoo, "liked", 26.dp, pourFrom = "mix", delayMs = 150)) {
-                                com.sonora.player.ui.fluid.BeatingHeart(40.dp)
-                            }
-                        }
-                        onDrive?.let {
-                            SkyRoundButton("Driving mode", it, Modifier.gooPiece(mixGoo, "drive", 26.dp, pourFrom = if (onLiked != null) "liked" else "mix", delayMs = 330)) {
-                                com.sonora.player.ui.fluid.DrivingCar(52.dp)
-                            }
-                        }
-                    }
+            val airTile: (@Composable (Modifier) -> Unit)? = weather?.aqi?.let { aqi -> { m -> AirTile(aqi, m) } }
+            val mixTile: @Composable (Modifier) -> Unit = { m -> SkyMixTile(skyLabel, m) { onSkyMix(skyLabel, skyQuery) } }
+            val likedTile: (@Composable (Modifier) -> Unit)? = onLiked?.let { open -> { m -> LikedTile(likedCount, open, m) } }
+            val driveTile: (@Composable (Modifier) -> Unit)? = onDrive?.let { open -> { m -> DriveTile(open, m) } }
+            val showWeather = weather != null || !hasLocation
+            if (wide) Row(Modifier.fillMaxWidth().height(112.dp), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                if (showWeather) weatherTile(Modifier.weight(1f).fillMaxHeight())
+                airTile?.invoke(Modifier.weight(1f).fillMaxHeight())
+                mixTile(Modifier.weight(1.6f).fillMaxHeight())
+                if (likedTile != null || driveTile != null) Column(Modifier.weight(0.9f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(gap)) {
+                    likedTile?.invoke(Modifier.fillMaxWidth().weight(1f))
+                    driveTile?.invoke(Modifier.fillMaxWidth().weight(1f))
                 }
+            } else Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
+                if (showWeather || airTile != null) Row(Modifier.fillMaxWidth().height(132.dp), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    if (showWeather) weatherTile(Modifier.weight(1f).fillMaxHeight())
+                    airTile?.invoke(Modifier.weight(1f).fillMaxHeight())
+                }
+                mixTile(Modifier.fillMaxWidth().height(76.dp))
+                if (likedTile != null || driveTile != null) Row(Modifier.fillMaxWidth().height(60.dp), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    likedTile?.invoke(Modifier.weight(1f).fillMaxHeight())
+                    driveTile?.invoke(Modifier.weight(1f).fillMaxHeight())
                 }
             }
-            if (wide) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                weatherBlock(Modifier.weight(1f))
-                Spacer(Modifier.width(16.dp))
-                mixBlock(Modifier.weight(1f))
-            } else {
-                weatherBlock(Modifier.fillMaxWidth())
-                Spacer(Modifier.height(10.dp))
-                mixBlock(Modifier.fillMaxWidth())
+        }
+    }
+}
+
+/** A thin slanted cut through big type, so the sky shows through it (the Library title's cut, on Home). */
+private fun Modifier.skyCut(lineHeight: androidx.compose.ui.unit.TextUnit): Modifier = this
+    .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        // Through the middle of the first line's letters (as on the artist deck's names).
+        val y = lineHeight.toPx() * 0.5f
+        rotate(-3f) {
+            drawRect(
+                Color.Black, androidx.compose.ui.geometry.Offset(-12f, y), androidx.compose.ui.geometry.Size(size.width + 24f, 3.dp.toPx()),
+                blendMode = androidx.compose.ui.graphics.BlendMode.DstOut,
+            )
+        }
+    }
+
+private val TileShape = RoundedCornerShape(10.dp)
+
+/** One flat, pressable tile of the sky hero. */
+@Composable
+private fun TileBox(bg: Color, label: String, onClick: (() -> Unit)?, modifier: Modifier, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    Column(
+        modifier.clip(TileShape).background(bg)
+            .then(if (onClick != null) Modifier.bounceClick(label, bounded = true, scaleDown = 0.96f, shape = TileShape, onClick = onClick) else Modifier)
+            .semantics(mergeDescendants = true) { contentDescription = label }
+            .padding(12.dp),
+        content = content,
+    )
+}
+
+/** The weather tile: the sky's own colour, what it's doing, and the temperature in big type. */
+@Composable
+private fun WeatherTile(weather: Weather, night: Boolean, moonLine: String?, modifier: Modifier) {
+    val (bg, ink) = when {
+        weather.kind == Sky.STORM -> Color(0xFF2B2F45) to Color(0xFFE4E7FF)
+        weather.kind == Sky.RAIN || weather.kind == Sky.DRIZZLE -> Color(0xFF2F5D74) to Color(0xFFDFF4FF)
+        weather.kind == Sky.SNOW -> Color(0xFFDDE7F0) to Color(0xFF14202B)
+        night -> Color(0xFF141A3E) to Color(0xFFDFE4FF)
+        weather.kind == Sky.CLOUDY || weather.kind == Sky.FOG -> Color(0xFF5E6A7A) to Color(0xFFF1F4F8)
+        else -> Color(0xFFF0B84A) to Color(0xFF2A1A00)
+    }
+    val line = listOfNotNull(weather.place?.substringBefore(','), moonLine).joinToString(" · ")
+    TileBox(bg, "Weather: ${weather.kind.label}, ${weather.tempC.toInt()} degrees", null, modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(weather.kind.label, color = ink, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            WeatherGlyph(weather.kind, night, Modifier.size(26.dp))
+        }
+        Spacer(Modifier.weight(1f))
+        Text(
+            "${weather.tempC.toInt()}°", color = ink, maxLines = 1, softWrap = false,
+            style = MaterialTheme.typography.displayLarge.copy(fontWeight = FontWeight.Black, fontSize = 58.sp, lineHeight = 56.sp, letterSpacing = (-2).sp),
+        )
+        if (line.isNotBlank()) Text(line, color = ink.copy(alpha = 0.78f), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** Air quality: the tile takes the colour of the band the air is in; the number big, the bar shows where it sits. */
+@Composable
+private fun AirTile(aqi: Int, modifier: Modifier) {
+    val bg = when {
+        aqi <= 50 -> Color(0xFF8FD49C)
+        aqi <= 100 -> Color(0xFFF2D55A)
+        aqi <= 150 -> Color(0xFFF0A14A)
+        aqi <= 200 -> Color(0xFFF07A6C)
+        aqi <= 300 -> Color(0xFFC48AD8)
+        else -> Color(0xFFC07A8C)
+    }
+    val ink = Color(0xFF111111)
+    val at = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(aqi) { at.animateTo((aqi / 300f).coerceIn(0.02f, 1f), androidx.compose.animation.core.tween(1100, 300, androidx.compose.animation.core.FastOutSlowInEasing)) }
+    TileBox(bg, "Air quality $aqi, ${aqiLabel(aqi)}", null, modifier) {
+        Text("Air quality", color = ink.copy(alpha = 0.75f), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Spacer(Modifier.weight(1f))
+        Text(
+            "$aqi", color = ink, maxLines = 1, softWrap = false,
+            style = MaterialTheme.typography.displayLarge.copy(fontWeight = FontWeight.Black, fontSize = 46.sp, lineHeight = 46.sp, letterSpacing = (-1.6).sp),
+        )
+        Text(aqiLabel(aqi), color = ink, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(8.dp))
+        // The five bands, and a mark where today's air sits on them.
+        androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(12.dp)) {
+            val bands = listOf(Color(0xFF3FAE5A), Color(0xFFE8C33A), Color(0xFFE08A2C), Color(0xFFD0443A), Color(0xFF8A3FA8))
+            val g = 2.dp.toPx()
+            val w = (size.width - g * (bands.size - 1)) / bands.size
+            val h = 5.dp.toPx()
+            val top = (size.height - h) / 2f
+            bands.forEachIndexed { i, c ->
+                drawRoundRect(c, androidx.compose.ui.geometry.Offset(i * (w + g), top), androidx.compose.ui.geometry.Size(w, h), androidx.compose.ui.geometry.CornerRadius(h / 2))
             }
+            val x = (size.width * at.value).coerceIn(2.dp.toPx(), size.width - 2.dp.toPx())
+            drawRoundRect(ink, androidx.compose.ui.geometry.Offset(x - 2.dp.toPx(), 0f), androidx.compose.ui.geometry.Size(4.dp.toPx(), size.height), androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))
+        }
+    }
+}
+
+/** Sky Mix across the hero: what this sky sounds like, one tap away. */
+@Composable
+private fun SkyMixTile(skyLabel: String, modifier: Modifier, onPlay: () -> Unit) {
+    val ink = Color(0xFF16123A)
+    Row(
+        modifier.clip(TileShape).background(Color(0xFFE9E4FF))
+            .bounceClick("Play Sky Mix, $skyLabel", bounded = true, scaleDown = 0.97f, shape = TileShape, onClick = onPlay)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // Two covers, stacked: the sky's colours.
+        Box(Modifier.size(52.dp)) {
+            Box(Modifier.size(38.dp).clip(RoundedCornerShape(5.dp)).background(Brush.linearGradient(listOf(Color(0xFF2B2F6B), Color(0xFF8A6BD1)))))
+            Box(
+                Modifier.align(Alignment.BottomEnd).size(38.dp).clip(RoundedCornerShape(5.dp))
+                    .background(Brush.linearGradient(listOf(Color(0xFFE0644F), Color(0xFFF0B84A)))),
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                "Sky Mix", color = ink, maxLines = 1,
+                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Black, letterSpacing = (-0.8).sp),
+            )
+            Text(skyLabel, color = ink.copy(alpha = 0.7f), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Box(Modifier.size(48.dp).clip(CircleShape).background(ink), contentAlignment = Alignment.Center) {
+            com.sonora.player.ui.components.LIcon(L.drawable.lucide_ic_play, null, tint = Color.White, size = 18.dp, modifier = Modifier.padding(start = 2.dp))
+        }
+    }
+}
+
+@Composable
+private fun LikedTile(count: Int?, onClick: () -> Unit, modifier: Modifier) {
+    TileBox(Color(0xFFD4243F), if (count != null) "Liked songs, $count" else "Liked songs", onClick, modifier) {
+        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            com.sonora.player.ui.components.LIcon(L.drawable.lucide_ic_heart, null, tint = Color.White, size = 22.dp)
+            Spacer(Modifier.width(10.dp))
+            Text("Liked", color = Color.White, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            if (count != null && count > 0) Text(
+                "%,d".format(count), color = Color.White, maxLines = 1,
+                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Black, letterSpacing = (-0.8).sp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun DriveTile(onClick: () -> Unit, modifier: Modifier) {
+    val ink = Color(0xFF111111)
+    TileBox(Color(0xFFF4F2EE), "Driving mode", onClick, modifier) {
+        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            com.sonora.player.ui.components.LIcon(L.drawable.lucide_ic_car, null, tint = ink, size = 22.dp)
+            Spacer(Modifier.width(10.dp))
+            Text("Drive", color = ink, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text("Big controls", color = ink.copy(alpha = 0.6f), style = MaterialTheme.typography.labelMedium, maxLines = 1)
         }
     }
 }
@@ -919,55 +1024,3 @@ private fun PhaseGlyph(phase: Phase, cloudy: Boolean, modifier: Modifier) {
 
 /** A faint shadow under the sky's white text, like iOS weather. */
 private val SkyTextShadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.28f), androidx.compose.ui.geometry.Offset(0f, 1.5f), 6f)
-
-/** A round button on the sky, holding a live icon; its glass is painted by the liquid group it sits in (see GooGroup). */
-@Composable
-private fun SkyRoundButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Box(
-        modifier.size(52.dp).clip(CircleShape).clickable(
-            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null,
-            role = androidx.compose.ui.semantics.Role.Button, onClickLabel = label, onClick = onClick,
-        ).semantics { contentDescription = label },
-        contentAlignment = Alignment.Center,
-    ) { content() }
-}
-
-/**
- * Air quality as a small gauge: a ring that fills (in the colour of the band the air is in) as the AQI climbs,
- * the number in the middle and what it means beside it. Its glass is painted by the weather's liquid group.
- */
-@Composable
-private fun AqiBubble(aqi: Int, modifier: Modifier) {
-    val dot = when {
-        aqi <= 50 -> Color(0xFF34C759)
-        aqi <= 100 -> Color(0xFFFFCC00)
-        aqi <= 150 -> Color(0xFFFF9500)
-        aqi <= 200 -> Color(0xFFFF3B30)
-        aqi <= 300 -> Color(0xFFAF52DE)
-        else -> Color(0xFF8E2C48)
-    }
-    val fill = remember { androidx.compose.animation.core.Animatable(0f) }
-    LaunchedEffect(aqi) { fill.animateTo((aqi / 300f).coerceIn(0.04f, 1f), androidx.compose.animation.core.tween(1100, 300, androidx.compose.animation.core.FastOutSlowInEasing)) }
-    Row(
-        modifier.padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 6.dp)
-            .semantics(mergeDescendants = true) { contentDescription = "Air quality $aqi, ${aqiLabel(aqi)}" },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) {
-            androidx.compose.foundation.Canvas(Modifier.size(38.dp)) {
-                val st = 3.5.dp.toPx()
-                val inset = st / 2f
-                val arcSize = androidx.compose.ui.geometry.Size(size.width - st, size.height - st)
-                val tl = androidx.compose.ui.geometry.Offset(inset, inset)
-                drawArc(Color.White.copy(alpha = 0.22f), 135f, 270f, false, tl, arcSize, style = androidx.compose.ui.graphics.drawscope.Stroke(st, cap = androidx.compose.ui.graphics.StrokeCap.Round))
-                drawArc(dot, 135f, 270f * fill.value, false, tl, arcSize, style = androidx.compose.ui.graphics.drawscope.Stroke(st, cap = androidx.compose.ui.graphics.StrokeCap.Round))
-            }
-            Text("$aqi", color = Color.White, style = MaterialTheme.typography.labelMedium.copy(shadow = SkyTextShadow), fontWeight = FontWeight.Bold, maxLines = 1)
-        }
-        Spacer(Modifier.width(8.dp))
-        Column {
-            Text("Air quality", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelSmall.copy(shadow = SkyTextShadow), maxLines = 1)
-            Text(aqiLabel(aqi), color = Color.White, style = MaterialTheme.typography.labelLarge.copy(shadow = SkyTextShadow), fontWeight = FontWeight.SemiBold, maxLines = 1)
-        }
-    }
-}
