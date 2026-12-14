@@ -61,6 +61,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -257,6 +259,9 @@ private fun SongsTab(vm: MainViewModel, actions: UiActions) {
 private fun AlbumsTab(vm: MainViewModel, actions: UiActions) {
     if (rememberNoLocalMusic(vm)) { OnlineAlbumsTab(vm, actions); return }
     val albums by vm.albums.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val setWall: (Boolean) -> Unit = { vm.c.settings.set(SettingsRepository.Keys.albumWall, it) }
+    if (settings.albumWall) { AlbumWall(albums, actions, setWall) { AlbumsHero(vm, albums) }; return }
     LazyVerticalGrid(
         GridCells.Adaptive(150.dp),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 0.dp, bottom = com.sonora.player.ui.components.bottomBarSpace(16.dp)),
@@ -264,21 +269,144 @@ private fun AlbumsTab(vm: MainViewModel, actions: UiActions) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
-        item(key = "hero", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
-            run {
-                TabHero(inset = 0.dp, 
-                    arts = albums.shuffled(java.util.Random(albums.size.toLong())).take(6).map { it.artUri },
-                    label = "ON THIS PHONE", big = "${albums.size}", unit = if (albums.size == 1) "album" else "albums",
-                    line = "${albums.map { it.artist }.distinct().size} artists · ${albums.sumOf { it.songs.size }} songs",
-                    primary = "Play a random album" to { albums.randomOrNull()?.let { vm.play(it.songs) } }, primaryIcon = L.drawable.lucide_ic_disc_3,
-                    secondary = "Shuffle all" to { vm.shuffle(albums.flatMap { it.songs }) }, secondaryIcon = L.drawable.lucide_ic_shuffle,
-                )
+        item(key = "hero", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) { AlbumsHero(vm, albums) }
+        item(key = "all-h", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+            Row(Modifier.padding(top = 12.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("All albums", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                WallGridSwitch(wall = false, setWall)
             }
         }
-        item(key = "all-h", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
-            Text("All albums", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 12.dp, bottom = 2.dp))
-        }
         items(albums, key = { it.id }) { album -> AlbumCard(album) { actions.album(album.id) } }
+    }
+}
+
+@Composable
+private fun AlbumsHero(vm: MainViewModel, albums: List<com.sonora.player.data.Album>) {
+    TabHero(inset = 0.dp,
+        arts = albums.shuffled(java.util.Random(albums.size.toLong())).take(6).map { it.artUri },
+        label = "ON THIS PHONE", big = "${albums.size}", unit = if (albums.size == 1) "album" else "albums",
+        line = "${albums.map { it.artist }.distinct().size} artists · ${albums.sumOf { it.songs.size }} songs",
+        primary = "Play a random album" to { albums.randomOrNull()?.let { vm.play(it.songs) } }, primaryIcon = L.drawable.lucide_ic_disc_3,
+        secondary = "Shuffle all" to { vm.shuffle(albums.flatMap { it.songs }) }, secondaryIcon = L.drawable.lucide_ic_shuffle,
+    )
+}
+
+/** Wall (covers in mixed sizes) or Grid (even covers with names): Albums' two looks, remembered. */
+@Composable
+private fun WallGridSwitch(wall: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        listOf(true to "Wall", false to "Grid").forEach { (v, label) ->
+            val sel = v == wall
+            Text(
+                label, style = MaterialTheme.typography.labelLarge,
+                color = if (sel) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.clip(RoundedCornerShape(50))
+                    .background(if (sel) MaterialTheme.colorScheme.onSurface else Color.Transparent)
+                    .clickable(onClickLabel = "Show albums as a $label".lowercase().replaceFirstChar { it.uppercase() }) { onChange(v) }
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+            )
+        }
+    }
+}
+
+/** One spot on the album wall: an album's cover, or the tile that goes off to find more music. */
+private sealed interface WallTile {
+    data class Cover(val album: com.sonora.player.data.Album) : WallTile
+    data object FindMusic : WallTile
+}
+
+/**
+ * Albums as a wall of covers in mixed sizes, like a shelf of records: blocks of five on a four-column grid, a big
+ * square, tall and wide covers among small ones, the pattern turning from block to block. Covers only (each says
+ * its album and artist to TalkBack); the last tile finds more music. Built a block at a time as you scroll.
+ */
+@Composable
+private fun AlbumWall(
+    albums: List<com.sonora.player.data.Album>,
+    actions: UiActions,
+    setWall: (Boolean) -> Unit,
+    hero: @Composable () -> Unit,
+) {
+    val tiles = remember(albums) { albums.map { WallTile.Cover(it) } + WallTile.FindMusic }
+    val blocks = remember(tiles) { tiles.chunked(5) }
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = com.sonora.player.ui.components.bottomBarSpace(16.dp)),
+        verticalArrangement = Arrangement.spacedBy(WALL_GAP),
+    ) {
+        item(key = "hero") { hero() }
+        item(key = "all-h") {
+            Row(Modifier.padding(top = 12.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("All albums", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                WallGridSwitch(wall = true, setWall)
+            }
+        }
+        itemsIndexed(blocks, key = { i, _ -> "wall-$i" }) { i, block -> WallBlock(block, i, actions) }
+    }
+}
+
+private val WALL_GAP = 6.dp
+
+@Composable
+private fun WallBlock(block: List<WallTile>, index: Int, actions: UiActions) {
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val u = (maxWidth - WALL_GAP * 3) / 4
+        val two = u * 2 + WALL_GAP
+        @Composable fun tile(i: Int, w: androidx.compose.ui.unit.Dp, h: androidx.compose.ui.unit.Dp) {
+            val t = block.getOrNull(i)
+            if (t == null) Spacer(Modifier.size(w, h)) else WallTileView(t, Modifier.size(w, h), actions)
+        }
+        @Composable fun quad(from: Int) {
+            Column(verticalArrangement = Arrangement.spacedBy(WALL_GAP)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(WALL_GAP)) { tile(from, u, u); tile(from + 1, u, u) }
+                Row(horizontalArrangement = Arrangement.spacedBy(WALL_GAP)) { tile(from + 2, u, u); tile(from + 3, u, u) }
+            }
+        }
+        // A short last block is just small covers, in rows of four.
+        if (block.size < 5) {
+            Row(horizontalArrangement = Arrangement.spacedBy(WALL_GAP)) { for (i in block.indices) tile(i, u, u) }
+            return@BoxWithConstraints
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(WALL_GAP)) {
+            when (index % 4) {
+                0 -> { tile(0, two, two); quad(1) }
+                2 -> { quad(0); tile(4, two, two) }
+                else -> {
+                    tile(0, u, two)
+                    Column(verticalArrangement = Arrangement.spacedBy(WALL_GAP)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(WALL_GAP)) { tile(1, u, u); tile(2, u, u) }
+                        tile(3, two, u)
+                    }
+                    tile(4, u, two)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WallTileView(t: WallTile, modifier: Modifier, actions: UiActions) {
+    val shape = RoundedCornerShape(6.dp)
+    when (t) {
+        is WallTile.Cover -> Artwork(
+            t.album.artUri,
+            modifier.clip(shape).clickable(onClickLabel = "Open album") { actions.album(t.album.id) }
+                .semantics { contentDescription = "${t.album.title}, ${t.album.artist}" },
+            shape, L.drawable.lucide_ic_disc_3,
+        )
+        WallTile.FindMusic -> Column(
+            modifier.clip(shape).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f))
+                .clickable(onClick = actions::searchYouTube).padding(10.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Box(Modifier.size(22.dp).clip(RoundedCornerShape(5.dp)).background(MaterialTheme.colorScheme.surface), contentAlignment = Alignment.Center) {
+                LIcon(L.drawable.lucide_ic_plus, null, tint = MaterialTheme.colorScheme.onSurface, size = 16.dp)
+            }
+            Text("Find music", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.surface, maxLines = 2)
+        }
     }
 }
 
