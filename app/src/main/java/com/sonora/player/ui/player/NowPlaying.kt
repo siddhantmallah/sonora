@@ -325,9 +325,42 @@ fun NowPlayingScreen(
     ) {
       // Recording the player for the glass to blur costs an extra full-screen pass every frame, so it only happens
       // while a glass sheet is actually open.
+      // Smart mix blending into the next song: its cover opens over this one, in step with the mix. It stays over the
+      // new song's own cover until the mix is over (the same picture), so the hand-back never flickers. A mix that's
+      // called off closes again.
+      val mixNow by com.sonora.player.playback.MixState.now.collectAsStateWithLifecycle()
+      var lastMix by remember { mutableStateOf<com.sonora.player.playback.MixMoment?>(null) }
+      LaunchedEffect(mixNow) { mixNow?.let { lastMix = it } }
+      // The new song's cover stays drawn over until its opening has filled the screen, even once the mixer is done.
+      val mix = (mixNow ?: lastMix)?.takeIf { it.fromId == state.mediaId || it.nextId == state.mediaId }
+      // Where the mix is, worked out every frame from the mixer's last report and how fast it moves (the reports come
+      // in steps), then eased a little so a correction never jumps. A called-off mix closes gently.
+      val mixReveal = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+      val mixLatest by androidx.compose.runtime.rememberUpdatedState(mixNow)
+      val mixDone by androidx.compose.runtime.rememberUpdatedState(lastMix?.nextId == state.mediaId)
+      LaunchedEffect(mixNow != null) {
+          var last = 0L
+          // Running: where the mix is. Over: all the way open if it came through (the new song is playing), else shut.
+          fun goal(): Float = mixLatest?.progressAt(android.os.SystemClock.elapsedRealtime()) ?: if (mixDone) 1f else 0f
+          while (mixLatest != null || kotlin.math.abs(goal() - mixReveal.floatValue) > 0.001f) {
+              androidx.compose.runtime.withFrameNanos { now ->
+                  val dt = if (last == 0L) 0.016f else ((now - last) / 1e9f).coerceAtMost(0.05f)
+                  last = now
+                  val k = when { mixLatest != null -> 18f; mixDone -> 7f; else -> 4f }
+                  val eased = mixReveal.floatValue + (goal() - mixReveal.floatValue) * (1f - kotlin.math.exp(-k * dt))
+                  // While the mix runs the opening only grows: a late report can't pull it back.
+                  mixReveal.floatValue = if (mixLatest != null) maxOf(mixReveal.floatValue, eased) else eased
+              }
+          }
+          mixReveal.floatValue = goal()
+      }
+      // Shut, or open all the way on the new song (whose own cover is underneath, the same picture): done with it.
+      val mixClosed = mixNow == null && (mixReveal.floatValue == 0f || (lastMix?.nextId == state.mediaId && mixReveal.floatValue >= 1f))
+      LaunchedEffect(mixClosed) { if (mixClosed) { lastMix = null; mixReveal.floatValue = 0f } }
       Box(Modifier.fillMaxSize().then(if (sheetOpen) Modifier.hazeSource(glass) else Modifier)) {
         LiveBackdrop(
-            state.artUri, state.isPlaying, live, tiltActive = awake && pager.currentPage == 0, base = { base.value }, showCover = !landscape,
+            // Once the new song is playing, the old cover stays underneath until the new one's opening has filled.
+            if (mix != null && mix.nextId == state.mediaId && mix.fromArt != null) mix.fromArt else state.artUri, state.isPlaying, live, tiltActive = awake && pager.currentPage == 0, base = { base.value }, showCover = !landscape,
             coverAlpha = coverAlpha,
             coverShift = deckShift,
             // Hidden, nobody can push the deck: don't load the neighbours' covers on every song change.
@@ -336,6 +369,8 @@ fun NowPlayingScreen(
             prevIsStation = awake && com.sonora.player.data.RadioIds.isRadio(trackSwipe.prevEntry?.mediaId),
             nextIsStation = awake && com.sonora.player.data.RadioIds.isRadio(trackSwipe.nextEntry?.mediaId),
             overCover = { if (com.sonora.player.BuildConfig.YOUTUBE) VideoArtLayer(vm, state, active = awake && pager.currentPage == 0 && !sheetOpen) },
+            mixArt = if (awake && !com.sonora.player.data.RadioIds.isRadio(state.mediaId)) mix?.nextArt else null,
+            mixReveal = { mixReveal.floatValue },
         )
         // Visualizer / lyrics pages dim the artwork progressively as you swipe to them.
         // A station's logo is a light tile in the middle of the screen, not full-bleed art: any of it showing through

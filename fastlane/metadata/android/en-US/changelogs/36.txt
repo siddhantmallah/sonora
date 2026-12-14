@@ -1,0 +1,2 @@
+• Smart mix: the next song's cover opens out from the middle of the current one as the songs blend, with a ring in its colours that moves with the beat.
+• Mini player: a shorter progress line that stays clear of the play button.

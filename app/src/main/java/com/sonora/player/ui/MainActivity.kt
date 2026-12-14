@@ -1401,8 +1401,10 @@ private fun NowPlayingRow(state: PlayerState, connection: PlayerConnection, onOp
         }
         }
         // Between the song and the tabs: the song's progress, a wave in the artwork's colours that flows with the music.
+        // It runs under the title, from the text to the skip button, and stops short of the play button's bite.
         com.sonora.player.ui.components.MiniWaveLine(
-            smooth, palette, state.isPlaying, Modifier.fillMaxWidth().padding(horizontal = 14.dp).height(8.dp),
+            smooth, palette, state.isPlaying,
+            Modifier.fillMaxWidth().padding(start = 64.dp, end = if (inBite) 70.dp else 8.dp).height(8.dp),
         )
     }
 }

@@ -114,7 +114,14 @@ fun MiniWaveLine(
         val x = size.width * p.coerceIn(0f, 1f)
         val gap = 3.dp.toPx()
         val stroke = 2.5.dp.toPx()
-        if (x + gap < size.width) drawLine(track, Offset(x + gap, y), Offset(size.width, y), 2.dp.toPx(), StrokeCap.Round)
+        // What's left: a calm line that fades out at its end instead of stopping hard.
+        if (x + gap < size.width) drawLine(
+            Brush.horizontalGradient(
+                0f to track, (1f - 28.dp.toPx() / size.width).coerceIn(0f, 1f) to track, 1f to track.copy(alpha = 0f),
+                startX = 0f, endX = size.width,
+            ),
+            Offset(x + gap, y), Offset(size.width, y), 2.dp.toPx(), StrokeCap.Round,
+        )
         val end = x - gap
         if (end > 1f) {
             val level = if (pulse.enabled) pulse.level.floatValue else 0f

@@ -18,6 +18,15 @@ object WhatsNew {
 
     private val playReleases: List<Release> = listOf(
         Release(
+            "1.9.2", "14 Dec 2026", "Covers that mix too",
+            new = listOf(
+                Item("Smart mix, on the cover", "As Smart mix blends into the next song, its cover opens out from the middle of the one playing, edged with a ring in its colours that moves with the beat. It fills the screen as the new song takes over."),
+            ),
+            fixed = listOf(
+                Item("Mini player", "The progress line under the song is shorter, runs from the title to the skip button and fades out, clear of the play button."),
+            ),
+        ),
+        Release(
             "1.9.1", "14 Dec 2026", "Plays only when you say so",
             new = emptyList(),
             fixed = listOf(
@@ -61,6 +70,15 @@ object WhatsNew {
     )
 
     private val fullReleases: List<Release> = listOf(
+        Release(
+            "1.9.2", "14 Dec 2026", "Covers that mix too",
+            new = listOf(
+                Item("Smart mix, on the cover", "As Smart mix blends into the next song, its cover opens out from the middle of the one playing, edged with a ring in its colours that moves with the beat. It fills the screen as the new song takes over."),
+            ),
+            fixed = listOf(
+                Item("Mini player", "The progress line under the song is shorter, runs from the title to the skip button and fades out, clear of the play button."),
+            ),
+        ),
         Release(
             "1.9.1", "14 Dec 2026", "Plays only when you say so",
             new = emptyList(),

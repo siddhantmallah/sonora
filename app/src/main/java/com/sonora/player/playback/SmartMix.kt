@@ -148,6 +148,21 @@ class MixEqProcessor(private val p: MixParams) : BaseAudioProcessor() {
 }
 
 /**
+ * A Smart mix in progress, for the player's cover: the song going out, the one coming in (with its cover) and how far
+ * the mix had got, 0..1, at [at] (SystemClock.elapsedRealtime), moving on by [perMs] each millisecond (0 while
+ * paused; 1 from the hand-back until the mix is over). The player projects it forward every frame, so it moves
+ * smoothly however often this is updated.
+ */
+data class MixMoment(val fromId: String, val nextId: String, val nextArt: Uri?, val progress: Float, val at: Long = 0L, val perMs: Float = 0f, val fromArt: Uri? = null) {
+    fun progressAt(now: Long): Float = (progress + (now - at).coerceAtLeast(0L) * perMs).coerceIn(0f, 1f)
+}
+
+/** What Smart mix is doing right now (null: no mix). The player and the service share a process. */
+object MixState {
+    val now = kotlinx.coroutines.flow.MutableStateFlow<MixMoment?>(null)
+}
+
+/**
  * Radioly's mixer, a two-deck auto-DJ that listens before it mixes.
  *
  * About a minute and a half before a song ends, it decodes the song's last 45 seconds and the next song's first 40
@@ -239,6 +254,7 @@ class SmartMixer(
     val deckPlaying: Boolean get() = deck?.isPlaying == true
 
     fun release() {
+        MixState.now.value = null
         job?.cancel()
         listening?.cancel()
         deck?.release(); deck = null
@@ -485,6 +501,7 @@ class SmartMixer(
         if (d.playbackState == Player.STATE_ENDED) return finish()
 
         val t = ((mp - p.outStartMs).toFloat() / p.lengthMs).coerceIn(0f, 1f)
+        if (deckStarted) show(t, if (main.isPlaying) main.playbackParameters.speed / p.lengthMs else 0f)
         val f = MixPlanner.frame(p.style, t)
         // Loudness: the old song eases down to meet the new one at the start, the new one eases back up to its own
         // level over the second half (so the main player takes it over at full volume).
@@ -519,8 +536,26 @@ class SmartMixer(
         stageStarted = System.currentTimeMillis()
         phase = Phase.HANDBACK
         android.util.Log.i(TAG, "mix done: handing the new song back to the main player")
+        // The old song can end before the mix had planned to: the cover's opening finishes from wherever it is, over
+        // a moment, rather than jumping.
+        MixState.now.value?.let { m ->
+            val now = android.os.SystemClock.elapsedRealtime()
+            val at = m.progressAt(now)
+            MixState.now.value = m.copy(progress = at, at = now, perMs = (1f - at) / 900f)
+        }
         selfSeek = true
         if (main.currentMediaItemIndex != mixIndex) main.seekTo(mixIndex, at) else main.seekTo(at)
+    }
+
+    /** Tells the player how far the mix has got, and how fast it's moving. */
+    private fun show(t: Float, perMs: Float) {
+        val cur = MixState.now.value
+        // The player's position moves in steps: only a new step (or a pause) is news.
+        if (cur != null && cur.progress == t && (cur.perMs == 0f) == (perMs == 0f)) return
+        val next = runCatching { main.getMediaItemAt(mixIndex) }.getOrNull() ?: return
+        val from = cur?.fromId ?: main.currentMediaItem?.mediaId ?: return
+        val fromArt = if (cur != null) cur.fromArt else main.currentMediaItem?.mediaMetadata?.artworkUri
+        MixState.now.value = MixMoment(from, next.mediaId, next.mediaMetadata.artworkUri, t, android.os.SystemClock.elapsedRealtime(), perMs, fromArt)
     }
 
     /**
@@ -600,6 +635,7 @@ class SmartMixer(
     }
 
     private fun disarm() {
+        MixState.now.value = null
         deck?.let { it.stop(); it.clearMediaItems() }
         deckEq?.let { it.lowShelfDb = 0f; it.highPassHz = 0f }
         mainEq.lowShelfDb = 0f; mainEq.highPassHz = 0f
@@ -609,6 +645,7 @@ class SmartMixer(
     }
 
     private fun finish(restoreSpeed: Boolean = true) {
+        MixState.now.value = null
         deck?.let { it.stop(); it.clearMediaItems() }
         deckEq?.let { it.lowShelfDb = 0f; it.highPassHz = 0f }
         mainEq.lowShelfDb = 0f; mainEq.highPassHz = 0f

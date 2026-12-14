@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
@@ -247,6 +248,9 @@ fun LiveBackdrop(
     isStation: Boolean = false,
     prevIsStation: Boolean = false,
     nextIsStation: Boolean = false,
+    /** Smart mix blending into the next song: its cover, and how far the mix has got (0..1). */
+    mixArt: Uri? = null,
+    mixReveal: () -> Float = { 0f },
 ) {
     Box(modifier.fillMaxSize()) {
         // 1) Blurred, oversized copy fills the whole screen with the artwork's colours.
@@ -286,6 +290,7 @@ fun LiveBackdrop(
                 if (isStation) StationArt(uri, Modifier.fillMaxSize()) else Artwork(uri, Modifier.fillMaxSize(), RectangleShape)
                 // Video artwork, when there is one, fades in over the still cover.
                 overCover()
+                if (mixArt != null) MixReveal(mixArt, mixReveal, live)
             }
             // The neighbours wait just off either side and slide in with the swipe.
             if (prevArt != null || prevIsStation) {
@@ -300,6 +305,67 @@ fun LiveBackdrop(
         // 3) Darken the very top so the status bar and page tabs stay readable.
         Box(Modifier.fillMaxWidth().aspectRatio(2.6f).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent))))
     }
+}
+
+/**
+ * Smart mix's cover change. While one song blends into the next, the next one's cover opens out of the middle of the
+ * old one like an iris, in step with the mix: a sliver as the new song creeps in, half the screen when both play
+ * equally loud, the whole cover as the old song leaves. A soft ring of the new cover's colours rides the edge, turns
+ * slowly, and kicks on the beat. Both covers stay still; only the opening moves.
+ */
+@Composable
+private fun MixReveal(art: Uri, reveal: () -> Float, live: LiveAudio) {
+    val colors by rememberArtPalette(art, listOf(Color.White, Color(0xFFB9A7FF)))
+    val ring = remember(colors) {
+        val src = colors.take(4).map { light(it) }.ifEmpty { listOf(Color.White) }
+        src + src.first()
+    }
+    // The opening's centre: the middle of the cover as you see it (its bottom fades into the backdrop).
+    fun center(w: Float, h: Float) = Offset(w / 2f, h * 0.42f)
+    fun radius(w: Float, h: Float, t: Float): Float {
+        val c = center(w, h)
+        val far = kotlin.math.hypot(max(c.x, w - c.x), max(c.y, h - c.y))
+        return easeInOut(t) * far * 1.18f
+    }
+    Artwork(
+        art,
+        Modifier.fillMaxSize()
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                val r = radius(size.width, size.height, reveal())
+                if (r < 1f) return@drawWithContent
+                drawContent()
+                // Feathered edge: solid inside, fading over the outer fifth.
+                drawRect(
+                    Brush.radialGradient(0f to Color.Black, 0.8f to Color.Black, 1f to Color.Transparent, center = center(size.width, size.height), radius = r),
+                    blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+                )
+            },
+        RectangleShape,
+    )
+    Canvas(Modifier.fillMaxSize()) {
+        live.frame.longValue
+        val t = reveal()
+        if (t <= 0.001f || t >= 0.999f) return@Canvas
+        val c = center(size.width, size.height)
+        val r = radius(size.width, size.height, t) * 0.9f
+        if (r < 2f) return@Canvas
+        // Brightest mid-mix, gone at either end (and well before the opening fills, so no arc lingers on the cover).
+        val a = sin(PI.toFloat() * t) * (1f - easeInOut((t - 0.72f) / 0.18f))
+        val beat = live.analyzer.beat
+        rotate(t * 220f, c) {
+            // A wide soft glow, then the bright ring on it.
+            drawCircle(Brush.sweepGradient(ring, c), r, c, alpha = 0.22f * a, style = Stroke((22.dp + 14.dp * beat).toPx()))
+            drawCircle(Brush.sweepGradient(ring, c), r, c, alpha = 0.9f * a, style = Stroke((2.5.dp + 3.dp * beat).toPx()))
+        }
+        // A faint echo just inside, like a ripple.
+        drawCircle(Color.White, r * 0.86f, c, alpha = 0.18f * a * (0.6f + beat), style = Stroke(1.5.dp.toPx()))
+    }
+}
+
+private fun easeInOut(t: Float): Float {
+    val x = t.coerceIn(0f, 1f)
+    return x * x * (3f - 2f * x)
 }
 
 /**
