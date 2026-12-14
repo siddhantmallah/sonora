@@ -103,12 +103,12 @@ import kotlin.math.roundToInt
 import com.composables.icons.lucide.R as L
 
 /** The two colours an artist's card is painted in, from the cover of the song of theirs you play most. */
-private data class CardColours(val bg: Color, val ink: Color)
+internal data class CardColours(val bg: Color, val ink: Color)
 
-private val FallbackCard = CardColours(Color(0xFF3B3D42), Color(0xFFE9E9EC))
+internal val FallbackCard = CardColours(Color(0xFF3B3D42), Color(0xFFE9E9EC))
 
 @Composable
-private fun rememberCardColours(art: String?): CardColours {
+internal fun rememberCardColours(art: String?): CardColours {
     val palette by rememberArtPalette(art?.let(Uri::parse), emptyList())
     return remember(palette) {
         fun chroma(c: Color) = maxOf(c.red, c.green, c.blue) - minOf(c.red, c.green, c.blue)

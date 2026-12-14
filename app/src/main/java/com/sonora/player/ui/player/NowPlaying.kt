@@ -395,55 +395,16 @@ fun NowPlayingScreen(
                 // Near-black stage so the neon visualizer pops (the lyrics page paints its own sky on top).
                 .drawBehind { drawRect(androidx.compose.ui.graphics.lerp(base.value, Color.Black, 0.8f).copy(alpha = stageAlpha)) },
         )
-        // The lyrics page gets its own Home-style "sky": the album's colours as a slowly drifting gradient that replaces
-        // the artwork, so the words always read first (like the hero on Home, but painted from this song).
-        // Only drifts while the lyrics page is (partly) on screen and music is playing; on the cover, or paused, it
-        // would redraw the whole player every frame for nothing. A 16-second sweep looks the same at ~30 fps.
+        // The lyrics page sits on one flat colour taken from the cover, so the words always read first.
         val onLyrics by remember(landscape) {
             androidx.compose.runtime.derivedStateOf { if (landscape) stageLyrics else pager.currentPage + pager.currentPageOffsetFraction > PAGE_LYRICS - 1 + 0.001f }
         }
         val landLyrics by animateFloatAsState(if (landscape && stageLyrics) 1f else 0f, tween(400), label = "landLyrics")
-        val driftClock = remember { androidx.compose.runtime.mutableFloatStateOf(0f) } // 0..2, ping-pong
-        LaunchedEffect(onLyrics, state.isPlaying, sheetOpen, awake) {
-            if (!awake) return@LaunchedEffect
-            if (!onLyrics || !state.isPlaying || sheetOpen) return@LaunchedEffect
-            var last = System.nanoTime()
-            while (true) {
-                delay(33)
-                val now = System.nanoTime()
-                driftClock.floatValue = (driftClock.floatValue + (now - last) / 16e9f) % 2f
-                last = now
-            }
-        }
-        val skyColors = remember(colors) {
-            val sorted = colors.sortedByDescending { c -> maxOf(c.red, c.green, c.blue) - minOf(c.red, c.green, c.blue) }
-            sorted.take(3).map { androidx.compose.ui.graphics.lerp(it, Color.Black, 0.40f) }.let { if (it.size > 1) it else it + baseTarget }
-        }
+        val lyricsColour by androidx.compose.animation.animateColorAsState(remember(colors) { songFlatColour(colors) }, tween(700), label = "lyricsColour")
         Box(
             Modifier.fillMaxSize()
                 .graphicsLayer { alpha = if (landscape) landLyrics else (pager.currentPage + pager.currentPageOffsetFraction - (PAGE_LYRICS - 1)).coerceIn(0f, 1f) }
-                .drawBehind {
-                    if (!onLyrics) return@drawBehind
-                    val drift = driftClock.floatValue.let { if (it <= 1f) it else 2f - it }
-                    drawRect(
-                        androidx.compose.ui.graphics.Brush.linearGradient(
-                            skyColors,
-                            start = androidx.compose.ui.geometry.Offset(size.width * drift, 0f),
-                            end = androidx.compose.ui.geometry.Offset(size.width * (1f - drift), size.height),
-                        ),
-                    )
-                    // A soft glow drifting across, like the light in Home's sky.
-                    drawCircle(
-                        androidx.compose.ui.graphics.Brush.radialGradient(
-                            listOf(skyColors.first().copy(alpha = 0.55f), Color.Transparent),
-                            center = androidx.compose.ui.geometry.Offset(size.width * (0.2f + 0.6f * drift), size.height * 0.3f),
-                            radius = size.width * 0.9f,
-                        ),
-                        radius = size.width * 0.9f,
-                        center = androidx.compose.ui.geometry.Offset(size.width * (0.2f + 0.6f * drift), size.height * 0.3f),
-                    )
-                    drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.10f), Color.Black.copy(alpha = 0.45f))))
-                },
+                .drawBehind { if (onLyrics) drawRect(lyricsColour) },
         )
 
         // Portrait: the visualizer spans the whole screen behind the player while its page is showing, fading as you
@@ -1301,12 +1262,16 @@ private fun LyricsPanel(vm: MainViewModel, song: Song, positionState: androidx.c
                         val active = i == current
                         val distance = if (current < 0) i + 1 else abs(i - current)
                         val seek = { userScrolledAt = 0L; vm.c.playerConnection.seekTo((line.timeMs - lyrics.offsetMs).coerceAtLeast(0)) }
+                        val rest by animateFloatAsState(if (active) 1f else LYRIC_REST_SCALE, tween(350), label = "lyric-scale")
                         val mod = Modifier.fillMaxWidth()
                             // Fades out near the top and bottom of the list, by where the line sits. Alpha is applied
                             // straight to the line's drawing (no extra layer), and only re-read when it scrolls.
+                            // Lines not being sung shrink towards their left edge.
                             .graphicsLayer {
                                 compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
                                 alpha = list.edgeFade(i + 1)
+                                scaleX = rest; scaleY = rest
+                                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
                             }
                             .then(
                                 // Depth: lines further from the one being sung soften a little.
@@ -1365,11 +1330,14 @@ private fun androidx.compose.foundation.lazy.LazyListState.edgeFade(index: Int):
 private var autoScrolling = false
 
 private val LyricStyle = androidx.compose.ui.text.TextStyle(
-    fontSize = androidx.compose.ui.unit.TextUnit(30f, androidx.compose.ui.unit.TextUnitType.Sp),
+    fontSize = androidx.compose.ui.unit.TextUnit(34f, androidx.compose.ui.unit.TextUnitType.Sp),
     lineHeight = androidx.compose.ui.unit.TextUnit(37f, androidx.compose.ui.unit.TextUnitType.Sp),
-    fontWeight = FontWeight.Bold,
-    letterSpacing = androidx.compose.ui.unit.TextUnit(-0.4f, androidx.compose.ui.unit.TextUnitType.Sp),
+    fontWeight = FontWeight.Black,
+    letterSpacing = androidx.compose.ui.unit.TextUnit(-1f, androidx.compose.ui.unit.TextUnitType.Sp),
 )
+
+/** Lines that aren't being sung are drawn this much smaller (from their left edge), so the sung one stands out. */
+private const val LYRIC_REST_SCALE = 0.8f
 
 private val PlainLyricStyle = androidx.compose.ui.text.TextStyle(
     fontSize = androidx.compose.ui.unit.TextUnit(22f, androidx.compose.ui.unit.TextUnitType.Sp),
@@ -1764,7 +1732,7 @@ private fun androidx.compose.foundation.layout.BoxScope.QueueSheet(vm: MainViewM
     val queue = remember(state.queue) { mutableStateListOf(*state.queue.toTypedArray()) }
     val canReorder = !state.shuffle
     val currentPos = queue.indexOfFirst { it.index == state.currentIndex }
-    val reorder = rememberDragReorder(64.dp) { from, to ->
+    val reorder = rememberDragReorder(QueueRowH) { from, to ->
         // Positions are queue-wide; never drop a song above the one that's playing.
         val target = to.coerceAtLeast(currentPos + 1)
         if (target == from) return@rememberDragReorder
@@ -1781,7 +1749,16 @@ private fun androidx.compose.foundation.layout.BoxScope.QueueSheet(vm: MainViewM
     // Scrollable: sideways (or with large text) the header alone can be taller than the screen, which left the
     // up-next list no room at all. The list keeps its own bounded height inside.
     GlassSheet(haze, onDismiss) {
-        // ---- Hero: the song that's playing, big, like Home's cards.
+        // ---- "Up next" in big type with a cut, and how many songs are waiting.
+        Row(Modifier.padding(bottom = 14.dp), verticalAlignment = Alignment.Bottom) {
+            com.sonora.player.ui.screens.BigTitle("Up next", Modifier.weight(1f, fill = false), size = 48f, color = White)
+            Spacer(Modifier.width(12.dp))
+            Text(
+                when (upcoming) { 0 -> "nothing queued"; 1 -> "1 song"; else -> "$upcoming songs" },
+                style = MaterialTheme.typography.titleMedium, color = dim, modifier = Modifier.padding(bottom = 6.dp),
+            )
+        }
+        // ---- The song that's playing, big, like Home's cards.
         Row(verticalAlignment = Alignment.CenterVertically) {
             Artwork(
                 state.artUri,
@@ -1837,53 +1814,54 @@ private fun androidx.compose.foundation.layout.BoxScope.QueueSheet(vm: MainViewM
             }
         }
 
-        // ---- Up next: big title, then the list (drag to reorder, ✕ to remove).
-        Text(
-            if (upcoming == 1) "Up next · 1 song" else "Up next · $upcoming songs",
-            style = MaterialTheme.typography.titleLarge, color = White, modifier = Modifier.padding(top = 20.dp, bottom = 8.dp),
-        )
+        // ---- Up next: each song a strip in its cover's colour, numbered big (drag to reorder, ✕ to remove).
+        Spacer(Modifier.height(20.dp))
         if (upcoming == 0) {
             Text(
                 "Nothing queued. Autoplay keeps the music going with similar songs.",
                 style = MaterialTheme.typography.bodyMedium, color = dim, modifier = Modifier.padding(bottom = 8.dp),
             )
         } else {
-            val textStart = 12.dp + (if (canReorder) 36.dp else 0.dp) + 44.dp + 12.dp
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp).glassGroup()) {
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 440.dp)) {
                 items(upcoming, key = { i -> queue[currentPos + 1 + i].let { "${it.index}-${it.mediaId}" } }) { i ->
                     val pos = currentPos + 1 + i
                     val entry = queue[pos]
-                    val last = pos == queue.lastIndex
-                    Row(
-                        reorder.rowModifier(pos).height(64.dp).fillMaxWidth()
-                            .drawBehind {
-                                if (!last) drawLine(
-                                    White.copy(alpha = 0.10f), androidx.compose.ui.geometry.Offset(textStart.toPx(), size.height),
-                                    androidx.compose.ui.geometry.Offset(size.width, size.height), 0.5.dp.toPx(),
-                                )
+                    val c = com.sonora.player.ui.screens.rememberCardColours(entry.artUri?.toString())
+                    // One fixed height per row (the strip plus its gap), which dragging to reorder relies on.
+                    Box(reorder.rowModifier(pos).height(QueueRowH).fillMaxWidth().padding(vertical = 3.dp)) {
+                        Row(
+                            Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)).background(c.bg)
+                                .clickable(onClickLabel = "Play ${entry.title}") { conn.skipTo(entry.index) }
+                                .padding(start = if (canReorder) 0.dp else 12.dp, end = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (canReorder) {
+                                Box(Modifier.width(40.dp).fillMaxHeight().dragHandle(reorder, pos, queue.size), contentAlignment = Alignment.Center) {
+                                    LIcon(L.drawable.lucide_ic_grip_vertical, "Drag ${entry.title}", size = 18.dp, tint = c.ink.copy(alpha = 0.6f))
+                                }
                             }
-                            .clickable { conn.skipTo(entry.index) }
-                            .padding(start = if (canReorder) 0.dp else 12.dp, end = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (canReorder) {
-                            Box(Modifier.width(48.dp).fillMaxHeight().dragHandle(reorder, pos, queue.size), contentAlignment = Alignment.Center) {
-                                LIcon(L.drawable.lucide_ic_grip_vertical, "Drag", size = 18.dp, tint = White.copy(alpha = 0.45f))
+                            Text(
+                                "${i + 1}", color = c.ink.copy(alpha = 0.55f), maxLines = 1, softWrap = false, modifier = Modifier.width(46.dp),
+                                style = MaterialTheme.typography.displaySmall.copy(
+                                    fontWeight = FontWeight.Black, fontSize = 30.sp, lineHeight = 30.sp, letterSpacing = (-1.2).sp,
+                                ),
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(entry.title, maxLines = 1, overflow = TextOverflow.Ellipsis, color = c.ink, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                                Text(entry.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = c.ink.copy(alpha = 0.7f))
                             }
+                            Artwork(entry.artUri, Modifier.size(40.dp), RoundedCornerShape(6.dp))
+                            IconButton(onClick = { conn.remove(entry.index) }) { LIcon(L.drawable.lucide_ic_x, "Remove ${entry.title}", size = 18.dp, tint = c.ink.copy(alpha = 0.6f)) }
                         }
-                        Artwork(entry.artUri, Modifier.size(44.dp), RoundedCornerShape(7.dp))
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(entry.title, maxLines = 1, overflow = TextOverflow.Ellipsis, color = White, style = MaterialTheme.typography.bodyLarge)
-                            Text(entry.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = dim)
-                        }
-                        IconButton(onClick = { conn.remove(entry.index) }) { LIcon(L.drawable.lucide_ic_x, "Remove", size = 18.dp, tint = White.copy(alpha = 0.5f)) }
                     }
                 }
             }
         }
     }
 }
+
+/** Height of one Up next row: a 64 dp strip and the gap under it. */
+private val QueueRowH = 70.dp
 
 /** A small glass circle button for the player's top bar. */
 @Composable
