@@ -96,3 +96,34 @@ fun BigTabTitle(titles: List<String>, pager: PagerState, modifier: Modifier = Mo
         }
     }
 }
+
+/**
+ * One title in big display type with the same thin slanted cut through it (a real gap, so what's behind shows):
+ * for pages that aren't tabbed, like Search, Up next and an artist's page. [size] is the font size in sp.
+ */
+@Composable
+fun BigTitle(text: String, modifier: Modifier = Modifier, size: Float = 56f, color: Color = MaterialTheme.colorScheme.onBackground, maxLines: Int = 1) {
+    Text(
+        text, color = color, maxLines = maxLines, softWrap = maxLines > 1,
+        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        style = MaterialTheme.typography.displayLarge.copy(
+            fontSize = size.sp, fontWeight = FontWeight.Black, letterSpacing = (-0.035f * size).sp, lineHeight = (0.98f * size).sp,
+        ),
+        modifier = modifier.bigCut(size).semantics { heading() },
+    )
+}
+
+/** The slanted cut big titles carry, through the middle of the first line's letters. */
+fun Modifier.bigCut(sizeSp: Float, thickness: Float = 0.065f): Modifier = this
+    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        val line = sizeSp.sp.toPx() * 0.98f
+        rotate(-2f) {
+            drawRect(
+                Color.Black, Offset(-12f, line * 0.46f),
+                Size(size.width + 24f, (line * thickness).coerceAtLeast(3.dp.toPx())),
+                blendMode = BlendMode.DstOut,
+            )
+        }
+    }

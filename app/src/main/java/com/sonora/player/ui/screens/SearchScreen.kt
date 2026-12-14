@@ -68,6 +68,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.graphics.Color as C
 import com.sonora.player.youtube.YtPage
 import com.sonora.player.youtube.YtSearchFilter
@@ -168,7 +170,10 @@ fun SearchScreen(vm: MainViewModel, actions: UiActions) {
 
     val fold = rememberHeaderCollapse()
     Column(Modifier.fillMaxSize().nestedScroll(fold)) {
-        AmbientHeader(vm, actions, "Search", collapsed = fold.collapsed) {
+        AmbientHeader(
+            vm, actions, "Search", collapsed = fold.collapsed,
+            titleContent = { BigTitle("Search", Modifier.weight(1f).padding(end = 12.dp)) },
+        ) {
             SearchField(
                 query, onChange = { query = it; if (it.isBlank()) submitted = "" },
                 onSubmit = { submit(query) }, onFocus = { focused = it },
@@ -255,7 +260,7 @@ private fun SearchField(query: String, onChange: (String) -> Unit, onSubmit: () 
             Spacer(Modifier.width(8.dp))
             Box(Modifier.weight(1f)) {
                 if (query.isEmpty()) {
-                    Text("Songs, artists, albums, lyrics", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+                    Text("Songs, artists, albums, lyrics…", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
                 }
                 androidx.compose.foundation.text.BasicTextField(
                     value = query, onValueChange = onChange, singleLine = true,
@@ -322,16 +327,22 @@ private fun SearchHome(vm: MainViewModel, actions: UiActions, history: SearchHis
             item {
                 SectionHeader("Recent") { com.sonora.player.ui.components.AppButton(small = true, solid = false, onClick = history::clear) { Text("Clear") } }
             }
-            items(history.items.take(6), key = { "h-$it" }) { q ->
-                Row(
-                    Modifier.fillMaxWidth().height(46.dp).clickable { onQuery(q) }.padding(start = 20.dp, end = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+            // Recent searches as chips: tap to search again, hold to forget one.
+            item(key = "recent") {
+                @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                androidx.compose.foundation.layout.FlowRow(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    LIcon(L.drawable.lucide_ic_history, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, size = 18.dp)
-                    Spacer(Modifier.width(14.dp))
-                    Text(q, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    Box(Modifier.size(36.dp).clip(CircleShape).clickable { history.remove(q) }, contentAlignment = Alignment.Center) {
-                        LIcon(L.drawable.lucide_ic_x, "Remove", tint = MaterialTheme.colorScheme.onSurfaceVariant, size = 16.dp)
+                    history.items.take(8).forEach { q ->
+                        Text(
+                            q, style = MaterialTheme.typography.labelLarge, maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 220.dp).clip(RoundedCornerShape(50))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .combinedClickable(onClickLabel = "Search $q", onLongClickLabel = "Remove from recent", onLongClick = { history.remove(q) }) { onQuery(q) }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                        )
                     }
                 }
             }
@@ -395,17 +406,22 @@ private fun SearchHome(vm: MainViewModel, actions: UiActions, history: SearchHis
             val tabActive = com.sonora.player.ui.fluid.LocalTabActive.current
             LaunchedEffect(tabActive) { if (tabActive && com.sonora.player.BuildConfig.YOUTUBE) vm.loadMoods(moods.map { Triple(it.name, it.query, it.personal) }) }
         }
-        items(moods.chunked(moodCols)) { row ->
+        // Mood tiles in staggered columns of mixed heights, like a wall of posters.
+        item(key = "moods") {
             Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { m ->
-                    val card = moodCards[m.name]
-                    MoodTile(m, card, Modifier.weight(1f)) {
-                        // Open the mood's best playlist; otherwise search for it. The Play build tunes in a station for it.
-                        if (!com.sonora.player.BuildConfig.YOUTUBE) vm.playSkyMix(m.name, m.query)
-                        else card?.playlistId?.let { actions.yt(it) } ?: onQuery(m.query)
+                repeat(moodCols) { c ->
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        moods.filterIndexed { i, _ -> i % moodCols == c }.forEachIndexed { r, m ->
+                            val card = moodCards[m.name]
+                            val tall = (r + c) % 2 == 0
+                            MoodTile(m, card, Modifier.fillMaxWidth().height(if (tall) 168.dp else 118.dp)) {
+                                // Open the mood's best playlist; otherwise search for it. The Play build tunes in a station for it.
+                                if (!com.sonora.player.BuildConfig.YOUTUBE) vm.playSkyMix(m.name, m.query)
+                                else card?.playlistId?.let { actions.yt(it) } ?: onQuery(m.query)
+                            }
+                        }
                     }
                 }
-                repeat(moodCols - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }
@@ -432,12 +448,11 @@ private fun BrowseCard(title: String, subtitle: String, icon: Int, modifier: Mod
 private fun MoodTile(m: Mood, card: com.sonora.player.ui.MoodCard?, modifier: Modifier, onClick: () -> Unit) {
     val base = C(m.color)
     Box(
-        modifier.height(124.dp).flowing().liquidPress().clip(RoundedCornerShape(12.dp))
-            .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(base, androidx.compose.ui.graphics.lerp(base, C.Black, 0.35f))))
-            .clickable(onClick = onClick),
+        modifier.flowing().liquidPress().clip(RoundedCornerShape(12.dp)).background(base)
+            .clickable(onClickLabel = "Open ${m.name}", onClick = onClick),
     ) {
         // Covers: up to three, overlapping, top-right.
-        Box(Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 10.dp).size(width = 96.dp, height = 62.dp)) {
+        Box(Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 10.dp).size(width = 96.dp, height = 62.dp).graphicsLayer { rotationZ = 4f }) {
             val covers = card?.covers.orEmpty()
             if (covers.isEmpty()) {
                 repeat(3) { i ->
@@ -462,7 +477,7 @@ private fun MoodTile(m: Mood, card: com.sonora.player.ui.MoodCard?, modifier: Mo
             }
         }
         Column(Modifier.align(Alignment.BottomStart).padding(start = 12.dp, end = 10.dp, bottom = 10.dp)) {
-            Text(m.name, color = C.White, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+            BigTitle(m.name, size = 28f, color = C.White)
             Text(
                 card?.artists?.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: " ",
                 color = C.White.copy(alpha = 0.82f), style = MaterialTheme.typography.labelSmall,
