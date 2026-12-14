@@ -98,16 +98,17 @@ body[data-when="night"]     { --grade: brightness(.4) saturate(.8) hue-rotate(12
   margin-left: calc(var(--cover) / -2);
   padding: 0; border: 0; border-radius: 6px; background: #17161f;
   cursor: pointer;
-  transform-style: preserve-3d; backface-visibility: hidden;
+  backface-visibility: hidden;
   will-change: transform;
-  -webkit-box-reflect: below 3px linear-gradient(transparent 62%, rgba(255,255,255,.22));
   box-shadow: 0 30px 60px -20px rgba(0,0,0,.7);
 }
+/* Only the covers near the front are mirrored: a reflection per cover across the whole shelf was a big part of
+   what made it lag, and the far ones are too dark and too covered to see it. */
+.fc.refl { -webkit-box-reflect: below 3px linear-gradient(transparent 62%, rgba(255,255,255,.22)); }
 .fc img { width: 100%; height: 100%; object-fit: cover; border-radius: 6px; pointer-events: none; -webkit-user-drag: none; }
-.fc::after {
-  content: ""; position: absolute; inset: 0; border-radius: 6px; pointer-events: none;
-  background: rgba(0,0,0,var(--shade, 0));
-}
+/* The darkening of covers to the side. Its own layer that only changes opacity, so moving the shelf never repaints
+   a cover (a colour set per frame repainted every one of them, every frame). */
+.fc-shade { position: absolute; inset: 0; border-radius: 6px; pointer-events: none; background: #000; opacity: 0; will-change: opacity; }
 .fc img.gone, .card-art img.gone, .np-art img.gone { opacity: 0; }
 .fc, .card-art { background: linear-gradient(150deg, color-mix(in srgb, var(--accent) 30%, #1a1924), #101017 70%); }
 .np-art img { width: 100%; height: 100%; object-fit: cover; }

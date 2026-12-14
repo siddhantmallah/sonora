@@ -675,7 +675,8 @@ addEventListener('keydown', e => {
  * window is wide. */
 
 const flowEl = $('flow'), trackEl = $('flowTrack');
-const flow = { items: [], pos: 0, target: 0, els: [], raf: 0, drag: null, W: 300, capI: -1, wheel: 0, dragged: false };
+const flow = { items: [], pos: 0, target: 0, els: [], shades: [], raf: 0, drag: null, W: 300, capI: -1, wheel: 0, dragged: false };
+const shadeTag = '<i class="fc-shade"></i>';
 const playIcons = `<span class="fc-play">${IC.play.replace('<svg', '<svg class="i-play"')}${IC.pause.replace('<svg', '<svg class="i-pause"')}</span>`;
 
 const measureFlow = () => {
@@ -697,7 +698,8 @@ const layoutFlow = () => {
     const near = Math.min(a, 1), far = Math.max(0, a - 1);
     e.style.transform = `translate3d(${s * (near * W * .64 + far * W * .26)}px,0,${-(near * W * .6 + far * W * .05)}px) rotateY(${-s * near * 60}deg)`;
     e.style.zIndex = String(200 - Math.round(a * 20));
-    e.style.setProperty('--shade', (near * .38 + far * .06).toFixed(3));
+    const sh = flow.shades[i]; if (sh) sh.style.opacity = (near * .38 + far * .06).toFixed(3);
+    e.classList.toggle('refl', a < 2.5);
     e.style.opacity = a > reach - .5 ? String(clamp(reach + .5 - a, 0, 1)) : ''; // the last ones fade out at the edges
     e.classList.toggle('mid', a < .5);
   }
@@ -710,8 +712,15 @@ const captionFlow = i => {
   $('flowTitle').textContent = t ? t.title : ' ';
   $('flowSub').textContent = t ? `${t.artist} · trending in ${genreName(t.genre)}` : ' ';
   flow.els.forEach((e, k) => e.tabIndex = k === i ? 0 : -1);
-  // Nothing playing: the page takes its colour from the cover in front.
-  if (t && !(cur && (isPlaying() || wantPlay))) { clearTimeout(captionFlow.t); captionFlow.t = setTimeout(() => tintFrom(t.thumb), 180); }
+  // Nothing playing: the page takes its colour from the cover in front, once the shelf comes to rest. (Recolouring
+  // on every cover it passed redrew the whole page and the player bar's blur for 1.2 s each time, mid-swipe.)
+  if (t && !(cur && (isPlaying() || wantPlay))) {
+    clearTimeout(captionFlow.t);
+    captionFlow.t = setTimeout(function settle() {
+      if (flow.raf || flow.drag) { captionFlow.t = setTimeout(settle, 120); return; }
+      if (flow.items[flow.capI] === t) tintFrom(t.thumb);
+    }, 250);
+  }
 };
 const animateFlow = () => {
   if (reduce) { flow.pos = flow.target; layoutFlow(); return; }
@@ -733,8 +742,9 @@ const flowBy = k => { flow.target = Math.round(flow.target) + k; animateFlow(); 
 
 const renderFlow = (items, sweepFrom) => {
   flow.items = items;
-  trackEl.innerHTML = items.map((t, i) => `<button class="fc" data-i="${i}" data-id="${esc(t.uid)}" tabindex="-1" aria-label="${esc(t.title)}, ${esc(t.artist)}">${imgTag(t, t.art, 'draggable="false"')}${playIcons}</button>`).join('');
+  trackEl.innerHTML = items.map((t, i) => `<button class="fc" data-i="${i}" data-id="${esc(t.uid)}" tabindex="-1" aria-label="${esc(t.title)}, ${esc(t.artist)}">${imgTag(t, t.art, 'draggable="false"')}${shadeTag}${playIcons}</button>`).join('');
   flow.els = [...trackEl.children];
+  flow.shades = flow.els.map(e => e.querySelector('.fc-shade'));
   measureFlow();
   $('flowEmpty').hidden = items.length > 0;
   flow.capI = -1;
@@ -746,8 +756,9 @@ const renderFlow = (items, sweepFrom) => {
 };
 const flowSkeleton = () => {
   flow.items = [];
-  trackEl.innerHTML = Array.from({ length: 9 }, (_, i) => `<span class="fc skel" data-i="${i}"></span>`).join('');
+  trackEl.innerHTML = Array.from({ length: 9 }, (_, i) => `<span class="fc skel" data-i="${i}">${shadeTag}</span>`).join('');
   flow.els = [...trackEl.children];
+  flow.shades = flow.els.map(e => e.querySelector('.fc-shade'));
   measureFlow(); flow.pos = flow.target = 4; flow.capI = -1;
   layoutFlow();
   $('flowTitle').textContent = ' '; $('flowSub').textContent = 'Finding what’s trending…';
