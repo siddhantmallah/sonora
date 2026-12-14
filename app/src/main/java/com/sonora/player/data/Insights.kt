@@ -25,7 +25,14 @@ enum class Metric(val label: String) { TIME("Listening time"), PLAYS("Plays"), S
 data class TopSong(val key: String, val title: String, val artist: String, val art: String?, val plays: Int, val minutes: Int)
 
 @Immutable
-data class TopArtist(val name: String, val art: String?, val minutes: Int, val share: Float)
+data class TopArtist(
+    val name: String,
+    val art: String?,
+    val minutes: Int,
+    val share: Float,
+    /** Their songs you listened to longest in the period (up to three, longest first), to find a music video by. */
+    val topSongs: List<String> = emptyList(),
+)
 
 /** YouTube-Studio-style analytics for a period, compared with the period before it. */
 @Immutable
@@ -119,13 +126,21 @@ object InsightsEngine {
 
         val artistMs = HashMap<String, Long>()
         val artistArt = HashMap<String, String?>()
+        val artistSongMs = HashMap<String, HashMap<String, Long>>()
         for (l in heard) for (a in splitArtists(l.artist)) {
             artistMs[a] = (artistMs[a] ?: 0L) + l.ms
             if (artistArt[a] == null) artistArt[a] = l.art
+            val songs = artistSongMs.getOrPut(a) { HashMap() }
+            songs[l.title] = (songs[l.title] ?: 0L) + l.ms
         }
         val totalArtistMs = artistMs.values.sum().coerceAtLeast(1L)
         val topArtists = artistMs.entries.sortedByDescending { it.value }.take(8)
-            .map { TopArtist(it.key, artistArt[it.key], (it.value / 60_000).toInt(), it.value.toFloat() / totalArtistMs) }
+            .map {
+                TopArtist(
+                    it.key, artistArt[it.key], (it.value / 60_000).toInt(), it.value.toFloat() / totalArtistMs,
+                    artistSongMs[it.key].orEmpty().entries.sortedByDescending { s -> s.value }.map { s -> s.key }.filter { t -> t.isNotBlank() }.take(3),
+                )
+            }
 
         val cal = Calendar.getInstance()
         val heat = List(7) { FloatArray(24) }

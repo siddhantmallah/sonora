@@ -373,6 +373,8 @@ object Routes {
     const val DRIVE = "drive"
     const val RECAP = "recap"
     const val RADIO = "radio"
+    /** Your artists as a deck of cards; the argument is the one to open on. */
+    const val YOUR_ARTISTS = "your_artists/{start}"
 }
 
 /** A place to open, from the now-playing pill or a launcher shortcut: lyrics, queue, album, foryou, search, liked, aod, shuffle. */
@@ -422,6 +424,8 @@ class UiActions(
     fun drive() = nav.navigate(Routes.DRIVE)
     /** The yearly Recap (offered in December); single-top so a double tap doesn't stack two. */
     fun recap() = nav.navigate(Routes.RECAP) { launchSingleTop = true }
+    /** The deck of your most played artists, opened on the [start]th. */
+    fun yourArtists(start: Int = 0) = nav.navigate("your_artists/$start") { launchSingleTop = true }
     fun libraryTab() = tab(Routes.LIBRARY)
 
     /**
@@ -465,7 +469,7 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
     val autoDriveOn = vm.settings.collectAsStateWithLifecycle().value.autoDrive
     val playingNow = vm.player.collectAsStateWithLifecycle().value.isPlaying
     // Home's sky runs up behind the status bar.
-    val edgeToEdge = immersive || currentRoute == Routes.HOME || currentRoute == Routes.SEARCH || currentRoute == Routes.LIBRARY || currentRoute == Routes.SETTINGS || currentRoute == Routes.EQUALIZER || currentRoute == Routes.CONNECTIONS || currentRoute == Routes.LIKED || currentRoute == Routes.DOWNLOADS || currentRoute == Routes.REPLAY || currentRoute == Routes.RECAP || currentRoute in heroRoutes
+    val edgeToEdge = immersive || currentRoute == Routes.HOME || currentRoute == Routes.SEARCH || currentRoute == Routes.LIBRARY || currentRoute == Routes.SETTINGS || currentRoute == Routes.EQUALIZER || currentRoute == Routes.CONNECTIONS || currentRoute == Routes.LIKED || currentRoute == Routes.DOWNLOADS || currentRoute == Routes.REPLAY || currentRoute == Routes.RECAP || currentRoute == Routes.YOUR_ARTISTS || currentRoute in heroRoutes
     val player by vm.player.collectAsStateWithLifecycle()
     val hasPermission by vm.hasPermission.collectAsStateWithLifecycle()
     val favorites by vm.favorites.collectAsStateWithLifecycle()
@@ -850,6 +854,9 @@ private fun AppNavHost(nav: NavHostController, actions: UiActions, modifier: Mod
         page(Routes.CONNECTIONS) { com.sonora.player.ui.screens.ConnectionsScreen(vm, actions) }
         page(Routes.DRIVE) { com.sonora.player.ui.drive.DriveScreen(vm, actions) }
         page(Routes.RECAP) { com.sonora.player.ui.recap.RecapScreen(vm, actions) }
+        page(Routes.YOUR_ARTISTS, listOf(navArgument("start") { type = NavType.IntType })) {
+            com.sonora.player.ui.screens.ArtistDeckScreen(vm, it.arguments?.getInt("start") ?: 0, actions)
+        }
         page("album/{id}", listOf(navArgument("id") { type = NavType.LongType })) {
             AlbumScreen(vm, it.arguments?.getLong("id") ?: 0, actions)
         }

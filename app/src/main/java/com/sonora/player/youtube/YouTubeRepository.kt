@@ -176,6 +176,26 @@ class YouTubeRepository(private val context: Context, http: OkHttpClient, privat
     }
 
     /**
+     * A music video to show for an artist: the official video of one of [songs] (theirs you play most, best first),
+     * or else their own most popular official video. Null when they have none; throws when the search fails.
+     */
+    suspend fun artistVideo(artist: String, songs: List<String>): VideoArt? {
+        if (!YT || artist.isBlank()) return null
+        for (t in songs.take(3)) videoArt(t, artist, 0)?.let { return it }
+        val key = "artist|${artist.lowercase()}"
+        synchronized(videoArt) { videoArt[key] }?.let { return it as? VideoArt }
+        val root = api.search("$artist official music video", YtSearchFilter.VIDEOS.params)
+        val art = withContext(Dispatchers.Default) {
+            val want = " " + VideoArtMatcher.norm(artist) + " "
+            VideoArtMatcher.candidates(root).take(10).firstOrNull { c ->
+                c.type == "MUSIC_VIDEO_TYPE_OMV" && " ${VideoArtMatcher.norm(c.byline)} ".contains(want)
+            }?.let { VideoArt(it.videoId, it.durationSec, synced = false) }
+        }
+        synchronized(videoArt) { videoArt[key] = art ?: Unit }
+        return art
+    }
+
+    /**
      * The words from YouTube Music's Lyrics tab for a song found by its title and artist (and length, when known), or
      * null when it has none. Plain text: YouTube Music's lyrics come without timings. Throws when offline.
      */

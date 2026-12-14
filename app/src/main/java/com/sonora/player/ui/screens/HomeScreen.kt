@@ -329,6 +329,9 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
                 }
             }
 
+            // ---- Your artists: the ones you play most lately, as colour cards that open the deck.
+            flowItem(list, jelly, key = "your-artists") { YourArtistsShelf(vm, actions) }
+
             // ---- Artists you like (the heart on their page)
             if (likedArtists.isNotEmpty()) {
                 flowItem(list, jelly, key = "liked-artists-header", contentType = "header") { SectionHeader("Artists you like") }
