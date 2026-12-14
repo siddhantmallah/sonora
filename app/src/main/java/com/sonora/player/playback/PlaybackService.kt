@@ -170,18 +170,17 @@ class PlaybackService : MediaLibraryService() {
                 format: Format,
                 decoderReuseEvaluation: androidx.media3.exoplayer.DecoderReuseEvaluation?,
             ) {
-                extras.putString(Extras.CODEC, codecName(format.sampleMimeType))
                 // Auto Enhance only works on lossy sources.
                 c.dsp.lossySource = format.sampleMimeType !in LOSSLESS_MIMES
-                if (source == null) {
-                    extras.putInt(Extras.SAMPLE_RATE, format.sampleRate.coerceAtLeast(0))
-                    extras.putInt(Extras.CHANNELS, format.channelCount.coerceAtLeast(0))
-                }
-                // Opus/AAC formats rarely carry a bitrate; YouTube streams know theirs from when they were resolved.
-                val br = format.bitrate.takeIf { it > 0 }
-                    ?: YtIds.videoId(player.currentMediaItem?.mediaId)?.let { ytStreams[it]?.bitrate }?.takeIf { it > 0 }
-                if (br != null) extras.putInt(Extras.BITRATE, br)
-                publishExtras()
+                // The decoder reads the next song a little before it plays: on a song-to-song change this arrives
+                // while the old song is still on, and the change itself then clears the old song's details. So it's
+                // kept by song and shown when that song actually plays (else the next song lost its codec, and with
+                // it the Lossless / Hi-Res badge).
+                val id = runCatching {
+                    eventTime.timeline.takeUnless { it.isEmpty }?.getWindow(eventTime.windowIndex, androidx.media3.common.Timeline.Window())?.mediaItem?.mediaId
+                }.getOrNull()
+                if (id != null) inputFormats[id] = format
+                if (id == null || id == player.currentMediaItem?.mediaId) showInputFormat(format)
             }
         })
         c.effects.attach(player.audioSessionId)
@@ -219,11 +218,11 @@ class PlaybackService : MediaLibraryService() {
             }
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                // Another app took the sound for good (a video, another player): remember it, to resume when it's
-                // done. Anything else that starts or stops us (you, the end of the queue) forgets it.
-                pausedForOthersAt = if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS)
-                    android.os.SystemClock.elapsedRealtime() else 0L
-                if (pausedForOthersAt == 0L) mainHandler.removeCallbacks(resumeAfterOthers)
+                // Whatever was already playing elsewhere when you pressed play is yours to have kept on: only what
+                // starts after this pauses Radioly (see makeWayForOthers).
+                mainHandler.removeCallbacks(othersCheck)
+                othersStrikes = 0
+                othersBaseline = othersMediaPlaying()
                 if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM && sleepEndOfTrack) {
                     player.pauseAtEndOfMediaItems = false
                     sleepEndOfTrack = false
@@ -380,14 +379,20 @@ class PlaybackService : MediaLibraryService() {
                 context: Context,
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean,
-            ): AudioSink = DefaultAudioSink.Builder(context)
-                .setEnableFloatOutput(enableFloatOutput)
-                .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                .setAudioProcessors(processors())
-                .build()
+            ): AudioSink = ProcessingSink(
+                // Radioly's stage runs in front of Media3's sink, not inside it: Media3 skips its own audio
+                // processors whenever it plays float (which Hi-Res output means for every song). See ProcessingSink.
+                DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .build(),
+                processors(),
+            )
         }
             // 32-bit float PCM keeps 24-bit / hi-res sources intact instead of truncating to 16-bit.
             .setEnableAudioFloatOutput(hiRes)
+            // Float output also skips Media3's speed/pitch stage: let Android's AudioTrack change speed and pitch then.
+            .setEnableAudioTrackPlaybackParams(hiRes)
             .setEnableDecoderFallback(true)
 
     /** The second deck: plays the end of the outgoing song while the main player starts the next one. */
@@ -416,7 +421,8 @@ class PlaybackService : MediaLibraryService() {
         val item = player.currentMediaItem ?: return
         // A station dropped (flaky stream, lost signal): try it once more before moving to the next one.
         if (isRadio(item.mediaId) && retried.add(item.mediaId)) {
-            scope.launch { delay(1500); if (player.currentMediaItem?.mediaId == item.mediaId) { player.prepare(); player.play() } }
+            // (Not if you, or another app, paused it meanwhile.)
+            scope.launch { delay(1500); if (player.currentMediaItem?.mediaId == item.mediaId && player.playWhenReady) { player.prepare(); player.play() } }
             return
         }
         val videoId = YtIds.videoId(item.mediaId)
@@ -463,33 +469,56 @@ class PlaybackService : MediaLibraryService() {
         return false
     }
 
-    // ---- Making way for other apps. ExoPlayer pauses when another app takes the audio (a video, a game, another
-    // player) and resumes by itself after short interruptions (a call, a voice note). After a lasting one Android never
-    // hands the sound back, so Radioly watches what's playing and picks the song up again once the other app has been
-    // quiet for a couple of seconds, if that's within half an hour.
-    private var pausedForOthersAt = 0L
+    // ---- Making way for other apps. When something else starts playing while a song is on (a YouTube video, an
+    // Instagram reel or story, a video on X, another player), Radioly pauses, and stays paused: it never starts again
+    // by itself when that's over. Only you start it again.
+    //
+    // ExoPlayer already pauses when an app takes the audio for good. But apps that take it "for a moment" get the song
+    // handed back the moment they let go (the song starting again on its own when you close a reel), and apps that only
+    // ask to be ducked under leave it playing quietly beneath their video. So Radioly also watches what's playing: other
+    // apps' media that starts while a song plays (or is held for a moment) pauses it for real. Calls, the assistant,
+    // navigation prompts and notification sounds aren't media, so those still hand the song back as before.
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    /** Other apps' media that was already playing when Radioly last started or stopped (left alone). */
+    private var othersBaseline = 0
+    /** Checks in a row that saw new media from another app (two, ~0.7 s apart, so a blip never pauses a song). */
+    private var othersStrikes = 0
 
-    private fun othersPlaying(configs: List<android.media.AudioPlaybackConfiguration>): Boolean = configs.any {
-        val usage = it.audioAttributes.usage
-        usage == android.media.AudioAttributes.USAGE_MEDIA || usage == android.media.AudioAttributes.USAGE_GAME ||
-            usage == android.media.AudioAttributes.USAGE_UNKNOWN
+    /** How many players of other apps are sounding media right now. (Android lists only players that are playing.) */
+    private fun othersMediaPlaying(): Int {
+        if (!::player.isInitialized) return 0
+        val audio = getSystemService(android.media.AudioManager::class.java) ?: return 0
+        val media = audio.activePlaybackConfigurations.count { it.audioAttributes.usage == android.media.AudioAttributes.USAGE_MEDIA }
+        // Ours: the main player, and the mixer's second deck while two songs overlap. (Video artwork has no sound.)
+        val ours = (if (player.isPlaying) 1 else 0) + (if (::mixer.isInitialized && mixer.deckPlaying) 1 else 0)
+        return (media - ours).coerceAtLeast(0)
     }
 
-    private val resumeAfterOthers = Runnable {
-        if (pausedForOthersAt == 0L) return@Runnable
-        val audio = getSystemService(android.media.AudioManager::class.java) ?: return@Runnable
-        if (othersPlaying(audio.activePlaybackConfigurations)) return@Runnable
-        val stale = android.os.SystemClock.elapsedRealtime() - pausedForOthersAt > 30 * 60_000L
-        pausedForOthersAt = 0L
-        // Not after a long break. (Handing over to a TV pauses the phone's player itself, which clears the mark.)
-        if (!stale && player.mediaItemCount > 0) player.play()
+    private val othersCheck = object : Runnable {
+        override fun run() {
+            if (!player.playWhenReady) { othersStrikes = 0; return }
+            if (othersMediaPlaying() <= othersBaseline) { othersStrikes = 0; return }
+            if (++othersStrikes < 2) { mainHandler.postDelayed(this, 700); return }
+            othersStrikes = 0
+            android.util.Log.i("PlaybackService", "another app started playing: pausing")
+            // A real pause: when the other app is done, the song waits for you.
+            player.pause()
+        }
     }
 
     private val othersPlayback = object : android.media.AudioManager.AudioPlaybackCallback() {
         override fun onPlaybackConfigChanged(configs: MutableList<android.media.AudioPlaybackConfiguration>) {
-            mainHandler.removeCallbacks(resumeAfterOthers)
-            if (pausedForOthersAt != 0L && !othersPlaying(configs)) mainHandler.postDelayed(resumeAfterOthers, 2_000)
+            if (!::player.isInitialized) return
+            val others = othersMediaPlaying()
+            when {
+                // Paused: whatever plays elsewhere now isn't news when you press play again.
+                !player.playWhenReady -> { othersBaseline = others; othersStrikes = 0; mainHandler.removeCallbacks(othersCheck) }
+                others < othersBaseline -> othersBaseline = others
+                others > othersBaseline && othersStrikes == 0 -> {
+                    mainHandler.removeCallbacks(othersCheck)
+                    mainHandler.postDelayed(othersCheck, 700)
+                }
+            }
         }
     }
 
@@ -547,7 +576,7 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         getSystemService(android.media.AudioManager::class.java)?.unregisterAudioPlaybackCallback(othersPlayback)
-        mainHandler.removeCallbacks(resumeAfterOthers)
+        mainHandler.removeCallbacks(othersCheck)
         nowInfo.release()
         mixer.release()
         finishHistory()
@@ -690,6 +719,8 @@ class PlaybackService : MediaLibraryService() {
         extras = Bundle(extras).apply {
             remove(Extras.BIT_DEPTH); remove(Extras.SAMPLE_RATE); remove(Extras.BITRATE); remove(Extras.CODEC)
         }
+        // Already read ahead (a song flowing into the next): show it now.
+        item?.mediaId?.let { inputFormats[it] }?.let(::showInputFormat)
         setFavoriteState(statsId != null && c.stats.isFavorite(statsId))
         pushWidget()
         saveQueue()
@@ -720,6 +751,25 @@ class PlaybackService : MediaLibraryService() {
                 publishExtras()
             }
         }
+    }
+
+    /** The decoder's input format of the last few songs, by media id (see onAudioInputFormatChanged). */
+    private val inputFormats = object : LinkedHashMap<String, Format>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Format>?) = size > 6
+    }
+
+    /** Codec, rate, channels and bitrate of the song that's playing, for the quality chip and Audio sheet. */
+    private fun showInputFormat(format: Format) {
+        extras.putString(Extras.CODEC, codecName(format.sampleMimeType))
+        if (source == null) {
+            extras.putInt(Extras.SAMPLE_RATE, format.sampleRate.coerceAtLeast(0))
+            extras.putInt(Extras.CHANNELS, format.channelCount.coerceAtLeast(0))
+        }
+        // Opus/AAC formats rarely carry a bitrate; YouTube streams know theirs from when they were resolved.
+        val br = format.bitrate.takeIf { it > 0 }
+            ?: YtIds.videoId(player.currentMediaItem?.mediaId)?.let { ytStreams[it]?.bitrate }?.takeIf { it > 0 }
+        if (br != null) extras.putInt(Extras.BITRATE, br)
+        publishExtras()
     }
 
     private fun probeSource(song: Song) {

@@ -21,6 +21,8 @@ private const val DRIVING_KMH = 20f
 private object AutoDriveMemory {
     var openedThisTrip = false
     var slowSince = 0L
+    /** When the last fix above walking pace came in (a trip is over after 2 minutes without one, watched or not). */
+    var lastFastAt = 0L
 }
 
 /**
@@ -49,11 +51,20 @@ fun AutoDriveWatcher(active: Boolean, inDrive: Boolean, onDriving: () -> Unit) {
         val listener = LocationListener { loc ->
             val kmh = if (loc.hasSpeed()) loc.speed * 3.6f else 0f
             val now = System.currentTimeMillis()
+            // A trip is over after 2 minutes stopped, or 2 minutes without a moving fix at all (music paused, the
+            // watcher off): without that second rule a trip that ended unwatched kept auto-start off for good.
+            if (AutoDriveMemory.lastFastAt != 0L && now - AutoDriveMemory.lastFastAt > 120_000) AutoDriveMemory.openedThisTrip = false
             if (kmh < 5f) {
                 if (AutoDriveMemory.slowSince == 0L) AutoDriveMemory.slowSince = now
                 if (now - AutoDriveMemory.slowSince > 120_000) AutoDriveMemory.openedThisTrip = false
-            } else AutoDriveMemory.slowSince = 0L
+            } else {
+                AutoDriveMemory.slowSince = 0L
+                AutoDriveMemory.lastFastAt = now
+            }
             fast = if (kmh > DRIVING_KMH) fast + 1 else 0
+            // Already in Driving mode while moving (opened by hand): this trip counts as opened, so leaving it
+            // isn't undone a few seconds later.
+            if (fast >= 3 && alreadyThere.value) AutoDriveMemory.openedThisTrip = true
             // Three fixes in a row (about 6 s) so a GPS jump can't trigger it.
             if (fast >= 3 && !alreadyThere.value && !AutoDriveMemory.openedThisTrip) {
                 AutoDriveMemory.openedThisTrip = true

@@ -183,8 +183,25 @@ class MainActivity : ComponentActivity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        // Leaving the app from Driving mode (e.g. to open Maps) switches to Map mode automatically.
-        if (com.sonora.player.ui.drive.autoMapMode) enterMapMode()
+        // Leaving the app from Driving mode (Home, Recents) switches to Map mode automatically. Android calls this
+        // for screens Radioly opens itself too (voice search, Always-On, the location and notification-access
+        // pages): those must not shrink the app into a floating window.
+        val ownScreen = com.sonora.player.ui.drive.leavingInApp
+        com.sonora.player.ui.drive.leavingInApp = false
+        if (com.sonora.player.ui.drive.autoMapMode && !ownScreen) enterMapMode()
+    }
+
+    // Every screen the app opens from here goes through this (startActivity, activity-result launchers).
+    @Deprecated("Deprecated in Java")
+    @Suppress("DEPRECATION")
+    override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
+        com.sonora.player.ui.drive.leavingInApp = true
+        super.startActivityForResult(intent, requestCode, options)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        com.sonora.player.ui.drive.leavingInApp = false
     }
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {

@@ -235,6 +235,9 @@ class SmartMixer(
         }
     }
 
+    /** The second deck is sounding (two songs overlap right now). */
+    val deckPlaying: Boolean get() = deck?.isPlaying == true
+
     fun release() {
         job?.cancel()
         listening?.cancel()

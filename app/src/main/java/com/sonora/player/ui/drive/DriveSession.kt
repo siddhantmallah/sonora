@@ -97,6 +97,8 @@ object DriveSession {
 
     private var limitAt: Location? = null
     private var limitTime = 0L
+    /** The map server failed (busy, offline): don't ask again before this. */
+    private var limitRetryAt = 0L
     private var weatherAt: Location? = null
     private var weatherTime = 0L
     private var tollAt: Location? = null
@@ -130,7 +132,7 @@ object DriveSession {
         _info.value = DriveInfo()
         // The road, weather and toll lookups are redone on the first fix next time (the readouts were just cleared,
         // so keeping these would leave them blank, or the old alerts up, for minutes).
-        limitAt = null; limitTime = 0L
+        limitAt = null; limitTime = 0L; limitRetryAt = 0L
         weatherAt = null; weatherTime = 0L
         tollAt = null; tollTime = 0L
         weatherAlerts = emptyList()
@@ -203,9 +205,15 @@ object DriveSession {
     private fun onLocation(loc: Location) {
         val prev = last
         if (prev != null && loc.time < prev.time) return
+        // Older phones listen to GPS and the network position both. A network fix is hundreds of metres rough: while
+        // the GPS is fresh it only adds jumps (speed spikes, false "off route"), so it's ignored then.
+        if (loc.provider == LocationManager.NETWORK_PROVIDER && prev?.provider == LocationManager.GPS_PROVIDER &&
+            loc.time - prev.time < 5_000) return
         val speed = when {
             loc.hasSpeed() -> loc.speed * 3.6f
-            prev != null && loc.time > prev.time -> prev.distanceTo(loc) / ((loc.time - prev.time) / 1000f) * 3.6f
+            // Speed from the distance between two fixes only works between fixes of the same kind.
+            prev != null && loc.time > prev.time && prev.provider == loc.provider ->
+                prev.distanceTo(loc) / ((loc.time - prev.time) / 1000f) * 3.6f
             else -> 0f
         }
         last = loc
@@ -270,10 +278,16 @@ object DriveSession {
         val now = System.currentTimeMillis()
         val speed = _info.value.speedKmh ?: 0f
         // Speed limit: when you've moved 150 m or every 30 s.
-        if (limitAt == null || limitAt!!.distanceTo(loc) > 150 || now - limitTime > 30_000) {
+        if (now >= limitRetryAt && (limitAt == null || limitAt!!.distanceTo(loc) > 150 || now - limitTime > 30_000)) {
             limitAt = loc; limitTime = now
-            val r = speedLimit(loc)
-            _info.update { it.copy(limitKmh = r?.limit, limitExact = r?.exact ?: true, roadName = r?.name) }
+            speedLimit(loc)
+                .onSuccess { r ->
+                    limitRetryAt = 0L
+                    _info.update { it.copy(limitKmh = r?.limit, limitExact = r?.exact ?: true, roadName = r?.name) }
+                }
+                // The server was busy or the signal dropped: keep showing the last limit (it was flickering off at
+                // highway speed, where this asks every few seconds) and give the server 20 s.
+                .onFailure { limitRetryAt = now + 20_000 }
         }
         // Weather here and ahead: every 5 min or 5 km.
         if (weatherAt == null || weatherAt!!.distanceTo(loc) > 5_000 || now - weatherTime > 5 * 60_000) {
@@ -307,7 +321,7 @@ object DriveSession {
      * The speed limit of the road under you: OpenStreetMap's maxspeed when it's mapped (Overpass API, free), else an
      * estimate from the kind of road (expressway, highway, main road, street), marked as such.
      */
-    private suspend fun speedLimit(loc: Location): Limit? = withContext(Dispatchers.IO) {
+    private suspend fun speedLimit(loc: Location): Result<Limit?> = withContext(Dispatchers.IO) {
         runCatching {
             val q = "[out:json][timeout:8];way(around:20,${f(loc.latitude)},${f(loc.longitude)})[highway];out tags 10;"
             val els = JSONObject(post("https://overpass-api.de/api/interpreter", q)).getJSONArray("elements")
@@ -328,7 +342,7 @@ object DriveSession {
                 else -> return@runCatching null
             }
             Limit(est, false, name)
-        }.getOrNull()
+        }
     }
 
     private val ROAD_RANK = listOf("motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "living_street", "service")

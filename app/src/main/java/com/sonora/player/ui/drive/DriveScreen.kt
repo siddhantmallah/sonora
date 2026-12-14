@@ -80,6 +80,8 @@ import com.composables.icons.lucide.R as L
 var enterMapMode: (() -> Unit)? = null
 /** Whether leaving the app should automatically switch to Map mode (true while Driving mode is open). */
 var autoMapMode: Boolean = false
+/** Radioly is opening one of its own screens or dialogs (not leaving the app): no Map mode for that. */
+var leavingInApp: Boolean = false
 
 /**
  * Driving mode: a glanceable, high-contrast screen with very large controls, swipe-to-skip, voice search,
@@ -163,7 +165,7 @@ fun DriveScreen(vm: MainViewModel, actions: UiActions) {
     val askPrecise: () -> Unit = {
         if (!askedPrecise) {
             askedPrecise = true
-            askLocation.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION))
+            leavingInApp = true; askLocation.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION))
         } else runCatching {
             context.startActivity(
                 Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
@@ -173,9 +175,11 @@ fun DriveScreen(vm: MainViewModel, actions: UiActions) {
     }
     val showMap = located
     // GPS speed, speed limits, sensors, weather and tolls ahead: only while Driving mode is on screen.
-    DisposableEffect(located) {
+    // Tied to the screen being visible (Map mode's floating window counts), not just open: before, GPS, sensors and
+    // the speed-limit / weather / toll lookups kept running after you left Radioly with Driving mode still open.
+    androidx.lifecycle.compose.LifecycleStartEffect(located) {
         if (located) DriveSession.start(context, vm.c.http)
-        onDispose { if (located) DriveSession.stop() }
+        onStopOrDispose { if (located) DriveSession.stop() }
     }
     // Precise location just allowed: listen to the GPS now, not only the approximate position.
     LaunchedEffect(precise) { if (precise && located) DriveSession.restart(context, vm.c.http) }
@@ -272,7 +276,7 @@ fun DriveScreen(vm: MainViewModel, actions: UiActions) {
                 Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         Modifier.glassPill(RoundedCornerShape(50))
-                            .clickable { askLocation.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION)) }
+                            .clickable { leavingInApp = true; askLocation.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION)) }
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

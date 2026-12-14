@@ -18,6 +18,16 @@ object WhatsNew {
 
     private val playReleases: List<Release> = listOf(
         Release(
+            "1.9.1", "14 Dec 2026", "Plays only when you say so",
+            new = emptyList(),
+            fixed = listOf(
+                Item("Other apps", "When a video starts in another app (an Instagram reel or story, a video on X) or another player starts, Radioly pauses and waits for you. It no longer starts again by itself when they stop. Calls and navigation prompts still hand the song back."),
+                Item("Enhance and Hi-Res", "Enhance, pre-amp, balance, mono and the visualizer now work with Hi-Res output on. Before, they were silently skipped on every song. Playback speed and pitch work with it too."),
+                Item("Lossless and Hi-Res badges", "They stay when one song flows into the next (ALAC files lost theirs), and FLAC files with a tag in front show their bit depth."),
+                Item("Driving mode", "Voice, Always-On and the location buttons no longer shrink Radioly into the floating map window, auto-start doesn't reopen Driving mode after you leave it, the speed limit no longer flickers off, and GPS and lookups stop when you leave Radioly."),
+            ),
+        ),
+        Release(
             "1.9.0", "10 Dec 2026", "Like your artists, and mixes like a DJ",
             new = listOf(
                 Item("Like an artist", "A heart on every artist page. The artists you like get their own row on Home and in Library, and show up more in your mixes."),
@@ -51,6 +61,16 @@ object WhatsNew {
     )
 
     private val fullReleases: List<Release> = listOf(
+        Release(
+            "1.9.1", "14 Dec 2026", "Plays only when you say so",
+            new = emptyList(),
+            fixed = listOf(
+                Item("Other apps", "When a YouTube video, an Instagram reel or story, a video on X or another player starts, Radioly pauses and waits for you. It no longer starts again by itself when they stop. Calls and navigation prompts still hand the song back."),
+                Item("Enhance and Hi-Res", "Enhance, pre-amp, balance, mono and the visualizer now work with Hi-Res output on. Before, they were silently skipped on every song. Playback speed and pitch work with it too."),
+                Item("Lossless and Hi-Res badges", "They stay when one song flows into the next (ALAC files lost theirs), and FLAC files with a tag in front show their bit depth."),
+                Item("Driving mode", "Voice, Always-On and the location buttons no longer shrink Radioly into the floating map window, auto-start doesn't reopen Driving mode after you leave it, the speed limit no longer flickers off, and GPS and lookups stop when you leave Radioly."),
+            ),
+        ),
         Release(
             "1.9.0", "10 Dec 2026", "Like your artists, and mixes like a DJ",
             new = listOf(

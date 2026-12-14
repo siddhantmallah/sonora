@@ -1,0 +1,4 @@
+• Radioly pauses when a video or another player starts, and no longer starts again by itself when it stops.
+• Enhance, pre-amp, balance, mono, the visualizer, speed and pitch now work with Hi-Res output on.
+• Lossless and Hi-Res badges stay from song to song.
+• Driving mode: no more jumping into the floating map window, steadier speed limit, auto-start fixes.

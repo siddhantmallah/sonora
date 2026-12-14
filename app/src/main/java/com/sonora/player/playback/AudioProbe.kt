@@ -18,6 +18,19 @@ object AudioProbe {
             val input = DataInputStream(raw.buffered())
             val head = ByteArray(4)
             input.readFully(head)
+            // Some taggers put an ID3 tag in front of the FLAC stream: step over it (cover art and all).
+            if (head[0] == 'I'.code.toByte() && head[1] == 'D'.code.toByte() && head[2] == '3'.code.toByte()) {
+                val rest = ByteArray(6) // version (minor), flags, synchsafe size
+                input.readFully(rest)
+                val size = rest.copyOfRange(2, 6).fold(0L) { acc, x -> (acc shl 7) or (x.toLong() and 0x7F) }
+                val footer = if (rest[1].toInt() and 0x10 != 0) 10 else 0
+                var left = size + footer
+                while (left > 0) {
+                    val n = input.skip(left)
+                    if (n <= 0) { input.readByte(); left-- } else left -= n
+                }
+                input.readFully(head)
+            }
             when {
                 head.contentEquals("fLaC".toByteArray()) -> {
                     // First metadata block must be STREAMINFO (34 bytes) after a 4-byte header.
