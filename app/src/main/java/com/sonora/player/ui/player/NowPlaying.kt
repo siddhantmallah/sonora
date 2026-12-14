@@ -2216,9 +2216,45 @@ private fun androidx.compose.foundation.layout.BoxScope.AudioSheet(vm: MainViewM
                 )
                 Spacer(Modifier.height(12.dp))
             }
+            LosslessNote(vm, state)
             OutputCard(output, state.audio)
         }
     }
+}
+
+/**
+ * Says plainly whether what's playing is lossless, and why not when it isn't: Radioly never converts anything, and a
+ * lossy stream can't be made lossless (re-encoding it as FLAC would only make it bigger).
+ */
+@Composable
+private fun LosslessNote(vm: MainViewModel, state: PlayerState) {
+    val a = state.audio
+    val s by vm.c.settings.state.collectAsStateWithLifecycle()
+    if (a.codec == null) return
+    val yt = com.sonora.player.youtube.YtIds.videoId(state.mediaId) != null
+    val radio = com.sonora.player.data.RadioIds.isRadio(state.mediaId)
+    val saver = yt && (s.ytDataSaver || s.ytDataSaverWifi) && a.bitrate in 1 until 100_000
+    val (title, body) = when {
+        a.isLossless && a.isHiRes && !s.hiResOutput ->
+            "Lossless, Hi-Res file" to "Turn on Hi-Res output in Settings to keep all ${a.bitDepth}-bit of it: with it off, Android gets 16-bit."
+        a.isLossless -> "Lossless" to "This ${a.codec} file carries every bit of the original recording, untouched."
+        yt -> "Not lossless: YouTube stream" to buildString {
+            append("YouTube only sends lossy audio (Opus or AAC, about 128-160 kbps). ")
+            append(if (saver) "Data saver is on, so this is its smaller stream. " else "Radioly always plays the best one it offers. ")
+            append("Nothing can turn a stream into lossless: what the encoder left out isn't in it, and converting it to FLAC would only make it bigger. ")
+            append("Lossless plays from FLAC, ALAC or WAV files on your phone.")
+        }
+        radio -> "Not lossless: internet radio" to "Stations stream lossy ${a.codec}. Lossless plays from FLAC, ALAC or WAV files on your phone."
+        else -> "Not lossless" to "${a.codec} is a lossy format, and a lossy file can't be made lossless. Lossless plays from FLAC, ALAC or WAV files."
+    }
+    Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(4.dp))
+            Text(body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    Spacer(Modifier.height(12.dp))
 }
 
 /**

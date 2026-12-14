@@ -326,7 +326,13 @@ fun SettingsScreen(vm: MainViewModel, actions: UiActions) {
             }
         }
 
-        IosGroup("Audio quality", largeTitle = true) {
+        IosGroup(
+            "Audio quality", largeTitle = true,
+            footer = "Lossless means FLAC, ALAC or WAV files on your phone: they play with every bit intact, and the player " +
+                "shows a Lossless or Hi-Res badge. Streams are lossy" +
+                (if (com.sonora.player.BuildConfig.YOUTUBE) " (YouTube sends Opus or AAC at about 128-160 kbps; Radioly picks the best one unless Data saver is on)" else "") +
+                ", and nothing can convert them to lossless: what the encoder left out is gone.",
+        ) {
             row { IosToggleRow("Hi-Res output", L.drawable.lucide_ic_audio_waveform, IosColors.Orange, s.hiResOutput, subtitle = "32-bit float keeps 24-bit / 96 kHz+ intact") { set.set(Keys.hiResOutput, it) } }
             if (Build.VERSION.SDK_INT >= 34) {
                 row { IosToggleRow("Bit-perfect USB DAC", L.drawable.lucide_ic_usb, IosColors.Teal, s.bitPerfectUsb, subtitle = "While a USB DAC is plugged in: no resampling, no effects") { set.set(Keys.bitPerfectUsb, it) } }

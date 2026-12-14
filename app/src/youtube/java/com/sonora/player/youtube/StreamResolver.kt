@@ -54,7 +54,15 @@ class StreamResolver(http: OkHttpClient) {
         // NewPipe gives averageBitrate in kbps but bitrate in bps; compare (and report) both in bps.
         fun bps(st: org.schabi.newpipe.extractor.stream.AudioStream): Int =
             st.averageBitrate.takeIf { it > 0 }?.let { if (it < 10_000) it * 1000 else it } ?: st.bitrate.coerceAtLeast(0)
-        val pick = if (dataSaver) candidates.minBy { bps(it) } else candidates.maxBy { bps(it) }
+        // YouTube also serves "DRC" copies of some songs, squashed in dynamics for quiet listening at the same bitrate.
+        // The plain one sounds as mastered: take it when there is one.
+        fun drc(st: org.schabi.newpipe.extractor.stream.AudioStream): Boolean {
+            val u = Uri.parse(st.content)
+            return u.getQueryParameter("xtags")?.contains("drc=1") == true || u.getQueryParameter("drc") == "1"
+        }
+        val plain = candidates.filterNot(::drc).ifEmpty { candidates }
+        // There's no lossless audio on YouTube: the best is Opus (or AAC) at about 128-160 kbps.
+        val pick = if (dataSaver) plain.minBy { bps(it) } else plain.maxBy { bps(it) }
         val url = pick.content
         val expire = Uri.parse(url).getQueryParameter("expire")?.toLongOrNull()?.times(1000)
             ?: (System.currentTimeMillis() + 5 * 3600_000L)
