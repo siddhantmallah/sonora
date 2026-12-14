@@ -18,6 +18,7 @@
 
 # Google Cast: the options provider is referenced only from the manifest.
 -keep class androidx.media3.cast.DefaultCastOptionsProvider { *; }
+-keep class com.sonora.player.cast.RadiolyCastOptions { *; }
 
 # WorkManager (which Glance widgets render through) creates these by reflection; without their no-arg
 # constructors every widget update fails and widgets stay on their loading placeholder.

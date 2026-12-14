@@ -245,10 +245,21 @@ class PlaybackService : MediaLibraryService() {
 
         // Casting. The phone serves local songs and relays YouTube to the TV; CastPlayer hands playback over to a
         // Chromecast / Google TV and back by itself (the hub rewrites the queue so the TV can reach every song).
-        val castServer = com.sonora.player.cast.CastServer(this, c.http) { vid ->
-            if (!com.sonora.player.BuildConfig.YOUTUBE) null
-            else runCatching { c.youtube.resolver.resolve(vid, dataSaver = false, forCast = true).url }.getOrNull()
-        }
+        val yt = com.sonora.player.BuildConfig.YOUTUBE
+        val castServer = com.sonora.player.cast.CastServer(
+            this, c.http,
+            resolveYouTube = { vid ->
+                if (!yt) null else runCatching { c.youtube.resolver.resolve(vid, dataSaver = false, forCast = true).url }.getOrNull()
+            },
+            // Music videos on Radioly's TV page: the same official video the player shows as video art.
+            wantsVideo = { yt && com.sonora.player.cast.GoogleCast.TV_PAGE && c.settings.state.value.tvVideo },
+            findVideo = { title, artist, seconds, youtubeId ->
+                if (!yt) null
+                else youtubeId?.let { c.youtube.song(it) }?.takeIf { it.isVideo }?.videoId
+                    ?: kotlinx.coroutines.runBlocking { runCatching { c.youtube.videoArt(title, artist, seconds)?.videoId }.getOrNull() }
+            },
+            resolveVideo = { id -> if (!yt) null else runCatching { c.youtube.resolver.resolveVideo(id, 1080) }.getOrNull() },
+        )
         castHub = com.sonora.player.cast.CastHub(this, castServer, c.http)
         castPlayer = com.sonora.player.cast.GoogleCast.wrap(this, player, castHub)
         // What the system's now-playing card sees: Radioly's player, plus the Lyrics / More line when you ask for it.

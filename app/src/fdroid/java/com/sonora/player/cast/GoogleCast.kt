@@ -10,6 +10,10 @@ import androidx.media3.common.Player
  */
 object GoogleCast {
     const val AVAILABLE = false
+    const val TV_PAGE = false
+
+    @Suppress("UNUSED_PARAMETER")
+    fun sendTvSettings(context: Context, video: Boolean) = Unit
 
     @Suppress("UNUSED_PARAMETER")
     fun wrap(context: Context, local: Player, hub: CastHub): Player? = null

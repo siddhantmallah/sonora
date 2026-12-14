@@ -59,6 +59,8 @@ data class AppSettings(
     val videoArt: Boolean = true,
     /** ...also on mobile data (it's video, so off by default). */
     val videoArtMobile: Boolean = false,
+    /** Casting to a TV: the song's music video plays behind it on the TV (Radioly's own TV page only). */
+    val tvVideo: Boolean = false,
     /** The app's accent flows to the colours of the song that's playing. */
     val musicTint: Boolean = true,
     /** Glass, rings and buttons move gently with the music while it plays. */
@@ -131,6 +133,7 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
         val ytAutoplay = booleanPreferencesKey("yt_autoplay")
         val videoArt = booleanPreferencesKey("video_art")
         val videoArtMobile = booleanPreferencesKey("video_art_mobile")
+        val tvVideo = booleanPreferencesKey("tv_video")
         val musicTint = booleanPreferencesKey("music_tint")
         val breathe = booleanPreferencesKey("breathe")
         val waveControl = booleanPreferencesKey("wave_control")
@@ -181,6 +184,7 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
             ytAutoplay = p[Keys.ytAutoplay] ?: d.ytAutoplay,
             videoArt = p[Keys.videoArt] ?: d.videoArt,
             videoArtMobile = p[Keys.videoArtMobile] ?: d.videoArtMobile,
+            tvVideo = p[Keys.tvVideo] ?: d.tvVideo,
             musicTint = p[Keys.musicTint] ?: d.musicTint,
             breathe = p[Keys.breathe] ?: d.breathe,
             waveControl = p[Keys.waveControl] ?: d.waveControl,

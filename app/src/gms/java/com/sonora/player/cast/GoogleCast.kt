@@ -23,6 +23,26 @@ import androidx.mediarouter.media.MediaRouter
 object GoogleCast {
     const val AVAILABLE = true
 
+    /**
+     * Radioly's own Cast receiver: the TV page at radioly.in/tv (the cover, the wave, the visualizer, music videos).
+     * Its app ID comes from the Google Cast SDK Developer Console, where that page is registered. Empty: Media3's
+     * default receiver, which shows the cover and the title only ([RadiolyCastOptions] then changes nothing).
+     */
+    const val RECEIVER_APP_ID = ""
+    const val TV_PAGE = RECEIVER_APP_ID != ""
+    /** The TV page's message channel: the phone's settings for the TV. */
+    private const val NAMESPACE = "urn:x-cast:in.radioly.tv"
+
+    /** Tells the TV page whether to show music videos. Main thread. */
+    fun sendTvSettings(context: Context, video: Boolean) {
+        if (!TV_PAGE) return
+        runCatching {
+            @Suppress("DEPRECATION")
+            com.google.android.gms.cast.framework.CastContext.getSharedInstance(context).sessionManager.currentCastSession
+                ?.sendMessage(NAMESPACE, org.json.JSONObject().put("video", video).toString())
+        }.onFailure { android.util.Log.d("SonoraCast", "couldn't reach the TV page: ${it.message}") }
+    }
+
     /** Media3's CastPlayer around [local]: it hands playback to a Cast device and back by itself. Null without Cast. */
     fun wrap(context: Context, local: Player, hub: CastHub): Player? = runCatching {
         // What the TV is sent for each song, whenever the queue changes while casting (not just at the hand-over):
@@ -65,7 +85,7 @@ object GoogleCast {
             MediaRouteSelector.Builder()
                 .addControlCategory(
                     com.google.android.gms.cast.CastMediaControlIntent.categoryForCast(
-                        com.google.android.gms.cast.CastMediaControlIntent.DEFAULT_MEDIA_RECEIVER_APPLICATION_ID,
+                        if (TV_PAGE) RECEIVER_APP_ID else com.google.android.gms.cast.CastMediaControlIntent.DEFAULT_MEDIA_RECEIVER_APPLICATION_ID,
                     ),
                 ).build()
         }

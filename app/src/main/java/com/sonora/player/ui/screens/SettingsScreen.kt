@@ -153,6 +153,12 @@ fun SettingsScreen(vm: MainViewModel, actions: UiActions) {
                     subtitle = "The song's music video plays silently in place of its cover",
                 ) { set.set(Keys.videoArt, it) }
             }
+            if (com.sonora.player.cast.GoogleCast.TV_PAGE) row {
+                IosToggleRow(
+                    "Music videos on the TV", L.drawable.lucide_ic_tv, IosColors.Indigo, s.tvVideo,
+                    subtitle = "When you cast to a Chromecast or Google TV",
+                ) { set.set(Keys.tvVideo, it) }
+            }
             if (s.videoArt) row {
                 IosToggleRow("Video artwork on mobile data", L.drawable.lucide_ic_signal, IosColors.Orange, s.videoArtMobile, subtitle = "Uses about 10 MB a song") {
                     set.set(Keys.videoArtMobile, it)

@@ -21,7 +21,8 @@ import java.util.concurrent.Executors
 /**
  * A tiny HTTP server on the phone, so a TV can fetch what Radioly plays: your local songs (read straight from
  * storage) and YouTube audio (relayed through the phone, which also sidesteps stream URLs that only work for the
- * device that asked). Runs only while casting, on your Wi-Fi address, behind a random path token.
+ * device that asked), and for Radioly's TV page the songs' music videos. Runs only while casting, on your Wi-Fi
+ * address, behind a random path token.
  *
  * Supports HEAD and byte ranges (TVs seek by asking for ranges), and sends the DLNA headers some TVs insist on.
  */
@@ -30,6 +31,12 @@ class CastServer(
     private val http: OkHttpClient,
     /** Blocking: a playable audio URL for a YouTube video, preferring AAC (the format TVs play most widely). */
     private val resolveYouTube: (videoId: String) -> String?,
+    /** Whether the TV should show music videos (the setting, in builds that have them). */
+    val wantsVideo: () -> Boolean = { false },
+    /** Blocking: the music video for a song (title, artist, length in seconds, and its own YouTube id if it has one). */
+    private val findVideo: (title: String, artist: String, durationSec: Int, youtubeId: String?) -> String? = { _, _, _, _ -> null },
+    /** Blocking: a playable video-only URL for a YouTube video. */
+    private val resolveVideo: (videoId: String) -> String? = { null },
 ) {
     private val token = UUID.randomUUID().toString().replace("-", "").take(16)
     private var socket: ServerSocket? = null
@@ -121,6 +128,7 @@ class CastServer(
             rest.startsWith("song/") -> serveSong(rest.removePrefix("song/").toLongOrNull(), headers["range"], head, out)
             rest.startsWith("yt/") -> serveYouTube(rest.removePrefix("yt/"), headers["range"], head, out)
             rest == "art" -> serveArt(android.net.Uri.decode(query.substringAfter("u=", "")), head, out)
+            rest == "vfind" -> serveVideo(params(query), headers["range"], head, out)
             else -> { out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray()); out.flush() }
         }
     }
@@ -154,13 +162,45 @@ class CastServer(
 
     private fun serveYouTube(videoId: String, range: String?, head: Boolean, out: OutputStream) {
         val url = resolveYouTube(videoId) ?: return notFound(out)
+        relay(url, "audio/", range, head, out)
+    }
+
+    /** A song's music video for Radioly's TV page (silent there, kept in step with the song), relayed like the audio. */
+    private fun serveVideo(q: Map<String, String>, range: String?, head: Boolean, out: OutputStream) {
+        if (!wantsVideo()) return notFound(out)
+        val title = q["t"].orEmpty()
+        val artist = q["a"].orEmpty()
+        val seconds = q["d"]?.toIntOrNull() ?: 0
+        if (title.isBlank() || seconds <= 0) return notFound(out)
+        val key = "${title.lowercase()}|${artist.lowercase()}|$seconds"
+        // The TV asks again for every range: look the video up once ("" = none found).
+        val id = videoIds[key] ?: (runCatching { findVideo(title, artist, seconds, q["y"]) }.getOrNull() ?: "").also {
+            if (videoIds.size > 200) videoIds.clear()
+            videoIds[key] = it
+        }
+        if (id.isEmpty()) return notFound(out)
+        val url = runCatching { resolveVideo(id) }.getOrNull() ?: return notFound(out)
+        relay(url, "video/", range, head, out)
+    }
+
+    private val videoIds = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    private fun params(query: String): Map<String, String> = query.split('&').mapNotNull {
+        val k = it.substringBefore('=', "")
+        if (k.isEmpty()) null else k to runCatching { java.net.URLDecoder.decode(it.substringAfter('='), "UTF-8") }.getOrDefault("")
+    }.toMap()
+
+    /** Streams [url] through the phone, passing the TV's byte range along. */
+    private fun relay(url: String, kind: String, range: String?, head: Boolean, out: OutputStream) {
         val req = Request.Builder().url(url).apply { if (range != null) header("Range", range) }
+            // Video streams are fetched as the app's own video player fetches them.
+            .apply { if (kind == "video/") header("User-Agent", com.sonora.player.youtube.InnerTube.USER_AGENT) }
             .apply { if (head) head() }.build()
         http.newCall(req).execute().use { r ->
             if (!r.isSuccessful) return notFound(out)
             val sb = StringBuilder()
             sb.append(if (r.code == 206) "HTTP/1.1 206 Partial Content\r\n" else "HTTP/1.1 200 OK\r\n")
-            val type = r.header("Content-Type")?.takeIf { it.startsWith("audio/") } ?: "audio/mp4"
+            val type = r.header("Content-Type")?.takeIf { it.startsWith(kind) } ?: "${kind}mp4"
             sb.append("Content-Type: $type\r\n")
             r.header("Content-Length")?.let { sb.append("Content-Length: $it\r\n") }
             r.header("Content-Range")?.let { sb.append("Content-Range: $it\r\n") }
@@ -175,7 +215,8 @@ class CastServer(
         if (!uri.startsWith("content://") || uri !in sharedArt) return notFound(out)
         val bytes = runCatching { context.contentResolver.openInputStream(android.net.Uri.parse(uri))?.use { it.readBytes() } }.getOrNull()
             ?: return notFound(out)
-        out.write("HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray())
+        // Readable by the TV page, which takes its colours from the cover.
+        out.write("HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: ${bytes.size}\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n".toByteArray())
         if (!head) out.write(bytes)
         out.flush()
     }

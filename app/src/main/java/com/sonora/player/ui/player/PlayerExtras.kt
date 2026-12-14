@@ -375,6 +375,31 @@ private fun CastSection(vm: MainViewModel) {
                 vm.c.playerConnection.castToDlna(d)
             }
         }
+        // Radioly's TV page can show the song's music video behind it. Only for Google Cast TVs (DLNA TVs draw their own screen).
+        if (com.sonora.player.cast.GoogleCast.TV_PAGE && com.sonora.player.BuildConfig.YOUTUBE &&
+            (now?.kind == com.sonora.player.cast.CastTarget.Kind.GOOGLE_CAST || (now == null && castRoutes.isNotEmpty()))
+        ) {
+            val tvVideo = vm.c.settings.state.collectAsStateWithLifecycle().value.tvVideo
+            val flip = { on: Boolean ->
+                vm.c.settings.set(com.sonora.player.data.SettingsRepository.Keys.tvVideo, on)
+                com.sonora.player.cast.GoogleCast.sendTvSettings(context, on)
+            }
+            Box(Modifier.padding(start = 64.dp).fillMaxWidth().height(0.5.dp).background(Color.White.copy(alpha = 0.10f)))
+            Row(
+                Modifier.fillMaxWidth().clickable { flip(!tvVideo) }.padding(horizontal = 14.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(36.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.10f)), contentAlignment = Alignment.Center) {
+                    LIcon(L.drawable.lucide_ic_film, null, tint = Color.White.copy(alpha = 0.85f), size = 18.dp)
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Music videos on the TV", style = MaterialTheme.typography.bodyLarge, color = Color.White, maxLines = 1)
+                    Text("The song's video plays behind it, silently", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.55f), maxLines = 1)
+                }
+                androidx.compose.material3.Switch(checked = tvVideo, onCheckedChange = { flip(it) })
+            }
+        }
         if (now == null && castRoutes.isEmpty() && dlnaShown.isEmpty()) {
             // Nothing to cast to: one quiet row instead of a paragraph.
             Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {

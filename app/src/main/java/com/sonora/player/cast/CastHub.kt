@@ -74,6 +74,9 @@ class CastHub(
             to.playWhenReady = play
             to.prepare()
             CastState.set(CastTarget(castDeviceName() ?: "TV", CastTarget.Kind.GOOGLE_CAST))
+            // Radioly's TV page: whether to show music videos (again a moment later, in case it was still starting).
+            GoogleCast.sendTvSettings(context, server.wantsVideo())
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ GoogleCast.sendTvSettings(context, server.wantsVideo()) }, 4000)
         } else {
             val saved = phoneQueue
             // Back on the phone: the TV's queue (by media id) mapped onto the phone's own items, so the index the TV
