@@ -929,7 +929,18 @@ fun ArtistScreen(vm: MainViewModel, name: String, actions: UiActions) {
     val artist = artists.firstOrNull { it.name == name }
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
     HeroStatusBar(list)
+    // Their YouTube Music page, found by name (GitHub build): shown in place of an empty page when they aren't on
+    // the phone, and linked from the page when they are.
+    // (looked up yet, their page's id)
+    val online by androidx.compose.runtime.produceState(!com.sonora.player.BuildConfig.YOUTUBE to null as String?, name) {
+        if (!com.sonora.player.BuildConfig.YOUTUBE) return@produceState
+        value = true to runCatching { vm.yt.artistId(name) }.getOrNull()
+    }
+    val (ytLooked, ytId) = online
     if (artist == null) {
+        ytId?.let { com.sonora.player.ui.youtube.YtBrowseScreen(vm, it, actions); return }
+        // Still looking them up online: a calm page, not "no songs" flashing first.
+        if (!ytLooked) { Box(Modifier.fillMaxSize()); return }
         MissingPage("No songs by $name on your phone", if (com.sonora.player.BuildConfig.YOUTUBE) "Search YouTube Music to hear more from them." else "Search to find them, or a station that plays them.", actions, search = true)
         return
     }
@@ -956,6 +967,13 @@ fun ArtistScreen(vm: MainViewModel, name: String, actions: UiActions) {
             item { com.sonora.player.ui.components.SectionHeader("Songs") }
             itemsIndexed(artist.songs, key = { _, s -> s.id }) { i, song ->
                 SongRow(song, { vm.play(artist.songs, i) }, actions.song, isCurrent = nowId == song.id, subtitle = song.album)
+            }
+            ytId?.let { id ->
+                item(key = "yt-all") {
+                    Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                        com.sonora.player.ui.components.AppButton(solid = false, onClick = { actions.yt(id) }) { Text("All their songs on YouTube Music") }
+                    }
+                }
             }
         }
         val scrolled by remember { androidx.compose.runtime.derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 500 } }

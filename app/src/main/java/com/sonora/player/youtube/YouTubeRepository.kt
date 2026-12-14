@@ -150,6 +150,24 @@ class YouTubeRepository(private val context: Context, http: OkHttpClient, privat
     suspend fun searchMore(token: String, filter: YtSearchFilter): YtPage =
         if (!YT) YtPage() else parse(api.searchContinuation(token, filter.params)).also { remember(it.allSongs) }
 
+    private val artistIds = HashMap<String, String?>()
+
+    /**
+     * An artist's YouTube Music page (its browse id), found by their name: the artist result whose name matches,
+     * or null when none does. Remembered for the run; throws when the search itself fails.
+     */
+    suspend fun artistId(name: String): String? {
+        if (!YT || name.isBlank()) return null
+        val key = name.trim().lowercase()
+        synchronized(artistIds) { if (key in artistIds) return artistIds[key] }
+        val found = search(name, YtSearchFilter.ARTISTS).shelves.flatMap { it.items }
+            .filterIsInstance<YtCollection>().filter { it.kind == YtKind.ARTIST && it.browseId.startsWith("UC") }
+        fun norm(s: String) = s.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), "")
+        val id = (found.firstOrNull { norm(it.title) == norm(name) } ?: found.firstOrNull { norm(it.title).contains(norm(name)) })?.browseId
+        synchronized(artistIds) { artistIds[key] = id }
+        return id
+    }
+
     suspend fun suggestions(query: String): List<String> =
         if (!YT) emptyList() else runCatching { YtParser.suggestions(api.suggestions(query)) }.getOrDefault(emptyList())
 
