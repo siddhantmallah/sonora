@@ -4,6 +4,10 @@ import com.sonora.player.ui.fluid.sharedCover
 import com.sonora.player.ui.fluid.flowing
 import com.sonora.player.ui.fluid.liquidPress
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import android.annotation.SuppressLint
 import android.content.Intent
@@ -225,7 +229,12 @@ fun YtCard(item: YtItem, vm: MainViewModel, actions: UiActions, modifier: Modifi
 }
 
 @Composable
-fun YtSongRow(song: YtSong, vm: MainViewModel, actions: UiActions, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun YtSongRow(
+    song: YtSong, vm: MainViewModel, actions: UiActions, modifier: Modifier = Modifier,
+    /** Shown in big pale type instead of the cover (an artist's top songs); red while it plays. */
+    number: Int? = null,
+    onClick: () -> Unit,
+) {
     val favorites = com.sonora.player.ui.components.LocalFavorites.current
     val isCurrent = com.sonora.player.ui.components.LocalNowPlayingId.current == song.mediaId
     val dlStates by vm.downloadStates.collectAsStateWithLifecycle()
@@ -238,7 +247,12 @@ fun YtSongRow(song: YtSong, vm: MainViewModel, actions: UiActions, modifier: Mod
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val art = hiResThumb(song.thumbnail, 226)?.let(Uri::parse)
-        if (isCurrent) com.sonora.player.ui.components.NowPlayingArtwork(art, Modifier.size(48.dp), RoundedCornerShape(8.dp))
+        if (number != null) Text(
+            "$number", maxLines = 1, softWrap = false, modifier = Modifier.width(48.dp),
+            color = if (isCurrent) Color(0xFFE5243B) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f),
+            style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Black, fontSize = 38.sp, lineHeight = 38.sp, letterSpacing = (-1.5).sp),
+        )
+        else if (isCurrent) com.sonora.player.ui.components.NowPlayingArtwork(art, Modifier.size(48.dp), RoundedCornerShape(8.dp))
         else Artwork(art, Modifier.size(48.dp), RoundedCornerShape(8.dp))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -364,7 +378,15 @@ fun YtBrowseScreen(vm: MainViewModel, browseId: String, actions: UiActions) {
         com.sonora.player.ui.screens.HeroStatusBar(list)
         Box(Modifier.fillMaxSize()) {
             LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = com.sonora.player.ui.components.bottomBarSpace())) {
-                item(key = "hero") {
+                if (isArtist) item(key = "hero") {
+                    ArtistHero(
+                        artistName, page.subtitle, cover, vm, actions, liked,
+                        onLike = { vm.toggleArtistLike(artistName, browseId, cover?.toString()) },
+                        onPlay = if (songs.isEmpty()) null else ({ vm.playYt(songs) }),
+                        onShuffle = if (songs.isEmpty()) null else ({ vm.smartShuffle(tracks) }),
+                        onRadio = if (songs.isEmpty()) null else ({ vm.startRadio(songs.first()) }),
+                    )
+                } else item(key = "hero") {
                     com.sonora.player.ui.screens.CollectionHero(
                         tracks, page.title ?: titleFor(browseId),
                         page.subtitle ?: if (isArtist) "Artist" else if (songs.isNotEmpty()) "${songs.size} songs" else {
@@ -421,6 +443,18 @@ fun YtBrowseScreen(vm: MainViewModel, browseId: String, actions: UiActions) {
                             }
                         }
                     }
+                } else if (isArtist) {
+                    // Their top songs, numbered in big type; then the rest of their page as usual.
+                    val top = page.shelves.indexOfFirst { it.isSongList }
+                    page.shelves.getOrNull(top)?.let { shelf ->
+                        item(key = "top-h") {
+                            com.sonora.player.ui.components.SectionHeader(shelf.title.ifBlank { "Top songs" }) {
+                                shelf.moreBrowseId?.takeIf { it.isNotBlank() }?.let { id -> com.sonora.player.ui.components.AppButton(small = true, solid = false, onClick = { actions.yt(id) }) { Text("All songs") } }
+                            }
+                        }
+                        itemsIndexed(shelf.songs, key = { i, x -> "top-$i-${x.videoId}" }) { i, x -> YtSongRow(x, vm, actions, number = i + 1) { vm.playYt(shelf.songs, i) } }
+                    }
+                    shelves(page.shelves.filterIndexed { i, _ -> i != top }, vm, actions, homeStyle = false)
                 } else {
                     shelves(page.shelves, vm, actions, homeStyle = false)
                 }
@@ -562,5 +596,85 @@ fun YtLoginScreen(vm: MainViewModel, actions: UiActions) {
 fun YtSearchResults(vm: MainViewModel, actions: UiActions, page: YtPage) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = com.sonora.player.ui.components.bottomBarSpace())) {
         shelves(page.shelves, vm, actions, homeStyle = false)
+    }
+}
+
+/**
+ * An artist's page head: their photo across the top, the name over its foot in big type with a cut, how much you've
+ * listened lately, and Play, Shuffle, Radio and a heart in a row under it.
+ */
+@Composable
+private fun ArtistHero(
+    name: String, subtitle: String?, cover: Uri?, vm: MainViewModel, actions: UiActions, liked: Boolean,
+    onLike: () -> Unit, onPlay: (() -> Unit)?, onShuffle: (() -> Unit)?, onRadio: (() -> Unit)?,
+) {
+    val insights by vm.insights.collectAsStateWithLifecycle()
+    val mine = insights?.topArtists?.firstOrNull { it.name.equals(name, ignoreCase = true) }?.minutes
+    val line = listOfNotNull(subtitle?.takeIf { it.isNotBlank() && it != "Artist" }, mine?.takeIf { it > 0 }?.let { "$it min by you lately" })
+        .joinToString(" · ").ifBlank { "Artist" }
+    val topInset = androidx.compose.foundation.layout.WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val words = name.trim().split(Regex("\\s+"))
+    // Two short words stack like the mock ("Nila / Rao"); a long name stays on one or two lines at a size that fits.
+    val stacked = words.size == 2 && words.all { it.length <= 9 }
+    val size = when { stacked -> 64f; name.length <= 10 -> 64f; name.length <= 16 -> 50f; else -> 40f }
+    Column(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().height(topInset + 400.dp)) {
+            Artwork(cover, Modifier.fillMaxSize(), androidx.compose.ui.graphics.RectangleShape, L.drawable.lucide_ic_mic_vocal)
+            Box(
+                Modifier.fillMaxSize().background(
+                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = 0.35f), 0.25f to Color.Transparent, 0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.82f),
+                    ),
+                ),
+            )
+            Row(
+                Modifier.fillMaxWidth().padding(top = topInset + 8.dp, start = 12.dp, end = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.35f)).clickable(onClickLabel = "Back", onClick = actions::back),
+                    contentAlignment = Alignment.Center,
+                ) { LIcon(L.drawable.lucide_ic_chevron_left, "Back", tint = Color.White, size = 22.dp) }
+                Spacer(Modifier.weight(1f))
+                Text(
+                    "On YouTube Music", color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.35f)).padding(horizontal = 12.dp, vertical = 7.dp),
+                )
+            }
+            Column(Modifier.align(Alignment.BottomStart).padding(start = 20.dp, end = 20.dp, bottom = 18.dp)) {
+                com.sonora.player.ui.screens.BigTitle(
+                    if (stacked) words.joinToString("\n") else name, size = size, color = Color.White, maxLines = 2,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(line, color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
+        ) {
+            onPlay?.let {
+                com.sonora.player.ui.components.AppButton(onClick = it) {
+                    LIcon(L.drawable.lucide_ic_play, null, size = 18.dp); Spacer(Modifier.width(6.dp)); Text("Play")
+                }
+            }
+            onShuffle?.let {
+                com.sonora.player.ui.components.AppButton(solid = false, onClick = it) {
+                    LIcon(L.drawable.lucide_ic_shuffle, null, size = 18.dp); Spacer(Modifier.width(6.dp)); Text("Shuffle", maxLines = 1)
+                }
+            }
+            onRadio?.let { IconButton(onClick = it) { LIcon(L.drawable.lucide_ic_radio, "Start radio", size = 22.dp) } }
+            Spacer(Modifier.weight(1f))
+            Box(
+                Modifier.size(48.dp).clip(CircleShape).background(if (liked) Color(0xFFE5243B) else MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .clickable(onClickLabel = if (liked) "Unlike artist" else "Like artist", onClick = onLike),
+                contentAlignment = Alignment.Center,
+            ) {
+                LIcon(
+                    L.drawable.lucide_ic_heart, if (liked) "Liked" else "Like",
+                    tint = if (liked) Color.White else MaterialTheme.colorScheme.onSurface, size = 22.dp,
+                )
+            }
+        }
     }
 }
