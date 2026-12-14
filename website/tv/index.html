@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Radioly on TV</title>
+<meta name="robots" content="noindex">
+<meta name="copyright" content="© 2026 Radioly. All rights reserved.">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&family=Unbounded:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tv.css">
+<!-- The Cast receiver framework. On a TV it plays what the phone sends; anywhere else the page shows a preview. -->
+<script src="https://www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js"></script>
+</head>
+<body class="idle">
+
+<div class="bg" id="bg"></div>
+<canvas class="viz" id="viz" aria-hidden="true"></canvas>
+<div class="vid-wrap" id="vidWrap"><video id="vid" muted playsinline preload="auto"></video></div>
+<div class="scrim" aria-hidden="true"></div>
+
+<header class="top">
+  <div class="brand"><img src="../assets/icon.svg" alt=""><span>Radioly</span></div>
+  <div class="next" id="next" hidden><span>Up next</span><b id="nextTitle"></b><i id="nextArtist"></i></div>
+</header>
+
+<main class="now">
+  <div class="art" id="art"><img id="artImg" alt=""><svg class="ph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg></div>
+  <div class="info">
+    <h1 id="title">Radioly</h1>
+    <p id="artist"></p>
+    <div class="seek"><canvas id="wave"></canvas></div>
+    <div class="times"><span id="tCur">0:00</span><span class="state" id="state"></span><span id="tDur">0:00</span></div>
+  </div>
+</main>
+
+<section class="hello" id="hello">
+  <img src="../assets/icon.svg" alt="">
+  <h1>Radioly</h1>
+  <p>Cast from Radioly on your phone and the music plays here.</p>
+  <time id="clock"></time>
+</section>
+
+<audio id="media" preload="auto"></audio>
+<script src="tv.js" type="module"></script>
+</body>
+</html>

@@ -1,0 +1,115 @@
+/* Radioly on TV: the Cast receiver. Design © 2026 Radioly, all rights reserved.
+ * Sized in vh/vw for any TV, with every edge kept inside a 5% margin (TVs crop their edges). */
+
+@property --art { syntax: "<color>"; inherits: true; initial-value: #7c5cff; }
+@property --art-d { syntax: "<color>"; inherits: true; initial-value: #0f0d1c; }
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  overflow: hidden; background: #07060b; color: #fff;
+  font-family: "Manrope", system-ui, sans-serif; -webkit-font-smoothing: antialiased;
+  transition: --art 1.6s ease, --art-d 1.6s ease;
+}
+:root { --pad-x: 6vw; --pad-y: 7vh; }
+
+/* The room: the song's colour, the visualizer, the video when there is one. */
+.bg {
+  position: fixed; inset: 0;
+  background:
+    radial-gradient(60% 80% at 18% 50%, color-mix(in srgb, var(--art) 30%, transparent), transparent 70%),
+    radial-gradient(70% 60% at 85% 100%, color-mix(in srgb, var(--art) 16%, transparent), transparent 70%),
+    var(--art-d);
+}
+.viz { position: fixed; inset: 0; width: 100%; height: 100%; transition: opacity 1s ease; }
+.vid-wrap { position: fixed; inset: 0; opacity: 0; transition: opacity 1.2s ease; background: #000; }
+.vid-wrap video { width: 100%; height: 100%; object-fit: cover; display: block; }
+body.video .vid-wrap { opacity: 1; }
+body.video .viz { opacity: 0; }
+.scrim {
+  position: fixed; inset: 0; pointer-events: none;
+  background: linear-gradient(90deg, rgba(5,4,9,.55), rgba(5,4,9,.1) 45%, transparent 60%);
+  transition: background 1s ease;
+}
+body.video .scrim {
+  background:
+    linear-gradient(0deg, rgba(0,0,0,.82), rgba(0,0,0,.35) 30%, transparent 52%),
+    linear-gradient(90deg, rgba(0,0,0,.35), transparent 40%);
+}
+
+/* The header: the brand, and what plays next. */
+.top {
+  position: fixed; left: var(--pad-x); right: var(--pad-x); top: var(--pad-y);
+  display: flex; align-items: center; justify-content: space-between; gap: 4vw;
+  transition: opacity .8s ease;
+}
+.brand { display: flex; align-items: center; gap: 1.2vh; font: 700 2.6vh "Unbounded", sans-serif; letter-spacing: -.01em; opacity: .92; }
+.brand img { width: 4.4vh; height: 4.4vh; }
+.next {
+  display: grid; grid-template-columns: auto; justify-items: end; text-align: right; max-width: 34vw;
+  padding: 1.3vh 2.2vh; border-radius: 2vh; background: rgba(10, 9, 16, .45); border: 1px solid rgba(255,255,255,.1);
+  backdrop-filter: blur(12px);
+}
+.next[hidden] { display: none; }
+.next span { font: 800 1.35vh "Manrope", sans-serif; letter-spacing: .14em; text-transform: uppercase; color: color-mix(in srgb, var(--art) 55%, #fff); }
+.next b, .next i { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.next b { font-size: 2.2vh; font-weight: 800; margin-top: .4vh; }
+.next i { font-style: normal; font-size: 1.8vh; color: rgba(255,255,255,.68); }
+
+/* The song: the cover, still, and big; under it the title, the artist and the wave. */
+.now {
+  position: fixed; left: var(--pad-x); top: 50%; width: 40vw;
+  transform: translateY(-46%);
+  display: flex; flex-direction: column; gap: 3.4vh;
+  transition: transform 1s cubic-bezier(.2,.8,.2,1), top 1s cubic-bezier(.2,.8,.2,1), width 1s ease, gap 1s ease;
+}
+.art {
+  position: relative; width: 44vh; height: 44vh; border-radius: 2.4vh; overflow: hidden; flex: none;
+  background: linear-gradient(150deg, color-mix(in srgb, var(--art) 45%, #1a1924), #101017 75%);
+  box-shadow: 0 4vh 9vh -3vh color-mix(in srgb, var(--art) 75%, transparent), 0 0 0 1px rgba(255,255,255,.08);
+  display: grid; place-items: center; color: rgba(255,255,255,.5);
+  transition: width 1s cubic-bezier(.2,.8,.2,1), height 1s cubic-bezier(.2,.8,.2,1), border-radius 1s ease;
+}
+.art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .6s ease; }
+.art img.on { opacity: 1; }
+.art .ph { width: 34%; height: 34%; }
+.info { min-width: 0; }
+.info h1 {
+  margin: 0; font: 700 5.4vh/1.12 "Unbounded", sans-serif; letter-spacing: -.02em;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  text-shadow: 0 .4vh 3vh rgba(0,0,0,.45);
+  transition: font-size 1s ease;
+}
+.info p { margin: 1.4vh 0 0; font-size: 2.8vh; font-weight: 700; color: color-mix(in srgb, var(--art) 35%, rgba(255,255,255,.78)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.seek { position: relative; height: 4.4vh; margin-top: 3.2vh; }
+.seek canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.times { display: flex; justify-content: space-between; align-items: center; margin-top: .6vh; font-size: 1.9vh; font-weight: 700; color: rgba(255,255,255,.66); font-variant-numeric: tabular-nums; }
+.state { font-size: 1.5vh; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: #fff; padding: .5vh 1.2vh; border-radius: 99px; background: rgba(255,255,255,.12); opacity: 0; transition: opacity .3s; }
+body.paused .state, body.buffering .state { opacity: 1; }
+.state.live { background: #ff2d55; opacity: 1; }
+
+/* With a video the song moves to the bottom corner, small, like a music channel. */
+body.video .now { top: auto; bottom: var(--pad-y); transform: none; width: 56vw; flex-direction: row; align-items: flex-end; gap: 3vh; }
+body.video .art { width: 17vh; height: 17vh; border-radius: 1.6vh; }
+body.video .info { flex: 1; }
+body.video .info h1 { font-size: 4vh; -webkit-line-clamp: 1; }
+body.video .info p { font-size: 2.3vh; margin-top: .8vh; }
+body.video .seek { margin-top: 1.6vh; height: 3.6vh; }
+
+/* Waiting for the phone. */
+.hello {
+  position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; text-align: center; gap: 1.6vh;
+  opacity: 0; pointer-events: none; transition: opacity .8s ease;
+}
+.hello img { width: 14vh; height: 14vh; margin-bottom: 1vh; }
+.hello h1 { margin: 0; font: 700 6.5vh "Unbounded", sans-serif; letter-spacing: -.02em; }
+.hello p { margin: 0; font-size: 2.6vh; color: rgba(255,255,255,.7); }
+.hello time { margin-top: 3vh; font: 600 3.4vh "Unbounded", sans-serif; color: rgba(255,255,255,.5); font-variant-numeric: tabular-nums; }
+body.idle .hello { opacity: 1; }
+body.idle .now, body.idle .top .next { opacity: 0; }
+body.idle .top { opacity: 0; }
+.now { transition: opacity .8s ease, transform 1s cubic-bezier(.2,.8,.2,1), top 1s cubic-bezier(.2,.8,.2,1), width 1s ease, gap 1s ease; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: .01ms !important; }
+}

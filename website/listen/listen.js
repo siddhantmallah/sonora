@@ -388,6 +388,15 @@ const rb = async path => {
   throw err;
 };
 
+/** A Radio Browser station as the player knows it, or null when a browser can't play it (HTTP, HLS, playlists). */
+const toStation = s => {
+  const url = s.url_resolved || s.url || '';
+  const key = (s.name || '').trim().toLowerCase();
+  if (!key || s.hls === 1 || !/^https:/.test(url) || /\.m3u8|\.pls|\.m3u(\?|$)/i.test(url)) return null;
+  if (s.codec && !/^(MP3|AAC|AAC\+|OGG|OPUS)$/i.test(s.codec)) return null;
+  return { kind: 'radio', key, uid: `r:${s.stationuuid}`, title: s.name.trim(), artist: [s.state, s.country].filter(Boolean).join(', ') || 'Live radio', cc: s.countrycode, logo: s.favicon || '', url, tags: (s.tags || '').split(',').slice(0, 3).join(' · '), votes: s.clickcount || 0 };
+};
+
 /** Live stations for a place: a few tags, near you first, then the world. Only HTTPS streams a browser can play. */
 const buildRadio = async (id, w) => {
   const P = PLACES[id];
@@ -397,12 +406,9 @@ const buildRadio = async (id, w) => {
   if (res.every(r => r.status === 'rejected')) throw new Error('radio');
   const seen = new Set(), near = [], far = [];
   res.flatMap(r => r.status === 'fulfilled' ? r.value : []).forEach(s => {
-    const url = s.url_resolved || s.url || '';
-    const key = (s.name || '').trim().toLowerCase();
-    if (!key || seen.has(key) || s.hls === 1 || !/^https:/.test(url) || /\.m3u8|\.pls|\.m3u(\?|$)/i.test(url)) return;
-    if (s.codec && !/^(MP3|AAC|AAC\+|OGG|OPUS)$/i.test(s.codec)) return;
-    seen.add(key);
-    const st = { kind: 'radio', uid: `r:${s.stationuuid}`, title: s.name.trim(), artist: [s.state, s.country].filter(Boolean).join(', ') || 'Live radio', cc: s.countrycode, logo: s.favicon || '', url, tags: (s.tags || '').split(',').slice(0, 3).join(' · '), votes: s.clickcount || 0 };
+    const st = toStation(s);
+    if (!st || seen.has(st.key)) return;
+    seen.add(st.key);
     (COUNTRY && s.countrycode === COUNTRY ? near : far).push(st);
   });
   near.sort((a, b) => b.votes - a.votes); far.sort((a, b) => b.votes - a.votes);
@@ -421,7 +427,7 @@ const aTap = $('aTap'), aTap2 = $('aTap2'), aPlain = $('aPlain');
 const isTap = a => a === aTap || a === aTap2;
 let ac = null, analyser = null, freq = null, mixer = null;
 let el = aTap;
-const lists = { flow: [], mix: [], radio: [], files: [], artist: [] };
+const lists = { flow: [], mix: [], radio: [], files: [], artist: [], search: [], searchRadio: [] };
 let cur = null; // { key, kind, list, index, plain }
 let wantPlay = false;
 let stallT = 0;
@@ -596,13 +602,61 @@ const tCurs = [...document.querySelectorAll('.t-cur')], tDurs = [...document.que
 let seeking = null; // { bar, f, id }
 const duration = () => !cur || cur.kind === 'radio' ? 0 : isFinite(el.duration) && el.duration ? el.duration : item()?.dur || 0;
 const setText = (els, t) => els.forEach(e => { if (e.textContent !== t) e.textContent = t; });
+/* The played part of each seek bar is a wave in the song's colour. It swells with the bass, drifts while the
+ * music plays and lies flat when it stops. Live radio waves along its whole length, in red. The wave is drawn
+ * on a canvas, only for the bar in view, and the loop sleeps once the wave has settled. */
+const waves = seeks.map(s => ({ s, c: s.querySelector('.seek-wave'), inFull: !!s.closest('#full') })).filter(w => w.c);
+waves.forEach(w => w.s.classList.add('wave'));
+let waveRaf = 0, waveAmp = 0, wavePhase = 0, waveLast = 0, waveCol = '', waveColAt = -1e9;
+function kickWave() { if (!waveRaf) waveRaf = requestAnimationFrame(waveFrame); }
+function waveFrame(t) {
+  waveRaf = 0;
+  const dt = waveLast ? Math.min(50, t - waveLast) / 16.67 : 1; waveLast = t;
+  const on = isPlaying();
+  const lvl = !on ? 0 : clamp(fullOpen ? (bands[1] + bands[2] + bands[3] + bands[4]) / 4 : beat, 0, 1);
+  const goal = on ? (reduce ? .6 : .5 + lvl * .7) : 0;
+  waveAmp = reduce ? goal : waveAmp + (goal - waveAmp) * (1 - Math.pow(.8, dt));
+  if (on && !reduce) wavePhase = (wavePhase + dt * (.011 + lvl * .02)) % 1;
+  if (t - waveColAt > 300) { waveCol = getComputedStyle(waves.find(w => w.inFull === fullOpen)?.s || body).getPropertyValue('--art').trim() || '#5aa2ff'; waveColAt = t; }
+  waves.forEach(drawWave);
+  if (!reduce && (on || waveAmp > .004)) waveRaf = requestAnimationFrame(waveFrame); else waveLast = 0;
+}
+function drawWave({ s, c, inFull }) {
+  if (inFull !== fullOpen) return;
+  const W = s.clientWidth, H = s.clientHeight;
+  if (!W || !H) return;
+  const dpr = Math.min(2, devicePixelRatio || 1), cw = Math.round(W * dpr), ch = Math.round(H * dpr);
+  if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
+  const g = c.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const live = s.classList.contains('onair');
+  const p = live ? 1 : +s.style.getPropertyValue('--p') || 0, b = +s.style.getPropertyValue('--b') || 0;
+  const big = inFull, drag = s.classList.contains('drag'), hot = drag || s.matches(':hover, :focus-visible');
+  const lw = (big ? 5 : 4) + (drag ? 3 : hot ? 1.5 : 0), mid = H / 2, pad = lw / 2 + 1;
+  const x0 = pad, x1 = W - pad, xp = x0 + (x1 - x0) * p, xb = x0 + (x1 - x0) * Math.max(p, b);
+  g.lineCap = 'round'; g.lineWidth = lw;
+  if (xp < x1) { g.strokeStyle = 'rgba(255,255,255,.17)'; g.beginPath(); g.moveTo(xp, mid); g.lineTo(x1, mid); g.stroke(); }
+  if (xb > xp + 1) { g.strokeStyle = 'rgba(255,255,255,.13)'; g.beginPath(); g.moveTo(xp, mid); g.lineTo(xb, mid); g.stroke(); }
+  if (xp < x0 + .5) return;
+  const A = waveAmp * (big ? 5.5 : 3.6) * (drag ? .35 : 1), L = big ? 36 : 26, ph = wavePhase * Math.PI * 2;
+  g.strokeStyle = live ? '#ff2d55' : waveCol;
+  g.beginPath(); g.moveTo(x0, mid);
+  for (let x = x0; x <= xp; x += 1.5) {
+    const taper = Math.max(0, Math.min(1, (x - x0) / 14, live ? 1 : (xp - x) / 14));
+    g.lineTo(x, mid + Math.sin(x / L * Math.PI * 2 - ph) * A * taper);
+  }
+  g.lineTo(xp, mid); g.stroke();
+}
+seeks.forEach(s => ['pointerenter', 'pointerleave', 'focus', 'blur'].forEach(ev => s.addEventListener(ev, kickWave)));
+addEventListener('resize', kickWave);
+
 const paintSeek = () => {
   const live = cur?.kind === 'radio', d = duration();
   const p = seeking ? seeking.f : d ? clamp(el.currentTime / d, 0, 1) : 0;
   let b = 0;
   if (d && el.buffered.length) { try { b = clamp(el.buffered.end(el.buffered.length - 1) / d, 0, 1); } catch {} }
   seeks.forEach(s => {
-    s.classList.toggle('live', !!live);
+    s.classList.toggle('onair', !!live);
     s.style.setProperty('--p', live ? 1 : p.toFixed(4));
     s.style.setProperty('--b', b.toFixed(3));
     s.tabIndex = live || !cur ? -1 : 0;
@@ -612,6 +666,7 @@ const paintSeek = () => {
   });
   setText(tCurs, !cur ? '0:00' : live ? 'Live' : fmt(p * d));
   setText(tDurs, live ? 'Radio' : fmt(d));
+  kickWave();
 };
 const seekTo = t => {
   const d = el.duration;
@@ -657,7 +712,10 @@ if ('mediaSession' in navigator) {
   [['play', play], ['pause', pause], ['nexttrack', () => next()], ['previoustrack', prev]].forEach(([a, f]) => { try { navigator.mediaSession.setActionHandler(a, f); } catch {} });
 }
 addEventListener('keydown', e => {
+  if ((e.key === 'k' || e.key === 'K') && (e.metaKey || e.ctrlKey)) { e.preventDefault(); openSearch(); return; }
+  if (e.key === 'Escape' && searchOpen) { closeSearch(); return; }
   if (e.target.closest?.('input, textarea, select') || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === '/') { e.preventDefault(); openSearch(); return; }
   if (e.key === ' ' && !e.target.closest?.('button, a')) { e.preventDefault(); toggle(); }
   else if (e.key === 'n' || e.key === 'N') next();
   else if (e.key === 'p' || e.key === 'P') prev();
@@ -870,7 +928,7 @@ const toggleLike = btn => {
 ['npLike', 'fullLike'].forEach(b => $(b).addEventListener('click', e => { e.stopPropagation(); toggleLike(e.currentTarget); }));
 
 const playArtist = async id => {
-  const a = liked.find(x => x.id === id); if (!a) return;
+  const a = liked.find(x => x.id === id) || foundArtists.get(id); if (!a) return;
   const by = cur && cur.kind === 'mix' ? item()?.artistId : '';
   if (by === id && cur.key === 'artist') { toggle(); return; }
   const songs = await artistSongs(id).catch(() => []);
@@ -898,10 +956,10 @@ const withLiked = async mix => {
 // ---------------------------------------------------------------- shelves
 
 const cardHTML = (t, key, i) => `<button class="card" data-key="${key}" data-i="${i}" data-id="${esc(t.uid)}">
-  <span class="card-art">${t.art ? imgTag(t, t.art, 'loading="lazy"') : IC.note}<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span><span class="go" aria-hidden="true">${IC.play}</span></span>
+  <span class="card-art">${t.art ? imgTag(t, t.art, 'loading="lazy"') : IC.note}<span class="lp-eq" aria-hidden="true"><i></i><i></i><i></i></span><span class="go" aria-hidden="true">${IC.play}</span></span>
   <b>${esc(t.title)}</b><span class="who">${esc(t.artist)}</span></button>`;
 const stationHTML = (s, i) => `<button class="card stn" data-key="radio" data-i="${i}" data-id="${esc(s.uid)}">
-  <span class="card-art">${s.logo ? `<img src="${esc(s.logo)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : IC.radio.replace('<svg', '<svg class="ph"')}<span class="live">Live</span><span class="eq" aria-hidden="true"><i></i><i></i><i></i></span><span class="go" aria-hidden="true">${IC.play}</span></span>
+  <span class="card-art">${s.logo ? `<img src="${esc(s.logo)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : IC.radio.replace('<svg', '<svg class="ph"')}<span class="live">Live</span><span class="lp-eq" aria-hidden="true"><i></i><i></i><i></i></span><span class="go" aria-hidden="true">${IC.play}</span></span>
   <b>${esc(s.title)}</b><span class="who">${COUNTRY && s.cc === COUNTRY ? '<i class="near">Near you</i> · ' : ''}${esc(s.tags || s.artist)}</span></button>`;
 const skeletonCards = n => Array.from({ length: n }, () => '<div><div class="skel-card"></div></div>').join('');
 const navBtns = `<div class="shelf-nav"><button class="ic sm" data-dir="-1" aria-label="Scroll back">${IC.left}</button><button class="ic sm" data-dir="1" aria-label="Scroll on">${IC.right}</button></div>`;
@@ -1017,6 +1075,99 @@ const choosePlace = (id, byHand) => {
   if (!following) tintFrom('');
   if (byHand) toast(`${PLACES[id].name}: ${PLACES[id].line[now]}`);
 };
+
+// ---------------------------------------------------------------- search
+/* Any song or artist on Audius, any station on Radio Browser. Opens from the bar at the top, or with / or Ctrl+K.
+ * Results play like any shelf: the songs found become the list that plays on. The player bar stays in view. */
+
+const searchEl = $('search'), qEl = $('q'), searchBody = $('searchBody');
+const foundArtists = new Map();
+const RECENT = 'radioly.listen.searches';
+let recent = (() => { try { return JSON.parse(localStorage.getItem(RECENT) || '[]').slice(0, 8); } catch { return []; } })();
+const QUICK = ['lo-fi', 'house', 'jazz', 'hip-hop', 'acoustic', 'afrobeats', 'chill', 'bollywood', 'synthwave', 'classical'];
+let searchOpen = false, searchSeq = 0, searchT = 0, lastFocus = null;
+
+const openSearch = () => {
+  if (searchOpen) { qEl.focus(); qEl.select(); return; }
+  if (fullOpen) closeFull();
+  searchOpen = true; lastFocus = document.activeElement;
+  searchEl.hidden = false; body.classList.add('searching');
+  requestAnimationFrame(() => searchEl.classList.add('in'));
+  if (!qEl.value.trim()) paintSearchIdle();
+  qEl.focus(); qEl.select();
+};
+const closeSearch = () => {
+  if (!searchOpen) return;
+  searchOpen = false; searchEl.classList.remove('in'); body.classList.remove('searching');
+  setTimeout(() => { if (!searchOpen) searchEl.hidden = true; }, reduce ? 0 : 220);
+  lastFocus?.focus?.();
+};
+const remember_q = q => { recent = [q, ...recent.filter(x => x.toLowerCase() !== q.toLowerCase())].slice(0, 8); try { localStorage.setItem(RECENT, JSON.stringify(recent)); } catch {} };
+const chip = (q, cls = '') => `<button class="s-chip ${cls}" data-q="${esc(q)}">${esc(q)}</button>`;
+const paintSearchIdle = () => {
+  searchBody.innerHTML = (recent.length ? `<section class="s-sec"><h3>Recent</h3><div class="s-chips">${recent.map(q => chip(q, 'past')).join('')}</div></section>` : '') +
+    `<section class="s-sec"><h3>Try</h3><div class="s-chips">${QUICK.map(q => chip(q)).join('')}</div></section>`;
+};
+const songRow = (t, key, i) => `<li class="row" data-key="${key}" data-i="${i}" data-id="${esc(t.uid)}" tabindex="0"><span class="art">${t.thumb ? imgTag(t, t.thumb, 'loading="lazy"') : IC.note}<span class="lp-eq" aria-hidden="true"><i></i><i></i><i></i></span></span><span class="t"><b>${esc(t.title)}</b><span>${esc(t.artist)}${t.genre ? ` · ${esc(genreName(t.genre))}` : ''}</span></span><span class="d">${fmt(t.dur)}</span></li>`;
+const stationRow = (s, i) => `<li class="row stn" data-key="searchRadio" data-i="${i}" data-id="${esc(s.uid)}" tabindex="0"><span class="art tile">${s.logo ? `<img src="${esc(s.logo)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : IC.radio}</span><span class="t"><b>${esc(s.title)}</b><span>${esc([s.artist, s.tags].filter(Boolean).join(' · '))}</span></span><span class="d live-tag">Live</span></li>`;
+
+const runSearch = async q => {
+  const mine = ++searchSeq;
+  searchBody.innerHTML = `<p class="s-note">Looking for “${esc(q)}”…</p>`;
+  const [songs, users, stations] = await Promise.allSettled([
+    audius(`tracks/search?query=${encodeURIComponent(q)}&limit=40`),
+    audius(`users/search?query=${encodeURIComponent(q)}&limit=12`),
+    rb(`stations/search?name=${encodeURIComponent(q)}&order=clickcount&reverse=true&hidebroken=true&is_https=true&limit=20`),
+  ]);
+  if (mine !== searchSeq) return;
+  const tracks = songs.status === 'fulfilled' ? songs.value.filter(usable).map(t => toTrack(t)) : [];
+  const seenSt = new Set();
+  const sts = stations.status === 'fulfilled' ? stations.value.map(toStation).filter(s => s && !seenSt.has(s.key) && seenSt.add(s.key)).slice(0, 8) : [];
+  // Artists with songs to play, the ones most followed first.
+  const artists = users.status === 'fulfilled' ? users.value.filter(u => (u.track_count || 0) > 0).sort((a, b) => (b.follower_count || 0) - (a.follower_count || 0)).slice(0, 8)
+    .map(u => ({ id: u.id, name: u.name, pic: u.profile_picture?.['150x150'] || u.profile_picture?.['480x480'] || '', picMirrors: u.profile_picture?.mirrors || [] })) : [];
+  artists.forEach(a => foundArtists.set(a.id, a));
+  lists.search = tracks; lists.searchRadio = sts;
+  if (!tracks.length && !sts.length && !artists.length) {
+    const down = [songs, users, stations].every(r => r.status === 'rejected');
+    searchBody.innerHTML = `<p class="s-note">${down ? 'Search couldn’t be reached just now. Try again in a moment.' : `Nothing found for “${esc(q)}”. Try an artist, a genre or a station’s name.`}</p>`;
+    return;
+  }
+  remember_q(q);
+  searchBody.innerHTML =
+    (artists.length ? `<section class="s-sec"><h3>Artists</h3><div class="row-scroll artists s-artists">${artists.map(faceHTML).join('')}</div></section>` : '') +
+    (tracks.length ? `<section class="s-sec"><h3>Songs</h3><ol class="rows s-rows">${tracks.slice(0, 30).map((t, i) => songRow(t, 'search', i)).join('')}</ol></section>` : '') +
+    (sts.length ? `<section class="s-sec"><h3>Radio</h3><ol class="rows s-rows">${sts.map(stationRow).join('')}</ol></section>` : '');
+  markRows();
+};
+qEl.addEventListener('input', () => {
+  clearTimeout(searchT);
+  const q = qEl.value.trim();
+  if (!q) { searchSeq++; paintSearchIdle(); return; }
+  if (q.length < 2) return;
+  searchT = setTimeout(() => runSearch(q), 280);
+});
+qEl.addEventListener('keydown', e => {
+  if (e.key === 'Enter') { clearTimeout(searchT); const q = qEl.value.trim(); if (q) runSearch(q); }
+  if (e.key === 'ArrowDown') { const first = searchBody.querySelector('.row, .artist, .s-chip'); if (first) { e.preventDefault(); first.focus(); } }
+});
+searchBody.addEventListener('click', e => {
+  const c = e.target.closest('.s-chip');
+  if (c) { qEl.value = c.dataset.q; runSearch(c.dataset.q); qEl.focus(); }
+});
+// Arrow keys walk the results.
+searchBody.addEventListener('keydown', e => {
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  const all = [...searchBody.querySelectorAll('.row, .artist, .s-chip')];
+  const i = all.indexOf(document.activeElement);
+  if (i < 0) return;
+  e.preventDefault();
+  if (e.key === 'ArrowUp' && i === 0) { qEl.focus(); return; }
+  all[clamp(i + (e.key === 'ArrowDown' ? 1 : -1), 0, all.length - 1)]?.focus();
+});
+$('openSearch').addEventListener('click', openSearch);
+$('closeSearch').addEventListener('click', closeSearch);
+searchEl.addEventListener('pointerdown', e => { if (e.target === searchEl) closeSearch(); });
 
 // ---------------------------------------------------------------- your files
 
@@ -1203,6 +1354,7 @@ const paintFull = () => {
 const openFull = goFullscreen => {
   if (!fullOpen) {
     fullOpen = true;
+    kickWave();
     fullEl.hidden = false;
     body.classList.add('full-open');
     paintFull(); paintSeek();
@@ -1216,6 +1368,7 @@ const closeFull = () => {
   if (!fullOpen) return;
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   fullOpen = false;
+  kickWave();
   fullEl.classList.remove('in');
   body.classList.remove('full-open');
   viz.stop();

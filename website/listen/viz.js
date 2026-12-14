@@ -256,13 +256,13 @@ export class Viz {
   /** read() returns the current spectrum: 64 bands from bass to treble, each 0..1. */
   constructor(canvas, read) {
     this.c = canvas; this.ctx = canvas.getContext('2d'); this.read = read;
-    this.e = new Engine(); this.style = 'orb'; this.tint = [124, 92, 255]; this.focus = null; this.raf = 0;
+    this.e = new Engine(); this.style = 'orb'; this.tint = [124, 92, 255]; this.focus = null; this.raf = 0; this.maxPx = 2e6;
     let s = 11; this.stars = Array.from({ length: 240 }, () => { s = (s * 1103515245 + 12345) | 0; return ((s >>> 8) & 0xffff) / 65535; });
   }
   resize() {
     const r = this.c.getBoundingClientRect();
-    // Keep the canvas to about 2 million pixels, so a 4K screen doesn't pay four times over.
-    this.dpr = Math.min(devicePixelRatio || 1, 2, Math.sqrt(2e6 / Math.max(1, r.width * r.height)));
+    // Keep the canvas to about 2 million pixels (less on a TV stick), so a 4K screen doesn't pay four times over.
+    this.dpr = Math.min(devicePixelRatio || 1, 2, Math.sqrt(this.maxPx / Math.max(1, r.width * r.height)));
     this.w = r.width; this.h = r.height;
     this.c.width = Math.round(r.width * this.dpr); this.c.height = Math.round(r.height * this.dpr);
   }
