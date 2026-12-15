@@ -538,10 +538,10 @@ class PlaybackService : MediaLibraryService() {
      * from the phone that go with them ([com.sonora.player.data.LocalMixes]).
      */
     private var radioJob: Job? = null
-    private fun maybeExtendWithRadio() {
+    private fun maybeExtendWithRadio(force: Boolean = false) {
         if (!c.settings.state.value.ytAutoplay || radioJob?.isActive == true) return
         val remaining = player.mediaItemCount - player.currentMediaItemIndex - 1
-        if (remaining > 2 || player.repeatMode != Player.REPEAT_MODE_OFF) return
+        if ((remaining > 2 && !force) || player.repeatMode != Player.REPEAT_MODE_OFF) return
         val lastLocal = player.getMediaItemAt(player.mediaItemCount - 1).mediaId.toLongOrNull()
         if (lastLocal != null) {
             radioJob = scope.launch {
@@ -551,7 +551,8 @@ class PlaybackService : MediaLibraryService() {
                     (player.currentMediaItemIndex - 1).takeIf { it >= 0 }?.let { player.getMediaItemAt(it).mediaId.toLongOrNull() },
                 ).distinct()
                 val more = runCatching { c.mixes.nextLocal(seeds, ids.toSet(), 15, sessionSkippedArtists.toSet()) }.getOrDefault(emptyList())
-                if (more.isNotEmpty()) player.addMediaItems(more.map { it.toMediaItem() })
+                    .filter { it.id.toString() !in sessionSkippedIds }
+                if (more.isNotEmpty()) { autoplayAdded += more.map { it.id.toString() }; player.addMediaItems(more.map { it.toMediaItem() }) }
             }
             return
         }
@@ -559,15 +560,18 @@ class PlaybackService : MediaLibraryService() {
         val currentYt = YtIds.videoId(player.currentMediaItem?.mediaId) ?: return
         radioJob = scope.launch {
             val existing = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }.toSet()
-            // Seeds: the last song in the queue, the one playing, and the one before it.
-            val seeds = listOfNotNull(
-                lastYt, currentYt,
-                (player.currentMediaItemIndex - 1).takeIf { it >= 0 }?.let { YtIds.videoId(player.getMediaItemAt(it).mediaId) },
-            )
+            // Seeds: the songs you let play this session, newest first (never one you skipped), then the queue's end
+            // and the song playing now if they weren't skipped.
+            val listened = sessionPlayed.reversed().mapNotNull { YtIds.videoId(it) }.take(2)
+            val skippedVids = sessionSkippedIds.mapNotNull { YtIds.videoId(it) }.toSet()
+            val seeds = (listened + listOfNotNull(lastYt, currentYt).filter { it !in skippedVids }).distinct()
+                .ifEmpty { listOf(currentYt) }
             val queued = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaMetadata }
                 .map { com.sonora.player.data.Recommender.songKey(it.title?.toString().orEmpty(), it.artist?.toString().orEmpty()) }.toSet()
-            val more = runCatching { c.mixes.nextFor(seeds, existing, 25, sessionSkippedArtists.toSet(), excludeKeys = queued) }.getOrDefault(emptyList())
-            if (more.isNotEmpty()) player.addMediaItems(more.map { it.toMediaItem() })
+            val more = runCatching {
+                c.mixes.nextFor(seeds, existing + sessionSkippedIds, 25, sessionSkippedArtists.toSet(), excludeKeys = queued, sessionArtists = sessionArtists.keys.toSet())
+            }.getOrDefault(emptyList())
+            if (more.isNotEmpty()) { autoplayAdded += more.map { it.mediaId }; player.addMediaItems(more.map { it.toMediaItem() }) }
         }
     }
 
@@ -696,22 +700,65 @@ class PlaybackService : MediaLibraryService() {
         historyRowId = null
         historyRowPending = false
         listenedMs = 0
+        val artist = com.sonora.player.data.splitArtists(item.mediaMetadata.artist?.toString().orEmpty()).firstOrNull()
         if (id != null) {
             c.scope.launch { runCatching { c.history.updateListen(id, heard, false) } }
+            onSessionListen(item.mediaId, artist, skipped = false)
         } else if (heard >= 2000) {
             val event = eventFor(item, heard, skipped = heard < thresholdFor(item))
             c.scope.launch { runCatching { c.history.insert(event) } }
-            // Skipped the same artist twice this session: autoplay leaves them out for now.
-            if (event.skipped) com.sonora.player.data.splitArtists(event.artist).firstOrNull()?.let { a ->
-                val n = (sessionSkips[a] ?: 0) + 1
-                sessionSkips[a] = n
-                if (n >= 2) sessionSkippedArtists += a
-            }
+            onSessionListen(item.mediaId, artist, skipped = event.skipped)
         }
+    }
+
+    /**
+     * What this listening session teaches autoplay, live: songs you let play become its seeds and their artists rank
+     * up; an artist skipped twice is left out; and two skips in a row of songs autoplay picked mean it guessed wrong,
+     * so the rest of its guesses make way for new ones grown from what you did listen to.
+     */
+    private fun onSessionListen(mediaId: String, artist: String?, skipped: Boolean) {
+        if (isRadio(mediaId)) return
+        if (!skipped) {
+            sessionPlayed.remove(mediaId); sessionPlayed += mediaId
+            artist?.let { sessionArtists[it] = (sessionArtists[it] ?: 0) + 1 }
+            skipStreak = 0
+            return
+        }
+        sessionSkippedIds += mediaId
+        // Skipped the same artist twice this session: autoplay leaves them out for now.
+        artist?.let { a ->
+            val n = (sessionSkips[a] ?: 0) + 1
+            sessionSkips[a] = n
+            if (n >= 2) sessionSkippedArtists += a
+        }
+        if (mediaId in autoplayAdded) skipStreak++ else skipStreak = 0
+        if (skipStreak >= 2) { skipStreak = 0; mainHandler.post { rethinkAutoplay() } }
+    }
+
+    /** Swaps the autoplay songs still to come for a fresh batch seeded by what you've actually listened to. */
+    private fun rethinkAutoplay() {
+        if (!c.settings.state.value.ytAutoplay || player.repeatMode != Player.REPEAT_MODE_OFF) return
+        if (sessionPlayed.none { YtIds.videoId(it) != null }) return
+        val cur = player.currentMediaItemIndex
+        // Only songs autoplay added, after the one playing now; anything you queued yourself stays.
+        val doomed = (player.mediaItemCount - 1 downTo cur + 1).filter { player.getMediaItemAt(it).mediaId in autoplayAdded }
+        if (doomed.isEmpty()) return
+        radioJob?.cancel()
+        doomed.forEach { player.removeMediaItem(it) }
+        android.util.Log.w("Autoplay", "two skips of autoplay picks: replaced ${doomed.size} upcoming songs")
+        maybeExtendWithRadio(force = true)
     }
 
     private val sessionSkips = HashMap<String, Int>()
     private val sessionSkippedArtists = LinkedHashSet<String>()
+    /** Media ids you let play this session, oldest first. */
+    private val sessionPlayed = LinkedHashSet<String>()
+    private val sessionSkippedIds = HashSet<String>()
+    /** Artists you listened through this session, and how many times. */
+    private val sessionArtists = HashMap<String, Int>()
+    /** Media ids autoplay put in the queue (not ones you chose). */
+    private val autoplayAdded = HashSet<String>()
+    private var skipStreak = 0
 
     private fun onTrackChanged(item: MediaItem?) {
         finishHistory()

@@ -23,6 +23,8 @@ import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -458,7 +460,7 @@ private object SkyAssets {
 }
 
 /** Height of the sky hero below the status bar. */
-val SKY_HERO_HEIGHT = 436.dp
+val SKY_HERO_HEIGHT = 512.dp
 
 /** The hero sideways (phones held sideways, open foldables): one row of tiles under the greeting. */
 val SKY_HERO_HEIGHT_WIDE = 250.dp
@@ -524,6 +526,8 @@ fun SkyBanner(
     onDrive: (() -> Unit)? = null,
     /** How many songs you've liked, shown on the Liked tile. */
     likedCount: Int? = null,
+    /** Covers of your latest likes, fanned on the Liked tile. */
+    likedArt: List<Uri?> = emptyList(),
     modifier: Modifier = Modifier,
 ) {
     val realNow by produceState(System.currentTimeMillis()) {
@@ -699,7 +703,7 @@ fun SkyBanner(
             }
             val airTile: (@Composable (Modifier) -> Unit)? = weather?.aqi?.let { aqi -> { m -> AirTile(aqi, m) } }
             val mixTile: @Composable (Modifier) -> Unit = { m -> SkyMixTile(skyLabel, m) { onSkyMix(skyLabel, skyQuery) } }
-            val likedTile: (@Composable (Modifier) -> Unit)? = onLiked?.let { open -> { m -> LikedTile(likedCount, open, m) } }
+            val likedTile: (@Composable (Modifier) -> Unit)? = onLiked?.let { open -> { m -> LikedTile(likedCount, likedArt, open, m) } }
             val driveTile: (@Composable (Modifier) -> Unit)? = onDrive?.let { open -> { m -> DriveTile(open, m) } }
             val showWeather = weather != null || !hasLocation
             if (wide) Row(Modifier.fillMaxWidth().height(112.dp), horizontalArrangement = Arrangement.spacedBy(gap)) {
@@ -711,12 +715,12 @@ fun SkyBanner(
                     driveTile?.invoke(Modifier.fillMaxWidth().weight(1f))
                 }
             } else Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
-                if (showWeather || airTile != null) Row(Modifier.fillMaxWidth().height(132.dp), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                if (showWeather || airTile != null) Row(Modifier.fillMaxWidth().height(164.dp), horizontalArrangement = Arrangement.spacedBy(gap)) {
                     if (showWeather) weatherTile(Modifier.weight(1f).fillMaxHeight())
                     airTile?.invoke(Modifier.weight(1f).fillMaxHeight())
                 }
-                mixTile(Modifier.fillMaxWidth().height(76.dp))
-                if (likedTile != null || driveTile != null) Row(Modifier.fillMaxWidth().height(60.dp), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                mixTile(Modifier.fillMaxWidth().height(88.dp))
+                if (likedTile != null || driveTile != null) Row(Modifier.fillMaxWidth().height(80.dp), horizontalArrangement = Arrangement.spacedBy(gap)) {
                     likedTile?.invoke(Modifier.weight(1f).fillMaxHeight())
                     driveTile?.invoke(Modifier.weight(1f).fillMaxHeight())
                 }
@@ -765,25 +769,36 @@ private fun WeatherTile(weather: Weather, night: Boolean, moonLine: String?, mod
         weather.kind == Sky.CLOUDY || weather.kind == Sky.FOG -> Color(0xFF5E6A7A) to Color(0xFFF1F4F8)
         else -> Color(0xFFF0B84A) to Color(0xFF2A1A00)
     }
-    // Where, the moon at night, and when the sun next rises or sets.
+    // Where, then the moon at night or the wind, then when the sun next rises or sets.
     val now = System.currentTimeMillis()
+    val fmt = DateFormat.getTimeInstance(DateFormat.SHORT)
     val sun = when {
-        now < weather.sunrise -> "Sunrise " + DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(weather.sunrise))
-        now < weather.sunset -> "Sunset " + DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(weather.sunset))
+        now < weather.sunrise -> "Sunrise " + fmt.format(Date(weather.sunrise))
+        now < weather.sunset -> "Sunset " + fmt.format(Date(weather.sunset))
         else -> null
     }
-    val line = listOfNotNull(weather.place?.substringBefore(','), moonLine, sun).take(2).joinToString(" · ")
-    TileBox(bg, "Weather: ${weather.kind.label}, ${weather.tempC.toInt()} degrees", null, modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(weather.kind.label, color = ink, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            WeatherGlyph(weather.kind, night, Modifier.size(26.dp))
+    val wind = weather.windKmh.takeIf { it >= 8 }?.let { "Wind ${it.toInt()} km/h" }
+    val place = weather.place?.substringBefore(',')
+    val line = listOfNotNull(moonLine ?: wind, sun).take(2).joinToString(" · ")
+    val temp = "${weather.tempC.toInt()}°"
+    val base = remember { androidx.compose.runtime.mutableFloatStateOf(-1f) }
+    TileBox(bg, "Weather${place?.let { " in $it" } ?: ""}: ${weather.kind.label}, ${weather.tempC.toInt()} degrees. $line", null, modifier) {
+        Row(verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f)) {
+                Text(weather.kind.label, color = ink, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (place != null) Text(place, color = ink.copy(alpha = 0.7f), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            WeatherGlyph(weather.kind, night, Modifier.size(34.dp))
         }
         Spacer(Modifier.weight(1f))
+        // The temperature as big as the tile allows, with the cut through it.
         Text(
-            "${weather.tempC.toInt()}°", color = ink, maxLines = 1, softWrap = false,
-            style = MaterialTheme.typography.displayLarge.copy(fontWeight = FontWeight.Black, fontSize = 50.sp, lineHeight = 48.sp, letterSpacing = (-2).sp),
+            temp, color = ink, maxLines = 1, softWrap = false,
+            style = MaterialTheme.typography.displayLarge.copy(fontWeight = FontWeight.Black, fontSize = 64.sp, lineHeight = 60.sp, letterSpacing = (-3).sp),
+            onTextLayout = { base.floatValue = it.getLineBaseline(0) },
+            modifier = Modifier.offset(x = (-2).dp).bigCut(64f) { base.floatValue },
         )
-        if (line.isNotBlank()) Text(line, color = ink.copy(alpha = 0.78f), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (line.isNotBlank()) Text(line, color = ink.copy(alpha = 0.8f), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -804,12 +819,15 @@ private fun AirTile(aqi: Int, modifier: Modifier) {
     TileBox(bg, "Air quality $aqi, ${aqiLabel(aqi)}", null, modifier) {
         Text("Air quality", color = ink.copy(alpha = 0.75f), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1)
         Spacer(Modifier.weight(1f))
+        val base = remember { androidx.compose.runtime.mutableFloatStateOf(-1f) }
         Text(
             "$aqi", color = ink, maxLines = 1, softWrap = false,
-            style = MaterialTheme.typography.displayLarge.copy(fontWeight = FontWeight.Black, fontSize = 46.sp, lineHeight = 46.sp, letterSpacing = (-1.6).sp),
+            style = MaterialTheme.typography.displayLarge.copy(fontWeight = FontWeight.Black, fontSize = 60.sp, lineHeight = 56.sp, letterSpacing = (-2.4).sp),
+            onTextLayout = { base.floatValue = it.getLineBaseline(0) },
+            modifier = Modifier.offset(x = (-2).dp).bigCut(60f) { base.floatValue },
         )
         Text(aqiLabel(aqi), color = ink, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
         // The five bands, and a mark where today's air sits on them.
         androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(12.dp)) {
             val bands = listOf(Color(0xFF3FAE5A), Color(0xFFE8C33A), Color(0xFFE08A2C), Color(0xFFD0443A), Color(0xFF8A3FA8))
@@ -826,62 +844,95 @@ private fun AirTile(aqi: Int, modifier: Modifier) {
     }
 }
 
-/** Sky Mix across the hero: what this sky sounds like, one tap away. */
+/** Sky Mix across the hero: what this sky sounds like, one tap away. The covers take the sky's colours. */
 @Composable
 private fun SkyMixTile(skyLabel: String, modifier: Modifier, onPlay: () -> Unit) {
     val ink = Color(0xFF16123A)
+    val base = remember { androidx.compose.runtime.mutableFloatStateOf(-1f) }
+    // The two covers sway apart and back, slowly, so the tile feels alive without asking for attention.
+    val sway by com.sonora.player.ui.fluid.rememberLiveClock(5200, "skyMixSway")
+    val apart = (kotlin.math.sin(sway * 2 * PI) * 3).toFloat()
     Row(
         modifier.clip(TileShape).background(Color(0xFFE9E4FF))
             .bounceClick("Play Sky Mix, $skyLabel", bounded = true, scaleDown = 0.97f, shape = TileShape, onClick = onPlay)
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Two covers, stacked: the sky's colours.
-        Box(Modifier.size(52.dp)) {
-            Box(Modifier.size(38.dp).clip(RoundedCornerShape(5.dp)).background(Brush.linearGradient(listOf(Color(0xFF2B2F6B), Color(0xFF8A6BD1)))))
+        Box(Modifier.size(66.dp)) {
             Box(
-                Modifier.align(Alignment.BottomEnd).size(38.dp).clip(RoundedCornerShape(5.dp))
+                Modifier.offset((-apart).dp, (-apart).dp).size(46.dp).graphicsLayer { rotationZ = -6f }.clip(RoundedCornerShape(6.dp))
+                    .background(Brush.linearGradient(listOf(Color(0xFF2B2F6B), Color(0xFF8A6BD1)))),
+            )
+            Box(
+                Modifier.align(Alignment.BottomEnd).offset(apart.dp, apart.dp).size(46.dp).graphicsLayer { rotationZ = 5f }
+                    .shadow(6.dp, RoundedCornerShape(6.dp)).clip(RoundedCornerShape(6.dp))
                     .background(Brush.linearGradient(listOf(Color(0xFFE0644F), Color(0xFFF0B84A)))),
             )
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                "Sky Mix", color = ink, maxLines = 1,
-                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Black, letterSpacing = (-0.8).sp),
+                "Sky Mix", color = ink, maxLines = 1, softWrap = false,
+                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Black, fontSize = 32.sp, lineHeight = 32.sp, letterSpacing = (-1.2).sp),
+                onTextLayout = { base.floatValue = it.getLineBaseline(0) },
+                modifier = Modifier.bigCut(32f) { base.floatValue },
             )
-            Text(skyLabel, color = ink.copy(alpha = 0.7f), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(skyLabel, color = ink.copy(alpha = 0.7f), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Box(Modifier.size(48.dp).clip(CircleShape).background(ink), contentAlignment = Alignment.Center) {
-            com.sonora.player.ui.components.LIcon(L.drawable.lucide_ic_play, null, tint = Color.White, size = 18.dp, modifier = Modifier.padding(start = 2.dp))
+        Box(Modifier.size(56.dp).clip(CircleShape).background(ink), contentAlignment = Alignment.Center) {
+            com.sonora.player.ui.components.LIcon(L.drawable.lucide_ic_play, null, tint = Color.White, size = 22.dp, modifier = Modifier.padding(start = 3.dp))
         }
     }
 }
 
+/** Liked: your latest likes as a fan of covers, the count in big type. */
 @Composable
-private fun LikedTile(count: Int?, onClick: () -> Unit, modifier: Modifier) {
+private fun LikedTile(count: Int?, art: List<Uri?>, onClick: () -> Unit, modifier: Modifier) {
+    val base = remember { androidx.compose.runtime.mutableFloatStateOf(-1f) }
     TileBox(Color(0xFFD4243F), if (count != null) "Liked songs, $count" else "Liked songs", onClick, modifier) {
-        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-            com.sonora.player.ui.fluid.BeatingHeart(30.dp, color = Color.White, rings = false)
-            Spacer(Modifier.width(8.dp))
-            Text("Liked", color = Color.White, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        Box(Modifier.fillMaxSize()) {
+            val covers = art.filterNotNull().take(3)
+            if (covers.isEmpty()) com.sonora.player.ui.fluid.BeatingHeart(28.dp, color = Color.White, rings = false)
+            else Box(Modifier.height(30.dp).width((30 + 16 * (covers.size - 1)).dp)) {
+                covers.forEachIndexed { i, u ->
+                    Artwork(
+                        u, Modifier.offset((16 * i).dp).size(30.dp).border(1.5.dp, Color(0xFFD4243F), RoundedCornerShape(6.dp)),
+                        RoundedCornerShape(6.dp),
+                    )
+                }
+            }
+            Row(Modifier.align(Alignment.BottomStart), verticalAlignment = Alignment.CenterVertically) {
+                if (covers.isNotEmpty()) { com.sonora.player.ui.fluid.BeatingHeart(18.dp, color = Color.White, rings = false); Spacer(Modifier.width(4.dp)) }
+                Text("Liked", color = Color.White, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            }
             if (count != null && count > 0) Text(
-                "%,d".format(count), color = Color.White, maxLines = 1,
-                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Black, letterSpacing = (-0.8).sp),
+                "%,d".format(count), color = Color.White, maxLines = 1, softWrap = false,
+                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Black, fontSize = 34.sp, lineHeight = 34.sp, letterSpacing = (-1.4).sp),
+                onTextLayout = { base.floatValue = it.getLineBaseline(0) },
+                modifier = Modifier.align(Alignment.BottomEnd).offset(y = 4.dp).bigCut(34f) { base.floatValue },
             )
         }
     }
 }
 
+/** Drive: big controls for the car, the car rolling along. */
 @Composable
 private fun DriveTile(onClick: () -> Unit, modifier: Modifier) {
     val ink = Color(0xFF111111)
-    TileBox(Color(0xFFF4F2EE), "Driving mode", onClick, modifier) {
-        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-            com.sonora.player.ui.fluid.DrivingCar(36.dp, color = ink)
-            Spacer(Modifier.width(6.dp))
-            Text("Drive", color = ink, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            Text("Big controls", color = ink.copy(alpha = 0.6f), style = MaterialTheme.typography.labelMedium, maxLines = 1)
+    val base = remember { androidx.compose.runtime.mutableFloatStateOf(-1f) }
+    TileBox(Color(0xFFF4F2EE), "Driving mode, big controls", onClick, modifier) {
+        Box(Modifier.fillMaxSize()) {
+            com.sonora.player.ui.fluid.DrivingCar(34.dp, Modifier.offset(x = (-4).dp, y = (-6).dp), color = ink)
+            Text(
+                "Big controls", color = ink.copy(alpha = 0.55f), style = MaterialTheme.typography.labelMedium, maxLines = 1,
+                modifier = Modifier.align(Alignment.TopEnd),
+            )
+            Text(
+                "Drive", color = ink, maxLines = 1, softWrap = false,
+                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Black, fontSize = 34.sp, lineHeight = 34.sp, letterSpacing = (-1.4).sp),
+                onTextLayout = { base.floatValue = it.getLineBaseline(0) },
+                modifier = Modifier.align(Alignment.BottomEnd).offset(y = 4.dp).bigCut(34f) { base.floatValue },
+            )
         }
     }
 }

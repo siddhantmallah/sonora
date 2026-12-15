@@ -253,6 +253,7 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
                     onLiked = actions::liked,
                     onDrive = actions::drive,
                     likedCount = likedSongs.size,
+                    likedArt = remember(likedSongs) { likedSongs.take(3).map { it.art } },
                     // Drawn above the rows below it, so its sunlight can spill over them.
                     modifier = Modifier.zIndex(1f),
                 )

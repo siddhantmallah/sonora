@@ -172,6 +172,8 @@ class MixEngine(
         mode: Recommender.Mode = Recommender.Mode.FAMILIAR,
         /** Song keys ([Recommender.songKey]) of what's already queued. */
         excludeKeys: Set<String> = emptySet(),
+        /** Artists you listened through in this session: they rank up. */
+        sessionArtists: Set<String> = emptySet(),
     ): List<YtSong> = coroutineScope {
         val seeds = seedIds.distinct().take(3)
         if (seeds.isEmpty()) return@coroutineScope emptyList()
@@ -180,7 +182,7 @@ class MixEngine(
         val keys = excludeKeys + seeds.mapNotNull { id -> yt.song(id)?.let { Recommender.songKey(it.title, it.artistNames) } }
         val ex = exclude + seeds.map { YtIds.mediaId(it) }
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            Recommender.rank(pools, p, mode, limit, ex, avoidArtists, excludeKeys = keys)
+            Recommender.rank(pools, p, mode, limit, ex, avoidArtists, excludeKeys = keys, sessionArtists = sessionArtists)
                 // Nothing fits the taste profile: still no junk, repeats or artists you skipped, just unranked by taste.
                 .ifEmpty { Recommender.rank(pools, TasteProfile(), mode, limit, ex, avoidArtists, excludeKeys = keys) }
         }

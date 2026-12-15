@@ -17,6 +17,7 @@ import java.util.Locale
  *  - Freshness: songs you heard in the last couple of days are held back in familiar mixes; Discover only keeps songs
  *    you've never played.
  *  - Time of day: artists you play at this hour (mornings, late nights…) rank up a little in familiar mixes.
+ *  - Right now: artists you've listened through in this session rank up, so autoplay follows today's mood.
  *  - Flow: no artist more than a few times, never the same artist twice in a row, and one version of each song.
  */
 object Recommender {
@@ -62,6 +63,8 @@ object Recommender {
         now: Long = System.currentTimeMillis(),
         /** [songKey]s already queued or used as seeds, so another upload of the same song isn't added. */
         excludeKeys: Set<String> = emptySet(),
+        /** Artists you listened through in this session: what you're in the mood for right now. */
+        sessionArtists: Set<String> = emptySet(),
     ): List<YtSong> {
         if (pools.isEmpty()) return emptyList()
         // How many seeds agree on each song, and its best position in any radio (radio order is itself a signal).
@@ -86,6 +89,7 @@ object Recommender {
         val myLangs = p.languages.filter { it.weight / langTotal >= 0.08 }.map { it.name }.toSet()
         val topLang = p.languages.firstOrNull()?.name
         val vibes = p.vibes.map { it.name }.toSet()
+        val nowMood = sessionArtists.map { it.lowercase(Locale.ROOT) }.toSet()
         val heardRecently = p.recent.filter { now - it.playedAt < 2L * 86_400_000 }.map { it.mediaId }.toSet()
 
         fun score(s: YtSong): Double? {
@@ -104,6 +108,8 @@ object Recommender {
             if (mode != Mode.FRESH) sc += 0.5 * (artists.maxOfOrNull { p.daypartArtists[it] ?: 0.0 } ?: 0.0)
             // An artist you like: up the list, whatever the plays say.
             if (mode != Mode.FRESH && artists.any { it in liked }) sc += 0.6
+            // An artist you've listened through this session: the mood you're in right now.
+            if (mode != Mode.FRESH && artists.any { it in nowMood }) sc += 0.7
             TasteAnalyzer.languageOf("${s.title} ${s.artistNames}")?.let { lang ->
                 if (myLangs.isNotEmpty() && lang !in myLangs) sc -= 1.4 else if (lang == topLang) sc += 0.3
             }
