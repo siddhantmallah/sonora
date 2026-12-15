@@ -69,6 +69,8 @@ data class AppSettings(
     val rulerSeek: Boolean = false,
     /** The player is one flat colour from the cover (the cover a card on it), with big buttons to play and skip. */
     val songColourPlayer: Boolean = false,
+    /** The record page in the player (the cover as a record you drag round to seek). */
+    val recordPage: Boolean = true,
     /** Library's Albums tab shows a wall of covers in mixed sizes; off, the plain grid with names. */
     val albumWall: Boolean = true,
     /** Air gestures: wave over the top of the phone to skip, hold a hand there to pause (proximity sensor). */
@@ -144,6 +146,7 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
         val breathe = booleanPreferencesKey("breathe")
         val rulerSeek = booleanPreferencesKey("ruler_seek")
         val songColourPlayer = booleanPreferencesKey("song_colour_player")
+        val recordPage = booleanPreferencesKey("record_page")
         val albumWall = booleanPreferencesKey("album_wall")
         val waveControl = booleanPreferencesKey("wave_control")
         val ytDataSaverWifi = booleanPreferencesKey("yt_data_saver_wifi")
@@ -198,6 +201,7 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
             breathe = p[Keys.breathe] ?: d.breathe,
             rulerSeek = p[Keys.rulerSeek] ?: d.rulerSeek,
             songColourPlayer = p[Keys.songColourPlayer] ?: d.songColourPlayer,
+            recordPage = p[Keys.recordPage] ?: d.recordPage,
             albumWall = p[Keys.albumWall] ?: d.albumWall,
             waveControl = p[Keys.waveControl] ?: d.waveControl,
             ytDataSaverWifi = p[Keys.ytDataSaverWifi] ?: d.ytDataSaverWifi,

@@ -242,6 +242,11 @@ fun SettingsScreen(vm: MainViewModel, actions: UiActions) {
                     set.set(Keys.songColourPlayer, it)
                 }
             }
+            row {
+                IosToggleRow("Record player page", L.drawable.lucide_ic_disc_3, IosColors.Purple, s.recordPage, subtitle = "The page in the player where the cover is a record you drag round to seek. Off leaves it out") {
+                    set.set(Keys.recordPage, it)
+                }
+            }
         }
 
         IosGroup(

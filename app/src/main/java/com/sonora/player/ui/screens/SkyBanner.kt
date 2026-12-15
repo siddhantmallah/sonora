@@ -765,7 +765,14 @@ private fun WeatherTile(weather: Weather, night: Boolean, moonLine: String?, mod
         weather.kind == Sky.CLOUDY || weather.kind == Sky.FOG -> Color(0xFF5E6A7A) to Color(0xFFF1F4F8)
         else -> Color(0xFFF0B84A) to Color(0xFF2A1A00)
     }
-    val line = listOfNotNull(weather.place?.substringBefore(','), moonLine).joinToString(" · ")
+    // Where, the moon at night, and when the sun next rises or sets.
+    val now = System.currentTimeMillis()
+    val sun = when {
+        now < weather.sunrise -> "Sunrise " + DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(weather.sunrise))
+        now < weather.sunset -> "Sunset " + DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(weather.sunset))
+        else -> null
+    }
+    val line = listOfNotNull(weather.place?.substringBefore(','), moonLine, sun).take(2).joinToString(" · ")
     TileBox(bg, "Weather: ${weather.kind.label}, ${weather.tempC.toInt()} degrees", null, modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(weather.kind.label, color = ink, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
@@ -774,7 +781,7 @@ private fun WeatherTile(weather: Weather, night: Boolean, moonLine: String?, mod
         Spacer(Modifier.weight(1f))
         Text(
             "${weather.tempC.toInt()}°", color = ink, maxLines = 1, softWrap = false,
-            style = MaterialTheme.typography.displayLarge.copy(fontWeight = FontWeight.Black, fontSize = 58.sp, lineHeight = 56.sp, letterSpacing = (-2).sp),
+            style = MaterialTheme.typography.displayLarge.copy(fontWeight = FontWeight.Black, fontSize = 50.sp, lineHeight = 48.sp, letterSpacing = (-2).sp),
         )
         if (line.isNotBlank()) Text(line, color = ink.copy(alpha = 0.78f), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
@@ -855,8 +862,8 @@ private fun SkyMixTile(skyLabel: String, modifier: Modifier, onPlay: () -> Unit)
 private fun LikedTile(count: Int?, onClick: () -> Unit, modifier: Modifier) {
     TileBox(Color(0xFFD4243F), if (count != null) "Liked songs, $count" else "Liked songs", onClick, modifier) {
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-            com.sonora.player.ui.components.LIcon(L.drawable.lucide_ic_heart, null, tint = Color.White, size = 22.dp)
-            Spacer(Modifier.width(10.dp))
+            com.sonora.player.ui.fluid.BeatingHeart(30.dp, color = Color.White, rings = false)
+            Spacer(Modifier.width(8.dp))
             Text("Liked", color = Color.White, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             if (count != null && count > 0) Text(
                 "%,d".format(count), color = Color.White, maxLines = 1,
@@ -871,8 +878,8 @@ private fun DriveTile(onClick: () -> Unit, modifier: Modifier) {
     val ink = Color(0xFF111111)
     TileBox(Color(0xFFF4F2EE), "Driving mode", onClick, modifier) {
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-            com.sonora.player.ui.components.LIcon(L.drawable.lucide_ic_car, null, tint = ink, size = 22.dp)
-            Spacer(Modifier.width(10.dp))
+            com.sonora.player.ui.fluid.DrivingCar(36.dp, color = ink)
+            Spacer(Modifier.width(6.dp))
             Text("Drive", color = ink, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             Text("Big controls", color = ink.copy(alpha = 0.6f), style = MaterialTheme.typography.labelMedium, maxLines = 1)
         }

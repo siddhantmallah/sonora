@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -142,32 +143,56 @@ private fun Modifier.typeCut(lineHeight: androidx.compose.ui.unit.TextUnit): Mod
 @Composable
 fun YourArtistsShelf(vm: MainViewModel, actions: UiActions) {
     val insights by vm.insights.collectAsStateWithLifecycle()
-    val artists = insights?.topArtists.orEmpty()
-    if (artists.size < 3) return
+    val liked by vm.likedArtists.collectAsStateWithLifecycle()
+    val top = insights?.topArtists.orEmpty()
+    // One row for both: the artists you've hearted first, then the ones you play most that you haven't.
+    val likedKeys = liked.map { it.name.lowercase() }.toSet()
+    val cards = liked.map { ArtistCard(it.name, it.artUri, liked = true, minutes = top.firstOrNull { t -> t.name.equals(it.name, true) }?.minutes, entity = it) } +
+        top.filter { it.name.lowercase() !in likedKeys }.map { ArtistCard(it.name, it.art, liked = false, minutes = it.minutes, entity = null) }
+    if (cards.size < 2) return
     Column {
-        SectionHeader("Your artists")
+        HomeHeader("Your artists") {
+            // The deck: your most played, one big card at a time with their music video.
+            if (top.size >= 3) com.sonora.player.ui.components.AppButton(small = true, solid = false, onClick = { actions.yourArtists(0) }) {
+                LIcon(L.drawable.lucide_ic_layers, null, size = 16.dp); Spacer(Modifier.width(6.dp)); Text("Deck")
+            }
+        }
         LazyRow(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            itemsIndexed(artists, key = { _, a -> "ya-" + a.name }) { i, a ->
+            items(cards.take(16), key = { "ya-" + it.name.lowercase() }) { a ->
                 val c = rememberCardColours(a.art)
                 Box(
-                    Modifier.width(150.dp).height(112.dp).clip(RoundedCornerShape(8.dp)).background(c.bg)
-                        .clickable(onClickLabel = "Open your artists") { actions.yourArtists(i) }
-                        .semantics { contentDescription = a.name },
+                    Modifier.width(156.dp).height(196.dp).clip(RoundedCornerShape(12.dp)).background(c.bg)
+                        .clickable(onClickLabel = "Open ${a.name}") { if (a.entity != null) actions.likedArtist(a.entity) else actions.artist(a.name) }
+                        .semantics { contentDescription = a.name + if (a.liked) ", liked" else "" },
                 ) {
+                    // The cut through the first line, from its real baseline, like every other big title.
+                    val base = remember { androidx.compose.runtime.mutableFloatStateOf(-1f) }
                     Text(
-                        a.name, color = c.ink, fontWeight = FontWeight.Black, fontSize = 24.sp, lineHeight = 24.sp,
-                        letterSpacing = (-0.6).sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(12.dp).typeCut(24.sp),
+                        a.name, color = c.ink, fontWeight = FontWeight.Black, fontSize = 26.sp, lineHeight = 25.sp,
+                        letterSpacing = (-0.8).sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { base.floatValue = it.getLineBaseline(0) },
+                        modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp).bigCut(26f) { base.floatValue },
                     )
                     Artwork(
-                        a.art?.let(Uri::parse), Modifier.align(Alignment.BottomEnd).padding(10.dp).size(40.dp),
-                        RoundedCornerShape(5.dp), L.drawable.lucide_ic_mic_vocal,
+                        a.art?.let(Uri::parse), Modifier.align(Alignment.BottomEnd).padding(10.dp).size(84.dp),
+                        CircleShape, L.drawable.lucide_ic_mic_vocal,
                     )
+                    Column(Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 12.dp)) {
+                        if (a.liked) com.sonora.player.ui.components.SmallHeart(size = 16.dp)
+                        a.minutes?.takeIf { it > 0 }?.let {
+                            Text("$it min", color = c.ink.copy(alpha = 0.75f), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
                 }
             }
         }
     }
 }
+
+private data class ArtistCard(
+    val name: String, val art: String?, val liked: Boolean, val minutes: Int?,
+    val entity: com.sonora.player.data.db.LikedArtistEntity?,
+)
 
 /**
  * Your artists as a deck of colour cards, the front one playing a music video of their song you play most (silent,

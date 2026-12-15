@@ -78,7 +78,9 @@ import com.sonora.player.ui.components.LIcon
 import com.sonora.player.ui.components.LocalNowPlayingId
 import com.sonora.player.ui.components.MadeWithLove
 import com.sonora.player.ui.components.NowPlayingArtwork
-import com.sonora.player.ui.components.SectionHeader
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
 import com.sonora.player.ui.youtube.YtCard
 import com.sonora.player.ui.youtube.shelves
 import com.sonora.player.youtube.hiResThumb
@@ -264,7 +266,7 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
                 flowItem(list, jelly, key = "offline-card") { OfflineCard(downloaded.size, songs.size, onDownloads = actions::downloads, onShuffle = vm::shuffleOffline) }
                 if (downloaded.isNotEmpty()) {
                     flowItem(list, jelly, key = "offline-dl-header", contentType = "header") {
-                        SectionHeader("Downloaded") {
+                        HomeHeader("Downloaded") {
                             com.sonora.player.ui.components.AppButton(small = true, solid = false, onClick = actions::downloads) { Text("See all") }
                         }
                     }
@@ -290,7 +292,7 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
                 feed.discover?.let { add("New to you" to it) }
             }
             if (online && picks.isNotEmpty()) {
-                flowItem(list, jelly, key = "picks-header", contentType = "header") { SectionHeader("Top picks") }
+                flowItem(list, jelly, key = "picks-header", contentType = "header") { HomeHeader("Top picks") }
                 flowItem(list, jelly, key = "picks") {
                     val pager = androidx.compose.foundation.pager.rememberPagerState { picks.size }
                     val dragging by pager.interactionSource.collectIsDraggedAsState()
@@ -323,7 +325,7 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
             // Offline, only what can still play.
             val recent = if (online) feed.recent else feed.recent.filter { vm.playableOffline(it) }
             if (recent.isNotEmpty()) {
-                flowItem(list, jelly, key = "recent-header", contentType = "header") { SectionHeader("Recently played") }
+                flowItem(list, jelly, key = "recent-header", contentType = "header") { HomeHeader("Recently played") }
                 flowItem(list, jelly, key = "recent") {
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         itemsIndexed(recent, key = { _, t -> "recent-${t.key}" }) { i, t -> TrackCard(t) { vm.playTracks(recent, i) } }
@@ -331,18 +333,12 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
                 }
             }
 
-            // ---- Your artists: the ones you play most lately, as colour cards that open the deck.
+            // ---- Your artists: the ones you've hearted, then the ones you play most, as colour cards (the deck is a tap away).
             flowItem(list, jelly, key = "your-artists") { YourArtistsShelf(vm, actions) }
-
-            // ---- Artists you like (the heart on their page)
-            if (likedArtists.isNotEmpty()) {
-                flowItem(list, jelly, key = "liked-artists-header", contentType = "header") { SectionHeader("Artists you like") }
-                flowItem(list, jelly, key = "liked-artists") { LikedArtistsRow(vm, actions) }
-            }
 
             // ---- On this day: what you played a year ago
             if (onThisDay.isNotEmpty()) {
-                flowItem(list, jelly, key = "otd-header", contentType = "header") { SectionHeader("On this day, a year ago") }
+                flowItem(list, jelly, key = "otd-header", contentType = "header") { HomeHeader("On this day, a year ago") }
                 flowItem(list, jelly, key = "otd") {
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         itemsIndexed(onThisDay, key = { _, t -> "otd-${t.key}" }) { i, t -> TrackCard(t) { vm.playTracks(onThisDay, i) } }
@@ -361,7 +357,7 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
             // ---- Made for you
             val made = if (feed.dailyMixes.size <= 4) emptyList() else feed.dailyMixes.drop(3)
             if (online && made.isNotEmpty()) {
-                flowItem(list, jelly, key = "made-header", contentType = "header") { SectionHeader("More mixes for you") }
+                flowItem(list, jelly, key = "made-header", contentType = "header") { HomeHeader("More mixes for you") }
                 flowItem(list, jelly, key = "made") {
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(made, key = { it.id }) { m -> MixCard(m) { vm.playTracks(m.tracks) } }
@@ -371,7 +367,7 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
 
             // ---- Because you listened to…
             if (online) feed.because?.let { mix ->
-                flowItem(list, jelly, key = "because-header", contentType = "header") { SectionHeader(mix.subtitle) }
+                flowItem(list, jelly, key = "because-header", contentType = "header") { HomeHeader(mix.subtitle) }
                 flowItem(list, jelly, key = "because") {
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         itemsIndexed(mix.tracks.take(20), key = { _, t -> t.key }) { i, t -> TrackCard(t) { vm.playTracks(mix.tracks, i) } }
@@ -387,7 +383,7 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
             val ytLists = if (online) feed.ytPlaylists else emptyList()
             if (ytLists.isNotEmpty() || playlists.isNotEmpty()) {
                 flowItem(list, jelly, key = "playlists-header", contentType = "header") {
-                    SectionHeader("Your playlists") { com.sonora.player.ui.components.AppButton(small = true, solid = false, onClick = actions::libraryTab) { Text("Library") } }
+                    HomeHeader("Your playlists") { com.sonora.player.ui.components.AppButton(small = true, solid = false, onClick = actions::libraryTab) { Text("Library") } }
                 }
                 flowItem(list, jelly, key = "playlists") {
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -410,7 +406,7 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
 
             // ---- Taste-matched playlists
             if (online) feed.tasteShelves.forEach { shelf ->
-                flowItem(list, jelly, key = "taste-${shelf.title}") { SectionHeader(shelf.title) }
+                flowItem(list, jelly, key = "taste-${shelf.title}") { HomeHeader(shelf.title) }
                 flowItem(list, jelly, key = "taste-row-${shelf.title}") {
                     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         // Search results can repeat a playlist; a repeated key would crash the row (and Home with it).
@@ -435,7 +431,7 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
             // ---- On this phone
             if (albums.isNotEmpty()) {
                 flowItem(list, jelly, key = "added-header", contentType = "header") {
-                    SectionHeader("Recently added") {
+                    HomeHeader("Recently added") {
                         com.sonora.player.ui.components.AppButton(small = true, solid = false, onClick = { actions.playlist(SmartPlaylists.RECENTLY_ADDED) }) { Text("See all") }
                     }
                 }
@@ -738,26 +734,19 @@ private fun TrendingSection(charts: Map<String, List<com.sonora.player.youtube.Y
     val list = charts[region].orEmpty()
     val nowPlaying = LocalNowPlayingId.current
     Column {
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Top songs", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+        HomeHeader("Top songs") {
             val options = listOf("IN" to "India", "ZZ" to "Global").filter { !charts[it.first].isNullOrEmpty() }
-            if (options.size > 1) {
-                // iOS-style segmented control.
-                Row(
-                    Modifier.clip(RoundedCornerShape(9.dp)).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)).padding(2.dp),
-                ) {
-                    options.forEach { (code, label) ->
-                        val sel = region == code
-                        Text(
-                            label, style = MaterialTheme.typography.labelMedium,
-                            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (sel) 1f else 0.7f),
-                            modifier = Modifier.clip(RoundedCornerShape(7.dp))
-                                .then(if (sel) Modifier.shadow(1.dp, RoundedCornerShape(7.dp)).background(MaterialTheme.colorScheme.surface) else Modifier)
-                                .clickable { region = code }
-                                .padding(horizontal = 14.dp, vertical = 5.dp),
-                        )
-                    }
+            if (options.size > 1) Row(Modifier.padding(end = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                options.forEach { (code, label) ->
+                    val sel = region == code
+                    Text(
+                        label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+                        color = if (sel) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.clip(RoundedCornerShape(50))
+                            .background(if (sel) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                            .clickable(onClickLabel = "Top songs in $label") { region = code }
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                    )
                 }
             }
         }
@@ -771,34 +760,32 @@ private fun TrendingSection(charts: Map<String, List<com.sonora.player.youtube.Y
             val colWidth = if (com.sonora.player.ui.components.isLandscapeWide()) minOf(screenW, 380.dp) else screenW
             androidx.compose.foundation.lazy.grid.LazyHorizontalGrid(
                 androidx.compose.foundation.lazy.grid.GridCells.Fixed(rows),
-                modifier = Modifier.fillMaxWidth().height(62.dp * rows),
+                modifier = Modifier.fillMaxWidth().height(66.dp * rows),
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 items(songs.size, key = { songs[it].videoId }) { i ->
                     val s = songs[i]
                     val current = nowPlaying == s.mediaId
+                    // Like an artist's top songs: the place in big pale type (red while it plays), the song, its cover.
                     Row(
-                        Modifier.width(colWidth).height(62.dp).clip(RoundedCornerShape(8.dp)).clickable { vm.playYt(songs, i) },
+                        Modifier.width(colWidth).height(66.dp).clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = "Play ${s.title}") { vm.playYt(songs, i) },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Artwork(com.sonora.player.youtube.hiResThumb(s.thumbnail, 160)?.let(Uri::parse), Modifier.size(48.dp), RoundedCornerShape(6.dp))
                         Text(
-                            "${i + 1}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.width(34.dp),
+                            "${i + 1}", maxLines = 1, softWrap = false, modifier = Modifier.width(54.dp),
+                            color = if (current) Color(0xFFE5243B) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f),
+                            style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Black, fontSize = 40.sp, lineHeight = 40.sp, letterSpacing = (-2).sp),
                         )
                         Column(Modifier.weight(1f)) {
                             Text(
-                                s.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge,
-                                color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                s.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
+                                color = if (current) Color(0xFFE5243B) else MaterialTheme.colorScheme.onSurface,
                             )
                             Text(s.artistNames, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            if (i % rows != rows - 1 && i != songs.lastIndex) {
-                                Spacer(Modifier.height(10.dp))
-                                Box(Modifier.fillMaxWidth().height(0.5.dp).background(MaterialTheme.colorScheme.outlineVariant))
-                            }
                         }
+                        Spacer(Modifier.width(10.dp))
+                        Artwork(com.sonora.player.youtube.hiResThumb(s.thumbnail, 160)?.let(Uri::parse), Modifier.size(48.dp), RoundedCornerShape(8.dp))
                     }
                 }
             }
@@ -809,33 +796,40 @@ private fun TrendingSection(charts: Map<String, List<com.sonora.player.youtube.Y
 /** "Fit my trip": pick how long your journey is and get a mix that ends right as you arrive. */
 @Composable
 private fun FitTripCard(vm: MainViewModel) {
+    // A flat colour tile in the hero's voice: the question in big type, the lengths as white pills.
+    val bg = Color(0xFF1F6F6B)
+    val base = remember { androidx.compose.runtime.mutableFloatStateOf(-1f) }
     Column(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 24.dp).clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(16.dp),
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 28.dp).clip(RoundedCornerShape(16.dp))
+            .background(bg).padding(16.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            LIcon(L.drawable.lucide_ic_route, null, tint = MaterialTheme.colorScheme.primary, size = 22.dp)
-            Spacer(Modifier.width(10.dp))
+        Row(verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f)) {
-                Text("Fit my trip", style = MaterialTheme.typography.titleMedium)
-                Text("A mix of your music that ends right as you arrive", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    "Fit my trip", color = Color.White,
+                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Black, fontSize = 34.sp, lineHeight = 34.sp, letterSpacing = (-1.2).sp),
+                    onTextLayout = { base.floatValue = it.getLineBaseline(0) },
+                    modifier = Modifier.bigCut(34f) { base.floatValue }.semantics { heading() },
+                )
+                Spacer(Modifier.height(4.dp))
+                Text("Your music, ending right as you arrive", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodyMedium)
             }
+            com.sonora.player.ui.fluid.DrivingCar(40.dp, color = Color.White)
         }
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Spacer(Modifier.height(14.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf(15, 30, 45, 60, 90).forEach { m ->
                 Text(
                     if (m < 60) "$m min" else "${m / 60}${if (m % 60 == 30) ".5" else ""} h",
-                    style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surface)
-                        .clickable { vm.fitTrip(m) }.padding(vertical = 9.dp),
+                    style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = bg,
+                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(50)).background(Color.White)
+                        .clickable(onClickLabel = "A mix for a $m minute trip") { vm.fitTrip(m) }.padding(vertical = 10.dp),
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 )
             }
         }
     }
 }
-
 
 /** "You're at the beach, Sid": a mix for the place you're at, one tap to play. */
 @Composable
@@ -919,5 +913,23 @@ private fun OfflineCard(downloads: Int, onPhone: Int, onDownloads: () -> Unit, o
         if (downloads + onPhone > 0) com.sonora.player.ui.components.AppButton(small = true, onClick = onShuffle) {
             LIcon(L.drawable.lucide_ic_shuffle, null, size = 16.dp); Spacer(Modifier.width(6.dp)); Text("Shuffle")
         } else if (com.sonora.player.BuildConfig.YOUTUBE) com.sonora.player.ui.components.AppButton(small = true, solid = false, onClick = onDownloads) { Text("Downloads") }
+    }
+}
+
+/**
+ * Home's section titles: heavier and bigger than the rest of the app's, in the same big-type voice as the hero and
+ * the tab titles, with an optional action on the right.
+ */
+@Composable
+internal fun HomeHeader(title: String, modifier: Modifier = Modifier, action: (@Composable () -> Unit)? = null) {
+    Row(
+        modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 28.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).semantics { heading() },
+            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Black, fontSize = 26.sp, lineHeight = 28.sp, letterSpacing = (-0.8).sp),
+        )
+        action?.invoke()
     }
 }

@@ -149,11 +149,7 @@ import com.composables.icons.lucide.R as L
 
 private enum class Sheet { NONE, QUEUE, SLEEP, AUDIO, LYRICS_SEARCH, OUTPUT, STORY, MORE }
 
-private val pages = listOf("Cover", "Record", "Visualizer", "Lyrics")
-private const val PAGE_COVER = 0
-private const val PAGE_RECORD = 1
-private const val PAGE_VIZ = 2
-private const val PAGE_LYRICS = 3
+private val allPages = listOf("Cover", "Record", "Visualizer", "Lyrics")
 private val White = Color.White
 
 /**
@@ -244,6 +240,13 @@ fun NowPlayingScreen(
     // Sideways phones, open foldables, tablets and tabletop posture: the cover beside a stage (visualizer, lyrics or
     // up next) instead of the swipeable pages.
     val landscape = com.sonora.player.ui.LocalWindowLayout.current.sideBySide
+    // The record page can be turned off in Settings; the pages after it then move up one.
+    val recordOn = vm.c.settings.state.collectAsStateWithLifecycle().value.recordPage
+    val pages = if (recordOn) allPages else allPages - "Record"
+    val PAGE_COVER = 0
+    val PAGE_RECORD = if (recordOn) 1 else -1
+    val PAGE_VIZ = if (recordOn) 2 else 1
+    val PAGE_LYRICS = if (recordOn) 3 else 2
     val pager = rememberPagerState { pages.size }
     // Where the portrait visualizer page sits within the player, for the full-screen visualizer. Read while drawing,
     // so the sheet sliding and the pages swiping don't recompose the player every frame.
@@ -274,7 +277,7 @@ fun NowPlayingScreen(
     val sheetOpen = sheet != Sheet.NONE
     val live = rememberLiveAudio(state.isPlaying && !sheetOpen && awake) {
         // The record page, like the cover, only has the seek wave listening.
-        landscape || pager.currentPage + pager.currentPageOffsetFraction > PAGE_RECORD + 0.01f
+        landscape || pager.currentPage + pager.currentPageOffsetFraction > maxOf(PAGE_RECORD, PAGE_COVER) + 0.01f
     }
     val fallback = listOf(Color(0xFF6D5BD0), Color(0xFF2B2250), Color(0xFFB2537A), Color(0xFF3A6EA5))
     val colors by rememberArtPalette(state.artUri, fallback)
