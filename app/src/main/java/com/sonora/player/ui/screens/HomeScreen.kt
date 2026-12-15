@@ -106,6 +106,8 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
 
 @Composable
 private fun HomeBody(vm: MainViewModel, actions: UiActions, mode: HomeMode?) {
+    val nowState by vm.player.collectAsStateWithLifecycle()
+    val djOn = vm.settings.collectAsStateWithLifecycle().value.djMode
     val feed by vm.feed.collectAsStateWithLifecycle()
     val albums by vm.albums.collectAsStateWithLifecycle()
     // Sorted once per library change, not every time the page recomposes.
@@ -268,6 +270,15 @@ private fun HomeBody(vm: MainViewModel, actions: UiActions, mode: HomeMode?) {
                         else askLocation.launch(android.Manifest.permission.ACCESS_COARSE_LOCATION)
                     },
                     mode = mode,
+                    nowArt = nowState.artUri?.let { u ->
+                        // A YouTube cover at its biggest, so the photo isn't soft across the whole hero.
+                        com.sonora.player.youtube.hiResThumb(u.toString(), 1080)?.let(android.net.Uri::parse) ?: u
+                    },
+                    nowTitle = nowState.title.takeIf { nowState.hasMedia }?.let { t -> if (nowState.artist.isNotBlank()) "$t · ${nowState.artist}" else t },
+                    nowPlaying = nowState.isPlaying,
+                    onPlayPause = { vm.c.playerConnection.togglePlay() },
+                    onNext = { vm.c.playerConnection.next() },
+                    onDj = if (djOn) actions::dj else null,
                     onMode = { m, skyLabel, skyQuery ->
                         // Tapping the mode that's on leaves it.
                         if (m == mode) vm.setHomeMode(null)

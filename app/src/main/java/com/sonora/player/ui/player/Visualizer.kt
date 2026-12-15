@@ -19,8 +19,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.nativeCanvas
 import com.sonora.player.playback.SpectrumAnalyzer
 import kotlin.math.PI
 import kotlin.math.cos
@@ -44,7 +42,7 @@ private val NEON = listOf(
     Color(0xFF2DF2FF), Color(0xFF3D7BFF), Color(0xFF9B3DFF),
 )
 
-private fun neon(f: Float): Color {
+internal fun neon(f: Float): Color {
     val x = ((f % 1f) + 1f) % 1f * NEON.size
     val i = x.toInt() % NEON.size
     return androidx.compose.ui.graphics.lerp(NEON[i], NEON[(i + 1) % NEON.size], x - x.toInt())
@@ -297,52 +295,6 @@ class VizEngine(private val n: Int = 64) {
         locked = sure
     }
 
-    // ------------------------------------------------------------ State for the newer styles
-
-    /** Pulse: rings sent out on beats (birth time, strength, colour). */
-    val ringBorn = FloatArray(24) { -10f }
-    val ringStr = FloatArray(24)
-    val ringHue = FloatArray(24)
-    private var ringNext = 0
-    fun sendRing(strength: Float, hue: Float) {
-        ringBorn[ringNext] = clock; ringStr[ringNext] = strength; ringHue[ringNext] = hue
-        ringNext = (ringNext + 1) % ringBorn.size
-    }
-
-    /** Galaxy: stars on orbits (angle, orbit 0..1, band, outward push). */
-    val gCount = 700
-    val gA = FloatArray(gCount)
-    val gR = FloatArray(gCount)
-    val gBand = IntArray(gCount)
-    val gPush = FloatArray(gCount)
-    val gXY = FloatArray(gCount * 2)
-    var galaxyReady = false
-    fun initGalaxy() {
-        for (i in 0 until gCount) {
-            gA[i] = rand() * TAU
-            // More stars near the middle, thinning outward, in loose spiral arms.
-            gR[i] = (0.08f + rand().pow(0.7f) * 0.92f)
-            gA[i] += gR[i] * 5f + (i % 3) * TAU / 3f
-            gBand[i] = (gR[i] * 52f).toInt().coerceIn(0, n - 1)
-        }
-        galaxyReady = true
-    }
-
-    /** Tunnel: rings flying toward you (depth 1 far → 0 here), each with the spectrum it was born with. */
-    val tCount = 30
-    val tZ = FloatArray(tCount) { 2f }
-    val tShape = Array(tCount) { FloatArray(32) }
-    val tStr = FloatArray(tCount)
-    val tHue = FloatArray(tCount)
-    private var tNext = 0
-    var tSince = 0f
-    fun sendTunnelRing(strength: Float) {
-        val i = tNext; tNext = (tNext + 1) % tCount
-        tZ[i] = 1f; tStr[i] = strength; tHue[i] = (beatCount * 0.07f) % 1f
-        for (k in 0 until 32) { val g = if (k < 16) k / 16f else (32 - k) / 16f; tShape[i][k] = soft(g, 0, 56) }
-        tSince = 0f
-    }
-
     private fun spawn() {
         val i = next; next = (next + 1) % cap
         val ang = rand() * TAU
@@ -377,6 +329,7 @@ fun Visualizer(
     focus: (() -> androidx.compose.ui.geometry.Rect?)? = null,
 ) {
     val engine = remember { VizEngine() }
+    val styles = remember { StyleState() }
     val paths = remember { Array(12) { Path() } }
     // A fixed starfield.
     val stars = remember { FloatArray(240).also { a -> var s = 11; for (i in a.indices) { s = s * 1103515245 + 12345; a[i] = ((s ushr 8) and 0xFFFF) / 65535f } } }
@@ -394,23 +347,17 @@ fun Visualizer(
                 engine.focusY = focusY; engine.spanY = spanY
             }
             engine.edges = edges
-            engine.onBeat = { down ->
-                when (style) {
-                    VizStyle.RINGS -> engine.sendRing(0.55f + engine.beatStrength * 0.45f + (if (down) 0.3f else 0f), (engine.beatCount % 8) / 8f)
-                    VizStyle.TUNNEL -> engine.sendTunnelRing(if (down) 1f else 0.6f)
-                    else -> Unit
-                }
-            }
+            engine.onBeat = { down -> styles.onBeat(style, engine, down) }
             engine.step(live.analyzer, frame)
-            if (style != VizStyle.BARS) drawStars(engine, stars)
+            if (style != VizStyle.BARS && style != VizStyle.GALAXY && style != VizStyle.TUNNEL) drawStars(engine, stars)
             when (style) {
                 VizStyle.ORB -> drawOrb(engine, paths, albumTint)
                 VizStyle.SPHERE -> drawSphere(engine, paths)
                 VizStyle.TERRAIN -> drawTerrain(engine, paths)
-                VizStyle.RINGS -> drawRings(engine, paths, colors)
-                VizStyle.BARS -> drawBars(engine, paths, colors)
-                VizStyle.GALAXY -> drawGalaxy(engine, colors)
-                VizStyle.TUNNEL -> drawTunnel(engine, paths, colors)
+                VizStyle.RINGS -> drawPulse(engine, styles, paths, colors)
+                VizStyle.BARS -> drawSpectrum(engine, styles, paths, colors)
+                VizStyle.GALAXY -> drawGalaxy(engine, styles, colors)
+                VizStyle.TUNNEL -> drawTube(engine, styles, paths, colors)
             }
         }
     }
@@ -693,168 +640,4 @@ private fun DrawScope.drawTerrain(e: VizEngine, paths: Array<Path>) {
     if (e.hit > 0f) {
         drawRect(Brush.verticalGradient(listOf(Color.Transparent, neon(0.92f).copy(alpha = (0.16f + e.down * 0.12f) * e.hit), Color.Transparent), horizon, areaTop + areaH * 1.15f))
     }
-}
-
-
-// ---------------------------------------------------------------- The newer styles: all fill the screen
-
-private fun pal(colors: List<Color>, f: Float): Color {
-    if (colors.isEmpty()) return neon(f)
-    // The song's colours, pushed toward neon so they glow on black.
-    val x = ((f % 1f) + 1f) % 1f * colors.size
-    val i = x.toInt() % colors.size
-    val c = androidx.compose.ui.graphics.lerp(colors[i], colors[(i + 1) % colors.size], x - x.toInt())
-    return androidx.compose.ui.graphics.lerp(c, neon(f), 0.35f).let { androidx.compose.ui.graphics.lerp(it, Color.White, 0.1f) }
-}
-
-/** Pulse: every beat sends a ring out across the whole screen, shaped by the spectrum; the bar's first beat, a big one. */
-private fun DrawScope.drawRings(e: VizEngine, paths: Array<Path>, colors: List<Color>) {
-    val w = size.width; val h = size.height
-    val c = Offset(w * e.focusX, h * e.focusY)
-    val far = kotlin.math.hypot(max(c.x, w - c.x), max(c.y, h - c.y))
-    val m = min(w, h)
-    // A glow of the song's colour that swells on the beat.
-    drawCircle(Brush.radialGradient(listOf(pal(colors, 0f).copy(alpha = 0.18f + e.hit * 0.22f), Color.Transparent), c, far), far, c)
-    val life = 2.2f
-    val rs = orbRs
-    val n = rs.size
-    for (k in e.ringBorn.indices) {
-        val age = e.clock - e.ringBorn[k]
-        if (age < 0f || age > life) continue
-        val t = age / life
-        val str = e.ringStr[k]
-        // Fast out of the centre, slowing as it reaches the edges.
-        val r = m * 0.12f + (far - m * 0.12f) * (1f - (1f - t).pow(2.2f))
-        for (i in 0 until n) {
-            val f = i.toFloat() / n
-            val g = if (f < 0.5f) f * 2f else (1f - f) * 2f
-            rs[i] = r * (1f + e.soft(g, 0, 56) * 0.12f * (1f - t))
-        }
-        val path = paths[k % 10]
-        closedCurve(path, c, rs, e.drift * 0.3f + k)
-        val col = pal(colors, e.ringHue[k])
-        val a = (1f - t).pow(1.3f) * str.coerceAtMost(1f)
-        drawPath(path, col, alpha = a * 0.9f, style = Stroke((2f + 10f * str * (1f - t)) * density), blendMode = BlendMode.Plus)
-        drawPath(path, Color.White, alpha = a * 0.4f, style = Stroke(1.2f * density), blendMode = BlendMode.Plus)
-    }
-    // The heart: a disc that beats, its edge drawn by the spectrum.
-    val core = m * (0.13f + e.hit * 0.035f + e.down * 0.02f)
-    for (i in 0 until n) {
-        val f = i.toFloat() / n
-        val g = if (f < 0.5f) f * 2f else (1f - f) * 2f
-        e.orbV[0][i] = e.ease(e.orbV[0][i], e.soft(g, 0, 40))
-        rs[i] = core * (1f + e.orbV[0][i] * 0.5f)
-    }
-    val heart = paths[11]
-    closedCurve(heart, c, rs, e.spin * 0.5f)
-    drawPath(heart, Brush.radialGradient(listOf(Color.White.copy(alpha = 0.9f), pal(colors, 0.1f), pal(colors, 0.5f).copy(alpha = 0.6f)), c, core * 1.5f))
-    drawPath(heart, Color.White, alpha = 0.7f, style = Stroke((1.5f + e.hit * 2.5f) * density))
-}
-
-/** Spectrum: mirrored bars across the full width, bass in the middle, reflected below; the floor flashes on the beat. */
-private fun DrawScope.drawBars(e: VizEngine, paths: Array<Path>, colors: List<Color>) {
-    val w = size.width; val h = size.height
-    val base = h * e.focusY + h * e.spanY * 0.12f
-    val tall = h * e.spanY * 0.55f
-    val bars = 36
-    val gap = 3f * density
-    val bw = (w - gap * (bars + 1)) / bars
-    val top = pal(colors, 0.15f); val mid = pal(colors, 0.5f); val low = pal(colors, 0.85f)
-    val body = Brush.verticalGradient(listOf(top, mid, low), base - tall, base)
-    val shine = Brush.verticalGradient(listOf(low.copy(alpha = 0.45f), Color.Transparent), base, base + tall * 0.45f)
-    val up = paths[0]; val down = paths[1]; val caps = paths[2]
-    up.reset(); down.reset(); caps.reset()
-    val r = androidx.compose.ui.geometry.CornerRadius(bw / 2f)
-    for (i in 0 until bars) {
-        val m = kotlin.math.abs(i - (bars - 1) / 2f) / ((bars - 1) / 2f)
-        val band = (m * 50f).toInt().coerceIn(0, 62)
-        val v = e.level[band].pow(0.9f) * (1f + e.hit * 0.12f)
-        val x = gap + i * (bw + gap)
-        val bh = max(bw, v * tall)
-        up.addRoundRect(androidx.compose.ui.geometry.RoundRect(x, base - bh, x + bw, base, r, r, androidx.compose.ui.geometry.CornerRadius.Zero, androidx.compose.ui.geometry.CornerRadius.Zero))
-        down.addRoundRect(androidx.compose.ui.geometry.RoundRect(x, base + gap, x + bw, base + gap + bh * 0.45f, androidx.compose.ui.geometry.CornerRadius.Zero, androidx.compose.ui.geometry.CornerRadius.Zero, r, r))
-        val py = base - max(bw, e.peak[band].pow(0.9f) * tall) - 6f * density
-        caps.addOval(androidx.compose.ui.geometry.Rect(x, py - bw * 0.4f, x + bw, py + bw * 0.4f))
-    }
-    // A wide glow behind, brighter on the beat.
-    drawRect(Brush.verticalGradient(listOf(Color.Transparent, mid.copy(alpha = 0.10f + e.hit * 0.18f), Color.Transparent), base - tall * 1.2f, base + tall * 0.6f))
-    drawPath(up, body)
-    drawPath(down, shine)
-    drawPath(caps, Color.White, alpha = 0.85f)
-    // The floor line lights up on each beat, brightest on the bar's first.
-    drawLine(Color.White.copy(alpha = 0.25f + e.hit * 0.55f + e.down * 0.2f), Offset(0f, base + gap / 2f), Offset(w, base + gap / 2f), strokeWidth = (1f + e.hit * 2f) * density)
-}
-
-/** Galaxy: hundreds of stars on spiral orbits; they speed up with the music, burst out on the beat and fall back. */
-private fun DrawScope.drawGalaxy(e: VizEngine, colors: List<Color>) {
-    if (!e.galaxyReady) e.initGalaxy()
-    val w = size.width; val h = size.height
-    val c = Offset(w * e.focusX, h * e.focusY)
-    val R = kotlin.math.hypot(w, h) * 0.5f
-    drawCircle(Brush.radialGradient(listOf(pal(colors, 0.6f).copy(alpha = 0.16f + e.energy * 0.2f + e.down * 0.1f), Color.Transparent), c, R * 0.8f), R * 0.8f, c)
-    val dt = e.dt
-    val buckets = 6
-    val counts = IntArray(buckets)
-    val per = e.gCount / buckets + 1
-    val xy = e.gXY
-    for (i in 0 until e.gCount) {
-        val r0 = e.gR[i]
-        // Inner stars turn faster (like a real disc), all of them faster when the music is.
-        e.gA[i] += dt * (0.12f + e.energy * 0.9f + e.hit * 0.6f) / (0.25f + r0)
-        // On a beat the stars kick outward by how loud their band is, then the pull brings them back.
-        if (e.beat > 0.95f) e.gPush[i] = max(e.gPush[i], 0.10f + e.level[e.gBand[i]] * 0.25f)
-        e.gPush[i] *= exp(-dt * 4.5f)
-        val r = R * (r0 + e.gPush[i] + e.level[e.gBand[i]] * 0.05f)
-        val a = e.gA[i]
-        val b = i % buckets
-        val k = (b * per + counts[b]) * 2
-        if (counts[b] < per && k + 1 < xy.size) {
-            xy[k] = c.x + cos(a) * r
-            xy[k + 1] = c.y + sin(a) * r * 0.92f
-            counts[b]++
-        }
-    }
-    drawIntoCanvas { cv ->
-        val paint = android.graphics.Paint().apply { isAntiAlias = true; strokeCap = android.graphics.Paint.Cap.ROUND }
-        for (b in 0 until buckets) {
-            val col = pal(colors, b / buckets.toFloat())
-            paint.color = android.graphics.Color.argb(230, (col.red * 255).toInt(), (col.green * 255).toInt(), (col.blue * 255).toInt())
-            paint.strokeWidth = (1.6f + b % 3 * 0.9f + e.hit * 1.2f) * density
-            cv.nativeCanvas.drawPoints(xy, b * per * 2, counts[b] * 2, paint)
-        }
-    }
-    // A bright core.
-    val core = min(w, h) * (0.035f + e.hit * 0.02f)
-    drawCircle(Brush.radialGradient(listOf(Color.White, pal(colors, 0.2f).copy(alpha = 0.5f), Color.Transparent), c, core * 4f), core * 4f, c, blendMode = BlendMode.Plus)
-}
-
-/** Tunnel: rings shaped like the sound fly at you, one per beat, until they pass the edges of the screen. */
-private fun DrawScope.drawTunnel(e: VizEngine, paths: Array<Path>, colors: List<Color>) {
-    val w = size.width; val h = size.height
-    val c = Offset(w * e.focusX + sin(e.drift * 1.3f) * w * 0.04f, h * e.focusY + cos(e.drift * 1.1f) * h * 0.03f)
-    val far = kotlin.math.hypot(w, h) * 0.55f
-    val speed = 0.32f + e.energy * 0.7f + e.hit * 0.5f
-    e.tSince += e.dt
-    // Between beats (or with no beat at all) keep the tunnel from emptying.
-    if (e.tSince > 0.7f) e.sendTunnelRing(0.35f)
-    val order = (0 until e.tCount).filter { e.tZ[it] in 0f..1f }.sortedByDescending { e.tZ[it] }
-    val rs = FloatArray(32)
-    for (i in order) {
-        e.tZ[i] -= e.dt * speed * 0.5f
-        val z = e.tZ[i]
-        if (z <= 0.02f) { e.tZ[i] = 2f; continue }
-        val scale = 0.06f / z
-        val r = far * scale
-        if (r > far * 3f) continue
-        for (k in 0 until 32) rs[k] = r * (1f + e.tShape[i][k] * 0.35f)
-        val path = paths[i % 10]
-        closedCurve(path, c, rs, e.spin * 0.25f + i * 0.4f)
-        val col = pal(colors, e.tHue[i])
-        val near = (1f - z).coerceIn(0f, 1f)
-        val a = near.pow(0.8f) * (z / 0.12f).coerceAtMost(1f) * (0.35f + e.tStr[i] * 0.65f)
-        drawPath(path, col, alpha = a, style = Stroke((0.8f + near * 5f * e.tStr[i]) * density), blendMode = BlendMode.Plus)
-    }
-    // The light at the end of it.
-    val glow = min(w, h) * (0.08f + e.hit * 0.04f)
-    drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.8f), pal(colors, 0.4f).copy(alpha = 0.3f), Color.Transparent), c, glow * 2.5f), glow * 2.5f, c, blendMode = BlendMode.Plus)
 }

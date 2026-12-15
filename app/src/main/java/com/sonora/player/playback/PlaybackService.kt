@@ -196,6 +196,8 @@ class PlaybackService : MediaLibraryService() {
             decoder = MixDecoder(buildDataSourceFactory()),
         )
         mixer.start(scope)
+        DjMemory.init(filesDir)
+        DjDesk.mixer = mixer
 
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {

@@ -73,6 +73,12 @@ data class AppSettings(
     val recordPage: Boolean = true,
     /** The Home mode that's on, as "GYM@<when picked>" (see HomeMode); empty: none. */
     val homeMode: String = "",
+    /** Languages for suggestions, comma-separated; empty: automatic (see Languages). */
+    val musicLanguages: String = "",
+    /** DJ decks: mix songs by hand (a deck in Modes, and in Settings). */
+    val djMode: Boolean = false,
+    /** The automatic mixer mixes the way you do on the DJ decks. */
+    val djLearn: Boolean = true,
     /** Library's Albums tab shows a wall of covers in mixed sizes; off, the plain grid with names. */
     val albumWall: Boolean = true,
     /** Air gestures: wave over the top of the phone to skip, hold a hand there to pause (proximity sensor). */
@@ -150,6 +156,9 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
         val songColourPlayer = booleanPreferencesKey("song_colour_player")
         val recordPage = booleanPreferencesKey("record_page")
         val homeMode = stringPreferencesKey("home_mode")
+        val musicLanguages = stringPreferencesKey("music_languages")
+        val djMode = booleanPreferencesKey("dj_mode")
+        val djLearn = booleanPreferencesKey("dj_learn")
         val albumWall = booleanPreferencesKey("album_wall")
         val waveControl = booleanPreferencesKey("wave_control")
         val ytDataSaverWifi = booleanPreferencesKey("yt_data_saver_wifi")
@@ -206,6 +215,9 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
             songColourPlayer = p[Keys.songColourPlayer] ?: d.songColourPlayer,
             recordPage = p[Keys.recordPage] ?: d.recordPage,
             homeMode = p[Keys.homeMode] ?: d.homeMode,
+            musicLanguages = p[Keys.musicLanguages] ?: d.musicLanguages,
+            djMode = p[Keys.djMode] ?: d.djMode,
+            djLearn = p[Keys.djLearn] ?: d.djLearn,
             albumWall = p[Keys.albumWall] ?: d.albumWall,
             waveControl = p[Keys.waveControl] ?: d.waveControl,
             ytDataSaverWifi = p[Keys.ytDataSaverWifi] ?: d.ytDataSaverWifi,

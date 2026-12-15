@@ -86,7 +86,8 @@ object Recommender {
         val disliked = p.dislikedArtists.map { it.lowercase(Locale.ROOT) }.toSet() + avoidArtists.map { it.lowercase(Locale.ROOT) }
         val liked = p.likedArtists
         val langTotal = p.languages.sumOf { it.weight }.takeIf { it > 0 } ?: 1.0
-        val myLangs = p.languages.filter { it.weight / langTotal >= 0.08 }.map { it.name }.toSet()
+        // Yours from what you play, plus the ones picked in Settings (never marked down for being "not yours").
+        val myLangs = p.languages.filter { it.weight / langTotal >= 0.08 }.map { it.name }.toSet() + Languages.chosen
         val topLang = p.languages.firstOrNull()?.name
         val vibes = p.vibes.map { it.name }.toSet()
         val nowMood = sessionArtists.map { it.lowercase(Locale.ROOT) }.toSet()

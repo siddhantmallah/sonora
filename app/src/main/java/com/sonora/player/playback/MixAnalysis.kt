@@ -184,6 +184,8 @@ data class MixPlan(
     val clash: Int = 0,
     /** Echo-out: the delay between echoes, ms. */
     val echoMs: Float = 0f,
+    /** How you mix by hand on the DJ decks, if you have: the fader and the bass swap follow it. */
+    val learned: LearnedMix? = null,
 ) {
     val lengthMs: Long get() = outEndMs - outStartMs
 }
@@ -865,7 +867,23 @@ object MixPlanner {
      * The mixer's knobs at [t] (0 → 1 across [plan]): see [OVERLAP]. Bass is handed over, never doubled; the old
      * song leaves through a rising high-pass filter, as on a DJ mixer.
      */
-    fun frame(plan: MixPlan, t: Float): MixFrame = when (plan.style) {
+    fun frame(plan: MixPlan, t: Float): MixFrame {
+        val f = styleFrame(plan, t)
+        val l = plan.learned ?: return f
+        if (plan.style != MixStyle.BEATMATCH && plan.style != MixStyle.BLEND) return f
+        // Mix as you do: your fader through the mix (equal power, as on the DJ deck), your bass swap.
+        val x = l.faderAt(t)
+        val w = if (plan.style == MixStyle.BEATMATCH && plan.beats > 0) 1f / plan.beats else 0.08f
+        val swap = smooth((t - (l.bassSwapAt - w)) / w)
+        val bass = if (plan.style == MixStyle.BEATMATCH) -18f else -15f
+        return MixFrame(
+            inGain = sin(Q * x), outGain = cos(Q * x),
+            inBassDb = bass * (1 - swap), outBassDb = bass * swap,
+            outHighPassHz = f.outHighPassHz, inMidDb = f.inMidDb, outMidDb = f.outMidDb,
+        )
+    }
+
+    private fun styleFrame(plan: MixPlan, t: Float): MixFrame = when (plan.style) {
         MixStyle.BEATMATCH -> {
             // The bass changes hands on the middle bar line, over about a beat (ending on it).
             val beat = if (plan.beats > 0) 1f / plan.beats else 0.05f

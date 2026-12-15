@@ -318,8 +318,9 @@ class MixEngine(
     }
 
     /** Playlists that match the listener's top language, vibe and the time of day. */
-    suspend fun tasteShelves(p: TasteProfile): List<TasteShelf> = coroutineScope {
-        val language = p.languages.firstOrNull()?.name
+    suspend fun tasteShelves(p: TasteProfile, langs: List<String> = emptyList()): List<TasteShelf> = coroutineScope {
+        val language = langs.firstOrNull() ?: p.languages.firstOrNull()?.name
+        val second = langs.getOrNull(1)
         val vibe = p.vibes.firstOrNull()?.name
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         val moment = when (hour) {
@@ -334,7 +335,8 @@ class MixEngine(
             add(Triple("$moment vibes", "For this time of day", "${moment.lowercase()} ${lang.ifBlank { "" }} ${if (moment == "Late night") "chill" else "hits"} songs"))
             p.topArtists.firstOrNull()?.let { add(Triple("More like ${it.name}", "Playlists for fans of ${it.name}", "${it.name} radio")) }
             if (language != null) add(Triple("Top $language hits", "Your most-played language", "top $language songs ${Calendar.getInstance().get(Calendar.YEAR)}"))
-        }.take(3)
+            if (second != null) add(Triple("Top $second hits", "Something in $second", "top $second songs ${Calendar.getInstance().get(Calendar.YEAR)}"))
+        }.take(4)
         queries.map { (title, subtitle, q) ->
             async {
                 val lists = runCatching { yt.search(q.replace(Regex("\\s+"), " ").trim(), YtSearchFilter.PLAYLISTS) }.getOrNull()

@@ -525,6 +525,14 @@ fun SkyBanner(
     mode: HomeMode? = null,
     /** A mode was tapped: (mode, the sky's label, a search for the sky) — the last two for Sky mode. */
     onMode: (HomeMode, String, String) -> Unit = { _, _, _ -> },
+    /** What's playing, for a mode's photo and its player pill. */
+    nowArt: Uri? = null,
+    nowTitle: String? = null,
+    nowPlaying: Boolean = false,
+    onPlayPause: () -> Unit = {},
+    onNext: () -> Unit = {},
+    /** Opens the DJ decks (null: DJ mode is off). */
+    onDj: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val realNow by produceState(System.currentTimeMillis()) {
@@ -642,7 +650,7 @@ fun SkyBanner(
             themed, Modifier.fillMaxSize(),
             transitionSpec = { androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(600)) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(600)) },
             label = "mode",
-        ) { m -> if (m != null) ModeBackdrop(m, Modifier.fillMaxSize()) else Box(Modifier.fillMaxSize()) }
+        ) { m -> if (m != null) ModeBackdrop(m, nowArt, Modifier.fillMaxSize()) else Box(Modifier.fillMaxSize()) }
         Box(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(120.dp).background(
                 Brush.verticalGradient(
@@ -668,8 +676,14 @@ fun SkyBanner(
             // the date, and the weather in one line under it.
             Row(Modifier.padding(start = 20.dp, end = 16.dp), verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f)) {
-                    Text(
-                        if (themed != null) "${themed.label}\nmode" else phase.greeting.replace(' ', '\n'), color = Color.White,
+                    if (themed != null) Text(
+                        "${themed.label} mode", color = Color.White, maxLines = 1,
+                        style = MaterialTheme.typography.displayMedium.copy(
+                            fontFamily = com.sonora.player.ui.theme.EditorialSerif, fontWeight = FontWeight.Normal,
+                            fontSize = 50.sp, lineHeight = 52.sp, letterSpacing = (-0.5).sp, shadow = SkyTextShadow,
+                        ),
+                    ) else Text(
+                        phase.greeting.replace(' ', '\n'), color = Color.White,
                         style = MaterialTheme.typography.displaySmall.copy(
                             fontWeight = FontWeight.Black, fontSize = 40.sp, lineHeight = 38.sp, letterSpacing = (-1.2).sp, shadow = SkyTextShadow,
                         ),
@@ -716,13 +730,18 @@ fun SkyBanner(
                 }
             }
             Spacer(Modifier.weight(1f))
+            // A mode's own player: a glass pill like the one on a music app's welcome screen.
+            if (themed != null) {
+                ModePill(nowPlaying, nowTitle, onPlayPause, onNext, Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+                Spacer(Modifier.height(16.dp))
+            }
             // ---- Modes: what you're doing. Each one plays for it and turns the page over to it.
             Text(
                 if (mode == HomeMode.SKY) "Sky mode · $skyLabel" else "Modes", color = Color.White.copy(alpha = 0.9f),
                 style = MaterialTheme.typography.labelLarge.copy(shadow = SkyTextShadow), fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(start = 20.dp, bottom = 8.dp).semantics { heading() },
             )
-            ModesRow(mode, { m -> onMode(m, skyLabel, skyQuery) })
+            ModesRow(mode, { m -> onMode(m, skyLabel, skyQuery) }, onDj = onDj)
         }
     }
 }

@@ -371,6 +371,7 @@ object Routes {
     const val REPLAY = "replay"
     const val CONNECTIONS = "connections"
     const val DRIVE = "drive"
+    const val DJ = "dj"
     const val RECAP = "recap"
     const val RADIO = "radio"
     /** Your artists as a deck of cards; the argument is the one to open on. */
@@ -422,6 +423,8 @@ class UiActions(
     fun replay() = nav.navigate(Routes.REPLAY)
     fun connections() = nav.navigate(Routes.CONNECTIONS)
     fun drive() = nav.navigate(Routes.DRIVE)
+    /** The DJ decks: mix by hand. */
+    fun dj() = nav.navigate(Routes.DJ) { launchSingleTop = true }
     /** The yearly Recap (offered in December); single-top so a double tap doesn't stack two. */
     fun recap() = nav.navigate(Routes.RECAP) { launchSingleTop = true }
     /** The deck of your most played artists, opened on the [start]th. */
@@ -464,7 +467,7 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
     // Driving mode takes over the whole screen: no dock, no status-bar gap.
     val currentRoute = nav.currentBackStackEntryAsState().value?.destination?.route
     val heroRoutes = remember { setOf("playlist/{id}", "genre/{name}", "folder/{path}", "yt/{id}", "album/{id}", "artist/{name}") }
-    val immersive = currentRoute == Routes.DRIVE
+    val immersive = currentRoute == Routes.DRIVE || currentRoute == Routes.DJ
     // Music playing and you're moving faster than 20 km/h: straight into Driving mode.
     val autoDriveOn = vm.settings.collectAsStateWithLifecycle().value.autoDrive
     val playingNow = vm.player.collectAsStateWithLifecycle().value.isPlaying
@@ -853,6 +856,7 @@ private fun AppNavHost(nav: NavHostController, actions: UiActions, modifier: Mod
         page(Routes.REPLAY) { com.sonora.player.ui.screens.ReplayScreen(vm, actions) }
         page(Routes.CONNECTIONS) { com.sonora.player.ui.screens.ConnectionsScreen(vm, actions) }
         page(Routes.DRIVE) { com.sonora.player.ui.drive.DriveScreen(vm, actions) }
+        page(Routes.DJ) { com.sonora.player.ui.dj.DjScreen(vm, actions) }
         page(Routes.RECAP) { com.sonora.player.ui.recap.RecapScreen(vm, actions) }
         page(Routes.YOUR_ARTISTS, listOf(navArgument("start") { type = NavType.IntType })) {
             com.sonora.player.ui.screens.ArtistDeckScreen(vm, it.arguments?.getInt("start") ?: 0, actions)

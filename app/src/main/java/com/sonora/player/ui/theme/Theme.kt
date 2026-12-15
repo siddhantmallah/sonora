@@ -125,6 +125,14 @@ fun appFontFamily(name: String): androidx.compose.ui.text.font.FontFamily {
     return androidx.compose.ui.text.font.FontFamily(weights.map { androidx.compose.ui.text.googlefonts.Font(font, googleFonts, it) })
 }
 
+/** A tall editorial serif for big display lines (mode titles, the DJ deck), as in a magazine. */
+val EditorialSerif: androidx.compose.ui.text.font.FontFamily by lazy {
+    androidx.compose.ui.text.font.FontFamily(
+        androidx.compose.ui.text.googlefonts.Font(androidx.compose.ui.text.googlefonts.GoogleFont("Instrument Serif"), googleFonts, FontWeight.Normal),
+        androidx.compose.ui.text.googlefonts.Font(androidx.compose.ui.text.googlefonts.GoogleFont("Instrument Serif"), googleFonts, FontWeight.Normal, androidx.compose.ui.text.font.FontStyle.Italic),
+    )
+}
+
 /** The app's font, for the few places with their own text styles (lyrics). */
 val LocalAppFontFamily = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.ui.text.font.FontFamily> {
     androidx.compose.ui.text.font.FontFamily.Default

@@ -35,6 +35,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.foundation.layout.fillMaxWidth
+import kotlin.math.max
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -92,194 +97,180 @@ enum class HomeMode(
     }
 }
 
-/** The row of modes under the greeting: flat colour cards, the one that's on stands out with a ring. */
+/** The row of modes under the greeting: dark glass cards in each mode's colour, the one that's on ringed in white. */
 @Composable
-fun ModesRow(active: HomeMode?, onPick: (HomeMode) -> Unit, modifier: Modifier = Modifier) {
+fun ModesRow(active: HomeMode?, onPick: (HomeMode) -> Unit, modifier: Modifier = Modifier, onDj: (() -> Unit)? = null) {
     LazyRow(modifier, contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(HomeMode.entries, key = { it.name }) { m ->
-            val on = m == active
-            val shape = RoundedCornerShape(16.dp)
+        // DJ decks (when switched on in Settings): mix by hand.
+        if (onDj != null) item(key = "dj") {
+            val shape = RoundedCornerShape(18.dp)
             Column(
-                Modifier.width(96.dp).height(112.dp).clip(shape)
-                    .background(Brush.verticalGradient(m.colors.takeLast(2).reversed()))
-                    .then(if (on) Modifier.border(2.5.dp, Color.White, shape) else Modifier)
-                    .bounceClick(if (on) "Leave ${m.label} mode" else "${m.label} mode", bounded = true, scaleDown = 0.94f, shape = shape) { onPick(m) }
-                    .semantics(mergeDescendants = true) { contentDescription = "${m.label} mode. ${m.line}"; selected = on }
-                    .padding(10.dp),
+                Modifier.width(104.dp).height(118.dp).clip(shape)
+                    .background(Brush.linearGradient(listOf(Color(0xFF1F4BFF), Color(0xFF0B1240)), Offset.Zero, Offset(0f, Float.POSITIVE_INFINITY)))
+                    .border(1.dp, Color.White.copy(alpha = 0.2f), shape)
+                    .bounceClick("Open the DJ decks", bounded = true, scaleDown = 0.95f, shape = shape, onClick = onDj)
+                    .padding(12.dp),
             ) {
-                Box(Modifier.size(34.dp).clip(CircleShape).background(Color.White.copy(alpha = if (on) 0.95f else 0.2f)), contentAlignment = Alignment.Center) {
-                    LIcon(if (on) L.drawable.lucide_ic_x else m.icon, null, tint = if (on) m.accent else Color.White, size = 18.dp)
+                Box(Modifier.size(30.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.15f)).border(1.dp, Color.White.copy(alpha = 0.2f), CircleShape), contentAlignment = Alignment.Center) {
+                    LIcon(L.drawable.lucide_ic_disc_3, null, tint = Color.White, size = 15.dp)
                 }
                 Spacer(Modifier.weight(1f))
-                val base = remember { mutableFloatStateOf(-1f) }
+                Text("Decks", color = Color.White, maxLines = 1, style = MaterialTheme.typography.titleLarge.copy(fontFamily = com.sonora.player.ui.theme.EditorialSerif, fontWeight = FontWeight.Normal, fontSize = 28.sp, lineHeight = 28.sp))
+                Text("Mix by hand", color = Color.White.copy(alpha = 0.6f), maxLines = 1, style = MaterialTheme.typography.labelSmall)
+            }
+        }
+        items(HomeMode.entries, key = { it.name }) { m ->
+            val on = m == active
+            val shape = RoundedCornerShape(18.dp)
+            Column(
+                Modifier.width(104.dp).height(118.dp).clip(shape)
+                    .background(Brush.linearGradient(listOf(m.colors[m.colors.size - 2], m.colors.first()), Offset.Zero, Offset(0f, Float.POSITIVE_INFINITY)))
+                    .border(if (on) 2.dp else 1.dp, if (on) Color.White else Color.White.copy(alpha = 0.14f), shape)
+                    .bounceClick(if (on) "Leave ${m.label} mode" else "${m.label} mode", bounded = true, scaleDown = 0.95f, shape = shape) { onPick(m) }
+                    .semantics(mergeDescendants = true) { contentDescription = "${m.label} mode. ${m.line}"; selected = on }
+                    .padding(12.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier.size(30.dp).clip(CircleShape).background(Color.White.copy(alpha = if (on) 0.95f else 0.12f))
+                            .border(1.dp, Color.White.copy(alpha = 0.2f), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) { LIcon(if (on) L.drawable.lucide_ic_x else m.icon, null, tint = if (on) m.accent else Color.White, size = 15.dp) }
+                    Spacer(Modifier.weight(1f))
+                    if (on) Text("ON", color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+                }
+                Spacer(Modifier.weight(1f))
                 Text(
                     m.label, color = Color.White, maxLines = 1, softWrap = false,
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Black, fontSize = 24.sp, lineHeight = 24.sp, letterSpacing = (-0.8).sp),
-                    onTextLayout = { base.floatValue = it.getLineBaseline(0) },
-                    modifier = Modifier.bigCut(24f) { base.floatValue },
+                    style = MaterialTheme.typography.titleLarge.copy(fontFamily = com.sonora.player.ui.theme.EditorialSerif, fontWeight = FontWeight.Normal, fontSize = 28.sp, lineHeight = 28.sp),
                 )
+                Text(m.line, color = Color.White.copy(alpha = 0.6f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
             }
         }
     }
 }
 
-/** The hero's backdrop while a mode is on, drawn over the sky: each mode moves in its own way. */
+/** How each mode's photo is graded and moves: a colour cast, how dark, film grain, light leaks, motion. */
+private class Grade(val cast: Color, val castAmount: Float, val dark: Float, val grain: Float, val leak: List<Color>, val pace: Float, val panX: Float = 0f, val beat: Float = 0f)
+
+private fun gradeOf(m: HomeMode): Grade = when (m) {
+    HomeMode.GYM -> Grade(Color(0xFFB0121F), 0.55f, 0.35f, 0.11f, listOf(Color(0xFFFF2D3D), Color(0xFFFF8A3D)), 1.6f, beat = 128f)
+    HomeMode.OFFICE -> Grade(Color(0xFF1F5A57), 0.5f, 0.3f, 0.05f, listOf(Color(0xFF8FE3D6)), 0.35f)
+    HomeMode.TRAVEL -> Grade(Color(0xFFC0582A), 0.45f, 0.25f, 0.07f, listOf(Color(0xFFFFB25C), Color(0xFFFF5E7A)), 0.6f, panX = 0.06f)
+    HomeMode.PARTY -> Grade(Color(0xFF7A1FA2), 0.5f, 0.3f, 0.09f, listOf(Color(0xFFFF3DB8), Color(0xFF3DD6FF), Color(0xFFFFD23D)), 1.2f, beat = 124f)
+    HomeMode.CHILL -> Grade(Color(0xFF2A5F8F), 0.5f, 0.3f, 0.06f, listOf(Color(0xFF9FD3F0)), 0.3f)
+    HomeMode.LOVE -> Grade(Color(0xFFB03A62), 0.45f, 0.28f, 0.07f, listOf(Color(0xFFFFB3C7), Color(0xFFFFD9B0)), 0.35f)
+    HomeMode.SLEEP -> Grade(Color(0xFF1A2560), 0.6f, 0.55f, 0.05f, listOf(Color(0xFF6F84FF)), 0.15f)
+    HomeMode.SKY -> Grade(Color.Transparent, 0f, 0f, 0f, emptyList(), 0f)
+}
+
+/** A tile of film grain, made once. */
+private val grainTile: androidx.compose.ui.graphics.ImageBitmap by lazy {
+    val n = 160
+    val px = IntArray(n * n)
+    var seed = 99
+    for (i in px.indices) {
+        seed = seed * 1103515245 + 12345
+        val v = (seed ushr 16) and 0xFF
+        px[i] = android.graphics.Color.argb((v * 0.55f).toInt(), if (v > 128) 255 else 0, if (v > 128) 255 else 0, if (v > 128) 255 else 0)
+    }
+    android.graphics.Bitmap.createBitmap(px, n, n, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
+}
+
+/**
+ * The hero while a mode is on: a photo (the cover of what's playing) graded like film in the mode's colours, drifting
+ * slowly, with light leaks and grain over it. Without a photo, the same grade over the mode's colours.
+ */
 @Composable
-fun ModeBackdrop(mode: HomeMode, modifier: Modifier = Modifier) {
+fun ModeBackdrop(mode: HomeMode, art: android.net.Uri?, modifier: Modifier = Modifier) {
+    val g = remember(mode) { gradeOf(mode) }
     val time by produceState(0f, mode) {
         var start = -1L
         while (true) withInfiniteAnimationFrameNanos { n -> if (start < 0) start = n; value = (n - start) / 1e9f }
     }
-    val path = remember { Path() }
-    Canvas(modifier.background(Brush.verticalGradient(mode.colors))) {
-        val t = time
-        when (mode) {
-            HomeMode.GYM -> gym(t, mode)
-            HomeMode.OFFICE -> office(t)
-            HomeMode.TRAVEL -> road(t, path)
-            HomeMode.PARTY -> party(t)
-            HomeMode.CHILL -> waves(t, path, Color(0xFF9FD3F0))
-            HomeMode.LOVE -> hearts(t, path)
-            HomeMode.SLEEP -> sleep(t)
-            HomeMode.SKY -> Unit
-        }
-    }
-}
-
-private fun pulse(t: Float, bpm: Float): Float {
-    val ph = (t * bpm / 60f) % 1f
-    return (1f - ph).let { it * it * it }
-}
-
-/** Gym: slanted bars racing past and a hard pulse at 128 BPM. */
-private fun DrawScope.gym(t: Float, m: HomeMode) {
-    val w = size.width; val h = size.height
-    val p = pulse(t, 128f)
-    drawRect(Brush.radialGradient(listOf(m.accent.copy(alpha = 0.25f + 0.35f * p), Color.Transparent), Offset(w * 0.8f, h * 0.35f), w * (0.7f + 0.1f * p)))
-    rotate(-18f, Offset(w / 2, h / 2)) {
-        val gap = w * 0.16f
-        val shift = (t * w * 0.9f) % gap
-        var x = -w + shift
-        var i = 0
-        while (x < w * 2) {
-            val a = if (i % 3 == 0) 0.16f + 0.18f * p else 0.06f
-            drawRect(Color.White.copy(alpha = a), Offset(x, -h), androidx.compose.ui.geometry.Size(gap * 0.28f, h * 3f))
-            x += gap; i++
-        }
-    }
-}
-
-/** Office: a calm grid of dots, a slow light passing over it. */
-private fun DrawScope.office(t: Float) {
-    val w = size.width; val h = size.height
-    val step = 22.dp.toPx()
-    val lx = (t * 0.06f % 1.4f - 0.2f) * w
-    var y = step
-    while (y < h) {
-        var x = step / 2
-        while (x < w) {
-            val near = (1f - abs(x - lx) / (w * 0.35f)).coerceIn(0f, 1f)
-            drawCircle(Color.White.copy(alpha = 0.08f + 0.22f * near), 1.6.dp.toPx() + near * 1.2.dp.toPx(), Offset(x, y))
-            x += step
-        }
-        y += step
-    }
-}
-
-/** Travel: a road running to a sunset, its lines rushing toward you. */
-private fun DrawScope.road(t: Float, path: Path) {
-    val w = size.width; val h = size.height
-    val hy = h * 0.52f
-    drawCircle(Brush.radialGradient(listOf(Color(0xFFFFD27A), Color(0xFFF28A3B).copy(alpha = 0.3f), Color.Transparent), Offset(w * 0.5f, hy), w * 0.45f), w * 0.45f, Offset(w * 0.5f, hy))
-    drawCircle(Color(0xFFFFC266), w * 0.12f, Offset(w * 0.5f, hy))
-    path.reset()
-    path.moveTo(w * 0.47f, hy); path.lineTo(w * 0.53f, hy); path.lineTo(w * 1.1f, h); path.lineTo(-w * 0.1f, h); path.close()
-    drawRect(Color(0xFF1A0B26), Offset(0f, hy), androidx.compose.ui.geometry.Size(w, h - hy))
-    drawPath(path, Color(0xFF2B1638))
-    // Centre dashes: spaced in depth, sliding forward.
-    for (k in 0 until 10) {
-        val z = ((k + (t * 1.4f) % 1f) / 10f)
-        val d = z * z
-        val y0 = hy + (h - hy) * d
-        val y1 = hy + (h - hy) * (z + 0.04f).let { it * it }.coerceAtMost(1f)
-        drawLine(Color(0xFFFFE2A8).copy(alpha = 0.3f + 0.6f * z), Offset(w / 2, y0), Offset(w / 2, y1), strokeWidth = (1f + 7f * d) * density)
-    }
-    drawLine(Color(0xFFFFE2A8).copy(alpha = 0.35f), Offset(w * 0.47f, hy), Offset(-w * 0.1f, h), strokeWidth = 2f * density)
-    drawLine(Color(0xFFFFE2A8).copy(alpha = 0.35f), Offset(w * 0.53f, hy), Offset(w * 1.1f, h), strokeWidth = 2f * density)
-}
-
-/** Party: sweeping coloured spotlights and glitter, on the beat. */
-private fun DrawScope.party(t: Float) {
-    val w = size.width; val h = size.height
-    val p = pulse(t, 124f)
-    val cols = listOf(Color(0xFFFF3DA8), Color(0xFF3DD6FF), Color(0xFFFFE03D), Color(0xFF8A5CFF))
-    for (i in cols.indices) {
-        val a = sin(t * (0.6f + i * 0.17f) + i * 1.7f) * 0.6f
-        val from = Offset(w * (0.15f + i * 0.23f), -h * 0.05f)
-        val len = h * 1.4f
-        val to = Offset(from.x + sin(a) * len, from.y + cos(a) * len)
-        drawLine(
-            Brush.linearGradient(listOf(cols[i].copy(alpha = 0.55f + 0.3f * p), Color.Transparent), from, to),
-            from, to, strokeWidth = w * 0.16f, blendMode = androidx.compose.ui.graphics.BlendMode.Plus,
+    val grain = remember { androidx.compose.ui.graphics.ShaderBrush(androidx.compose.ui.graphics.ImageShader(grainTile, androidx.compose.ui.graphics.TileMode.Repeated, androidx.compose.ui.graphics.TileMode.Repeated)) }
+    Box(modifier.background(Brush.verticalGradient(mode.colors.reversed()))) {
+        // The photo: slow push-in and drift (a pan for Travel), graded toward the mode's colour.
+        if (art != null) com.sonora.player.ui.components.Artwork(
+            art,
+            Modifier.fillMaxSize().graphicsLayer {
+                val t = time * 0.04f * (0.5f + g.pace * 0.5f)
+                val push = 1.12f + 0.06f * sin(t)
+                scaleX = push; scaleY = push
+                translationX = size.width * (g.panX * sin(t * 0.7f) + 0.015f * cos(t * 1.3f))
+                translationY = size.height * 0.015f * sin(t * 0.9f)
+                alpha = 0.92f
+            },
+            androidx.compose.ui.graphics.RectangleShape, mode.icon,
         )
-    }
-    // Glitter: fixed seeds, twinkling.
-    for (i in 0 until 60) {
-        val sx = ((i * 7919) % 1000) / 1000f * w
-        val sy = ((i * 104729) % 1000) / 1000f * h
-        val tw = (sin(t * (2f + i % 5) + i) * 0.5f + 0.5f)
-        drawCircle(cols[i % cols.size].copy(alpha = 0.2f + 0.7f * tw * (0.5f + 0.5f * p)), (1f + 2f * tw) * density, Offset(sx, sy))
-    }
-}
-
-/** Chill: slow layered waves. */
-private fun DrawScope.waves(t: Float, path: Path, c: Color) {
-    val w = size.width; val h = size.height
-    for (k in 0 until 4) {
-        path.reset()
-        val base = h * (0.5f + k * 0.12f)
-        val amp = h * (0.05f - k * 0.008f)
-        path.moveTo(0f, h)
-        var x = 0f
-        while (x <= w + 8f) {
-            val y = base + sin(x / w * 2f * PI.toFloat() * (1.2f + k * 0.3f) + t * (0.35f + k * 0.1f) + k) * amp
-            path.lineTo(x, y); x += 8f
+        Canvas(Modifier.fillMaxSize()) {
+            val w = size.width; val h = size.height
+            val t = time
+            if (g.castAmount > 0f) {
+                drawRect(g.cast, alpha = g.castAmount, blendMode = androidx.compose.ui.graphics.BlendMode.Color)
+                drawRect(Color.Black, alpha = g.dark)
+            }
+            // Light leaks: soft blooms of colour wandering across the frame.
+            g.leak.forEachIndexed { i, c ->
+                val sp = g.pace * (0.18f + i * 0.07f)
+                val cx = w * (0.5f + 0.55f * sin(t * sp + i * 2.1f))
+                val cy = h * (0.35f + 0.35f * cos(t * sp * 0.8f + i * 1.3f))
+                val r = w * (0.55f + 0.15f * sin(t * sp * 1.7f + i))
+                drawCircle(Brush.radialGradient(listOf(c.copy(alpha = 0.32f), Color.Transparent), Offset(cx, cy), r), r, Offset(cx, cy), blendMode = androidx.compose.ui.graphics.BlendMode.Screen)
+            }
+            // On the beat for Gym and Party: a quick lift of light, the way a club's lights catch you.
+            if (g.beat > 0f) {
+                val ph = (t * g.beat / 60f) % 1f
+                val p = (1f - ph).let { it * it * it * it }
+                drawRect(g.leak.first(), alpha = 0.08f * p, blendMode = androidx.compose.ui.graphics.BlendMode.Screen)
+            }
+            // Vignette, then the page colour rising from the bottom.
+            drawRect(Brush.radialGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f)), Offset(w / 2, h * 0.42f), max(w, h) * 0.75f))
+            drawRect(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.35f), 0.25f to Color.Transparent, 0.6f to Color.Transparent, 1f to mode.floor))
+            // Film grain, jumping every couple of frames like real grain.
+            if (g.grain > 0f) {
+                val k = (t * 24f).toInt()
+                translate(-((k * 37) % 160).toFloat(), -((k * 91) % 160).toFloat()) {
+                    drawRect(grain, Offset.Zero, androidx.compose.ui.geometry.Size(w + 160f, h + 160f), alpha = g.grain, blendMode = androidx.compose.ui.graphics.BlendMode.Overlay)
+                }
+            }
         }
-        path.lineTo(w, h); path.close()
-        drawPath(path, c.copy(alpha = 0.08f + k * 0.05f))
     }
 }
 
-/** Love: soft hearts drifting up through a pink haze. */
-private fun DrawScope.hearts(t: Float, path: Path) {
-    val w = size.width; val h = size.height
-    for (i in 0 until 14) {
-        val speed = 0.03f + (i % 4) * 0.012f
-        val y = h * (1.1f - ((t * speed + i * 0.137f) % 1.2f))
-        val x = w * (((i * 0.618f) % 1f)) + sin(t * 0.8f + i) * 14f * density
-        val s = (10f + (i % 5) * 7f) * density
-        path.reset()
-        path.moveTo(x, y + s * 0.35f)
-        path.cubicTo(x - s, y - s * 0.3f, x - s * 0.45f, y - s, x, y - s * 0.45f)
-        path.cubicTo(x + s * 0.45f, y - s, x + s, y - s * 0.3f, x, y + s * 0.35f)
-        path.close()
-        drawPath(path, Color(0xFFFFB3C7).copy(alpha = 0.12f + (i % 3) * 0.08f))
+/** A glass pill like a player's: a round button, chevrons leading on, what's playing, and skip. */
+@Composable
+fun ModePill(playing: Boolean, title: String?, onPlay: () -> Unit, onNext: () -> Unit, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(50)
+    Row(
+        modifier.height(56.dp).clip(shape).background(Color.White.copy(alpha = 0.12f)).border(1.dp, Color.White.copy(alpha = 0.22f), shape)
+            .bounceClick(if (playing) "Pause" else "Play", bounded = true, scaleDown = 0.98f, shape = shape, onClick = onPlay)
+            .padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.35f)).border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape), contentAlignment = Alignment.Center) {
+            LIcon(if (playing) L.drawable.lucide_ic_pause else L.drawable.lucide_ic_play, null, tint = Color.White, size = 18.dp)
+        }
+        Spacer(Modifier.width(10.dp))
+        // Chevrons that run toward the title while it plays.
+        val time by produceState(0f, playing) {
+            if (!playing) return@produceState
+            var start = -1L
+            while (true) withInfiniteAnimationFrameNanos { n -> if (start < 0) start = n; value = (n - start) / 1e9f }
+        }
+        for (i in 0..2) {
+            val a = if (playing) 0.25f + 0.75f * ((sin(time * 4f - i * 0.9f) + 1f) / 2f) else 0.25f + i * 0.2f
+            LIcon(L.drawable.lucide_ic_chevron_right, null, tint = Color.White.copy(alpha = a), size = 16.dp)
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(
+            title ?: "Start listening", color = Color.White, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f),
+        )
+        Box(
+            Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.35f)).border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)
+                .bounceClick("Next song", bounded = true, scaleDown = 0.9f, shape = CircleShape, onClick = onNext),
+            contentAlignment = Alignment.Center,
+        ) { LIcon(L.drawable.lucide_ic_skip_forward, null, tint = Color.White, size = 18.dp) }
     }
-}
-
-/** Sleep: still stars, a few slowly breathing, and a moon. */
-private fun DrawScope.sleep(t: Float) {
-    val w = size.width; val h = size.height
-    for (i in 0 until 90) {
-        val sx = ((i * 7919) % 1000) / 1000f * w
-        val sy = ((i * 104729) % 1000) / 1000f * h * 0.8f
-        val tw = if (i % 6 == 0) sin(t * 0.7f + i) * 0.5f + 0.5f else 0.6f
-        drawCircle(Color.White.copy(alpha = 0.15f + 0.6f * tw), (0.6f + (i % 3) * 0.5f) * density, Offset(sx, sy))
-    }
-    val c = Offset(w * 0.78f, h * 0.3f)
-    val r = w * 0.09f
-    drawCircle(Brush.radialGradient(listOf(Color(0x33DDE4FF), Color.Transparent), c, r * 4f), r * 4f, c)
-    drawCircle(Color(0xFFE9ECFF), r, c)
-    // The dark of the sky there, as a crescent's shadow.
-    drawCircle(Color(0xFF080B1D), r, c + Offset(r * 0.45f, -r * 0.2f))
 }

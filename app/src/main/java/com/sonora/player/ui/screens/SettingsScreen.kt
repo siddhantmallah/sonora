@@ -250,12 +250,58 @@ fun SettingsScreen(vm: MainViewModel, actions: UiActions) {
         }
 
         IosGroup(
+            "Suggestions", largeTitle = true,
+            footer = "Mixes, moods, modes and shelves come in these languages. With none picked, Radioly uses the language you play most, your region's, and English.",
+        ) {
+            row {
+                val picked = s.musicLanguages.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Text("Song languages", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        if (picked.isEmpty()) "Automatic" else picked.joinToString(", "),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                    androidx.compose.foundation.layout.FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        com.sonora.player.data.Languages.ALL.forEach { lang ->
+                            val on = lang in picked
+                            androidx.compose.material3.FilterChip(
+                                selected = on,
+                                onClick = {
+                                    val next = if (on) picked - lang else picked + lang
+                                    set.set(Keys.musicLanguages, next.joinToString(","))
+                                },
+                                label = { Text(lang) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        IosGroup(
             "Playback", largeTitle = true,
             footer = "Mix overlaps the end of each song with the start of the next. Smart mix listens to the music: it starts on the song's own fade-out, " +
                 "swaps the bass halfway like a DJ so two beats never pile up, skips dead air at the end, and keeps albums gapless.",
         ) {
             row { IosRow("Equalizer & effects", L.drawable.lucide_ic_sliders_horizontal, IosColors.Blue, detail = if (s.eqEnabled) "On" else "Off") { actions.equalizer() } }
             row { IosRow("Driving mode", L.drawable.lucide_ic_car, IosColors.Gray, subtitle = "Big controls, voice and Map mode") { actions.drive() } }
+            row {
+                IosToggleRow("DJ decks", L.drawable.lucide_ic_disc_3, IosColors.Blue, s.djMode, subtitle = "Mix songs by hand: two decks, sync, EQ, filter, echo and a crossfader. Opens from Modes on Home") {
+                    set.set(Keys.djMode, it)
+                }
+                if (s.djMode) {
+                    IosRow("Open the DJ decks", L.drawable.lucide_ic_audio_waveform, IosColors.Purple) { actions.dj() }
+                    IosToggleRow(
+                        "Learn from my mixes", L.drawable.lucide_ic_sparkles, IosColors.Pink, s.djLearn,
+                        subtitle = com.sonora.player.playback.DjMemory.count.let { n -> if (n == 0) "Smart mix copies how you mix by hand: how long, the fader, the bass swap" else "Learned from $n of your mixes; Smart mix mixes your way" },
+                    ) { set.set(Keys.djLearn, it) }
+                    if (com.sonora.player.playback.DjMemory.count > 0) IosRow("Forget my mixes", L.drawable.lucide_ic_trash_2, IosColors.Red) { com.sonora.player.playback.DjMemory.forget() }
+                }
+            }
             row {
                 // It needs your speed, so precise location: ask when it's switched on.
                 val ctx = androidx.compose.ui.platform.LocalContext.current

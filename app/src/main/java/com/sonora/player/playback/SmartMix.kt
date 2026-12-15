@@ -44,8 +44,12 @@ class MixParams {
     @Volatile var echoSend = 0f
     /** Time between echoes, ms (set before the echo starts). */
     @Volatile var echoMs = 375f
+    /** A shelf on the highs (hi-hats, air) at 3.5 kHz; 0 is off. The DJ deck's HI knob. */
+    @Volatile var highShelfDb = 0f
+    /** A low-pass filter's cutoff, Hz; 0 is off. The DJ filter knob turned left. */
+    @Volatile var lowPassHz = 0f
 
-    fun reset() { lowShelfDb = 0f; midDb = 0f; highPassHz = 0f; dry = 1f; echoSend = 0f }
+    fun reset() { lowShelfDb = 0f; midDb = 0f; highPassHz = 0f; dry = 1f; echoSend = 0f; highShelfDb = 0f; lowPassHz = 0f }
 }
 
 /**
@@ -66,6 +70,10 @@ class MixEqProcessor(private val p: MixParams) : BaseAudioProcessor() {
     private val shelf = Biquad()
     private val mid = Biquad()
     private val hp = Biquad()
+    private val hs = Biquad()
+    private val lp = Biquad()
+    private var curHs = 0f
+    private var curLp = 0f
     // The echo: a ring buffer of up to 1.2 s, interleaved like the audio.
     private var line = FloatArray(0)
     private var lineAt = 0
@@ -135,6 +143,32 @@ class MixEqProcessor(private val p: MixParams) : BaseAudioProcessor() {
         hp.a2 = (1 - alpha) / a0
     }
 
+    private fun designHighShelf(db: Float) {
+        // RBJ cookbook high shelf at 3.5 kHz, S = 1.
+        val a = 10.0.pow(db / 40.0)
+        val w = 2 * PI * 3_500.0 / fs
+        val cw = cos(w); val sw = sin(w)
+        val sa = 2 * sqrt(a) * (sw / 2 * sqrt(2.0))
+        val a0 = (a + 1) - (a - 1) * cw + sa
+        hs.b0 = a * ((a + 1) + (a - 1) * cw + sa) / a0
+        hs.b1 = -2 * a * ((a - 1) + (a + 1) * cw) / a0
+        hs.b2 = a * ((a + 1) + (a - 1) * cw - sa) / a0
+        hs.a1 = 2 * ((a - 1) - (a + 1) * cw) / a0
+        hs.a2 = ((a + 1) - (a - 1) * cw - sa) / a0
+    }
+
+    private fun designLowPass(hz: Float) {
+        // RBJ cookbook low-pass, Q = 0.707.
+        val w = 2 * PI * hz.coerceIn(40f, fs * 0.45f) / fs
+        val cw = cos(w); val alpha = sin(w) / (2 * 0.7071)
+        val a0 = 1 + alpha
+        lp.b0 = (1 - cw) / 2 / a0
+        lp.b1 = (1 - cw) / a0
+        lp.b2 = (1 - cw) / 2 / a0
+        lp.a1 = -2 * cw / a0
+        lp.a2 = (1 - alpha) / a0
+    }
+
     override fun queueInput(inputBuffer: ByteBuffer) {
         val n = inputBuffer.remaining()
         if (n == 0) return
@@ -147,13 +181,20 @@ class MixEqProcessor(private val p: MixParams) : BaseAudioProcessor() {
         val shelfOn = !(targetDb == 0f && abs(curDb) < 0.05f)
         val midOn = !(targetMid == 0f && abs(curMid) < 0.05f)
         val hpOn = !(targetHz < 20f && curHz < 22f)
+        val targetHs = p.highShelfDb
+        val targetLp = p.lowPassHz
+        val hsOn = !(targetHs == 0f && abs(curHs) < 0.05f)
+        // Off means wide open (20 kHz); the cutoff glides there before the filter drops out.
+        val lpOn = !(targetLp <= 0f && (curLp == 0f || curLp >= 18_000f))
+        if (!hsOn && curHs != 0f) { curHs = 0f; hs.reset() }
+        if (!lpOn && curLp != 0f) { curLp = 0f; lp.reset() }
         if (targetSend > 0f) echoActive = true
         val dryOn = !(targetDry >= 1f && curDry >= 0.999f)
         if (!shelfOn && curDb != 0f) { curDb = 0f; shelf.reset() }
         if (!midOn && curMid != 0f) { curMid = 0f; mid.reset() }
         if (!hpOn && curHz != 0f) { curHz = 0f; hp.reset() }
         if (!dryOn) curDry = 1f
-        if (!shelfOn && !midOn && !hpOn && !dryOn && !echoActive) {
+        if (!shelfOn && !midOn && !hpOn && !hsOn && !lpOn && !dryOn && !echoActive) {
             out.put(inputBuffer).flip()
             return
         }
@@ -171,6 +212,16 @@ class MixEqProcessor(private val p: MixParams) : BaseAudioProcessor() {
             val to = max(targetHz, 20f)
             curHz = (from * (to / from).coerceIn(1 / 1.08f, 1.08f)).let { if (targetHz < 20f && it < 22f) 0f else it }
             if (curHz > 0f) designHighPass(curHz)
+        }
+        if (hsOn) {
+            curHs += (targetHs - curHs).coerceIn(-0.8f, 0.8f)
+            designHighShelf(curHs)
+        }
+        if (lpOn) {
+            val from = if (curLp <= 0f) 20_000f else curLp
+            val to = if (targetLp <= 0f) 20_000f else targetLp
+            curLp = from * (to / from).coerceIn(1 / 1.08f, 1.08f)
+            designLowPass(curLp)
         }
         val runHp = curHz > 0f
         val inB = inputBuffer.order(ByteOrder.LITTLE_ENDIAN)
@@ -203,6 +254,8 @@ class MixEqProcessor(private val p: MixParams) : BaseAudioProcessor() {
                 if (shelfOn) v = shelf.run(c, v)
                 if (midOn) v = mid.run(c, v)
                 if (runHp) v = hp.run(c, v)
+                if (hsOn) v = hs.run(c, v)
+                if (lpOn) v = lp.run(c, v)
                 val o = v.toFloat()
                 if (float) out.putFloat(o) else out.putShort((o.coerceIn(-1f, 1f) * 32767f).toInt().toShort())
             }
@@ -216,7 +269,7 @@ class MixEqProcessor(private val p: MixParams) : BaseAudioProcessor() {
     }
 
     override fun onFlush(streamMetadata: AudioProcessor.StreamMetadata) {
-        shelf.reset(); mid.reset(); hp.reset()
+        shelf.reset(); mid.reset(); hp.reset(); hs.reset(); lp.reset()
         line.fill(0f); lineAt = 0; echoActive = false
         curSend = 0f; curDry = 1f
     }
@@ -269,7 +322,7 @@ class SmartMixer(
     private val makeDeck: () -> Pair<ExoPlayer, MixParams>,
     private val decoder: MixDecoder,
 ) {
-    private enum class Phase { IDLE, CUED, MIXING, HANDBACK, SWAP, SETTLE }
+    private enum class Phase { IDLE, CUED, MIXING, HANDBACK, SWAP, SETTLE, MANUAL }
 
     private var scope: CoroutineScope? = null
     private var deck: ExoPlayer? = null
@@ -323,6 +376,7 @@ class SmartMixer(
                         phase == Phase.HANDBACK || phase == Phase.SWAP -> 15
                         phase == Phase.CUED && plan?.let { main.currentPosition > it.outStartMs - PREROLL_MS - 1_500 } == true -> 10
                         phase == Phase.MIXING -> if (deckStarted) 25 else 10
+                        phase == Phase.MANUAL -> 15
                         phase == Phase.IDLE && !main.isPlaying -> 500
                         else -> 40
                     },
@@ -344,12 +398,14 @@ class SmartMixer(
     /** You dragged the seek bar or skipped: a mix in progress ends cleanly, and the mixer re-reads the song. */
     fun onUserSeek() {
         if (selfSeek) { selfSeek = false; return }
+        // Scrubbing deck A on the DJ decks: deck B stays, back in step if it was synced.
+        if (phase == Phase.MANUAL) { if (synced && deckStarted) syncNow(); publish(); return }
         when (phase) {
             Phase.CUED -> disarm()
             Phase.MIXING, Phase.HANDBACK, Phase.SWAP, Phase.SETTLE -> {
                 android.util.Log.w(TAG, "seek during the mix: ending it"); finish()
             }
-            Phase.IDLE -> Unit
+            Phase.IDLE, Phase.MANUAL -> Unit
         }
         plan = null; planKey = ""
         skipThisTrack = false
@@ -365,8 +421,11 @@ class SmartMixer(
             Phase.MIXING -> if (main.currentMediaItemIndex == mixIndex && deckStarted) handBack() else finish()
             Phase.HANDBACK, Phase.SWAP -> if (main.currentMediaItemIndex != mixIndex) finish()
             Phase.SETTLE -> finish()
+            // Deck A ran out while deck B was playing: B takes over; otherwise B gets the new next song.
+            Phase.MANUAL -> if (main.currentMediaItemIndex == mixIndex && deckStarted) { saveMix(); handBack() } else disarm()
             Phase.IDLE -> Unit
         }
+        gridA = null; waveA = null; waveAKey = ""
         if (phase == Phase.IDLE) { plan = null; planKey = "" }
     }
 
@@ -379,11 +438,17 @@ class SmartMixer(
             Phase.HANDBACK -> return handbackTick(now)
             Phase.SWAP -> return swapTick(now)
             Phase.SETTLE -> return settleTick(now)
+            Phase.MANUAL -> return manualTick(now)
             else -> Unit
         }
+        // The DJ decks are open: nothing automatic, the next song waits on deck B.
+        if (manualOn) return manualIdle()
         val s = settings()
         val maxMix = s.crossfadeSec * 1000L
         val smart = s.smartMix
+        // Mixes you've done by hand on the DJ decks set how long, and how, the automatic ones go.
+        val learned = if (s.djLearn) DjMemory.learned else null
+        val mixMs = learned?.lengthMs?.coerceIn(4_000L, 32_000L) ?: maxMix
         if (maxMix <= 0 || blocked()) { note("off: mix ${s.crossfadeSec} s, blocked ${blocked()}"); if (phase != Phase.IDLE) disarm(); return }
         if (!main.isPlaying) {
             // Paused while the next song was already rolling silently: start over when you play again.
@@ -393,7 +458,7 @@ class SmartMixer(
 
         val dur = main.duration
         val pos = main.currentPosition
-        if (dur == C.TIME_UNSET || dur < 45_000 || dur < maxMix * 3) { note("duration $dur"); return }
+        if (dur == C.TIME_UNSET || dur < 45_000 || dur < mixMs * 3) { note("duration $dur"); return }
         if (!main.hasNextMediaItem() || main.repeatMode == Player.REPEAT_MODE_ONE) { note("no next song"); if (phase != Phase.IDLE) disarm(); return }
         val remaining = dur - pos
         val cur = main.currentMediaItem ?: return
@@ -415,19 +480,19 @@ class SmartMixer(
             val heard = tail != null && head != null
             if (smart && heard && tail!!.v != null && head!!.v != null) {
                 // A blend can start a few seconds from now; a beat-matched mix adds its own pre-roll (in the planner).
-                val p = MixPlanner.plan(tail.v!!, head.v!!, maxMix, pos + 3_500)
+                val p = MixPlanner.plan(tail.v!!, head.v!!, mixMs, pos + 3_500).copy(learned = learned)
                 if (p.outStartMs > pos + 3_000 && p.lengthMs >= 1_000) {
                     plan = p; planKey = key
                     android.util.Log.w(TAG, "plan: ${p.note}; old ${p.outStartMs}→${p.outEndMs} ms, new from ${p.inStartMs} ms")
                 }
             }
             // Nothing heard in time (or Smart mix off): a plain equal-power blend over the end.
-            val late = remaining < maxMix + 15_000
-            if (plan == null && (late && (!smart || heard || remaining < maxMix + 9_000))) {
+            val late = remaining < mixMs + 15_000
+            if (plan == null && (late && (!smart || heard || remaining < mixMs + 9_000))) {
                 val end = dur - 400
                 plan = MixPlan(
-                    if (smart) MixStyle.BLEND else MixStyle.PLAIN, max(pos + 3_000, end - maxMix), end, 0,
-                    analysed = false, note = "plain blend",
+                    if (smart) MixStyle.BLEND else MixStyle.PLAIN, max(pos + 3_000, end - mixMs), end, 0,
+                    analysed = false, note = "plain blend", learned = if (smart) learned else null,
                 )
                 planKey = key
                 android.util.Log.w(TAG, "plan: plain blend over the last ${end - plan!!.outStartMs} ms")
@@ -611,6 +676,11 @@ class SmartMixer(
     /** The mix is over: the main player takes the new song from the deck (silently, then locks, then swaps). */
     private fun handBack() {
         val d = deck ?: return finish()
+        if (phase == Phase.MANUAL) {
+            if (plan == null) plan = MixPlan(MixStyle.PLAIN, main.currentPosition, main.currentPosition, cueMs, (deckRate / base().speed).toDouble(), note = "manual")
+            // The new song starts flat on the decks, the fader back on A (which it now is).
+            eqA = DeckEq(); eqB = DeckEq(); fader = 0f; chanA = 1f; chanB = 1f; echoAt = 0L; synced = false; armed = false
+        }
         val p = plan ?: return finish()
         main.volume = 0f
         d.volume = 1f
@@ -737,6 +807,7 @@ class SmartMixer(
 
     private fun disarm() {
         MixState.now.value = null
+        armed = false; synced = false; recStart = 0L; echoAt = 0L
         deck?.let { it.stop(); it.clearMediaItems() }
         deckEq?.reset()
         mainEq.reset()
@@ -793,6 +864,339 @@ class SmartMixer(
             why = reason; whyAt = now
             android.util.Log.i(TAG, reason)
         }
+    }
+
+    // ---------------------------------------------------------------- Manual: the DJ decks
+
+    private var manualOn = false
+    private var fader = 0f
+    private var chanA = 1f
+    private var chanB = 1f
+    private var eqA = DeckEq()
+    private var eqB = DeckEq()
+    private var synced = false
+    /** Deck B starts on deck A's next downbeat. */
+    private var armed = false
+    private var gridA: BeatGrid? = null
+    private var gridB: BeatGrid? = null
+    private var waveA: Wave? = null
+    private var waveB: Wave? = null
+    private var waveAKey = ""
+    private var analysingA: Job? = null
+    private var analysingB: Job? = null
+    private var fullSince = 0L
+    private var echoAt = 0L
+    private var pausedWithMain = false
+    private var lastPublish = 0L
+    // The mix being recorded, to learn from.
+    private var recStart = 0L
+    private var recARemain = 0L
+    private var recBEntry = 0L
+    private var recSynced = false
+    private var recLastSample = 0L
+    private var recBackSince = 0L
+    private val recSamples = ArrayList<FloatArray>()
+
+    /** The DJ screen opened (true) or closed. While it's open the decks are yours and nothing mixes on its own. */
+    fun setManual(on: Boolean) {
+        if (manualOn == on) return
+        manualOn = on
+        if (on) {
+            if (phase == Phase.CUED) disarm()
+            fader = 0f; chanA = 1f; chanB = 1f; eqA = DeckEq(); eqB = DeckEq()
+        } else if (phase == Phase.MANUAL) {
+            // Closing mid-mix: whichever side the fader is on wins.
+            if (deckStarted && fader >= 0.5f) { saveMix(); handBack() } else { mainEq.reset(); disarm() }
+        }
+        publish(force = true)
+    }
+
+    /** Puts queue song [index] on deck B, paused on its first beat. */
+    fun djLoad(index: Int) {
+        if (index !in 0 until main.mediaItemCount || index == main.currentMediaItemIndex) return
+        if (phase != Phase.IDLE && phase != Phase.MANUAL) return
+        if (phase == Phase.MANUAL && deckStarted && fader > 0.05f) return
+        val item = main.getMediaItemAt(index)
+        if (item.mediaId.startsWith("radio:")) return
+        val (d, eq) = deck?.let { it to deckEq!! } ?: makeDeck().also { deck = it.first; deckEq = it.second }
+        eq.reset()
+        d.volume = 0f
+        val b = base()
+        deckRate = b.speed
+        d.playbackParameters = PlaybackParameters(deckRate, b.pitch)
+        val head = heads[item.mediaId]?.v
+        cueMs = head?.let { h -> h.grid?.downbeatAtOrAfter(h.startMs - 20.0)?.toLong()?.coerceAtLeast(0) ?: h.startMs } ?: 0L
+        d.setMediaItem(item, cueMs)
+        d.prepare()
+        d.playWhenReady = false
+        deckStarted = false; armed = false; synced = false; plan = null; recStart = 0L
+        eqB = DeckEq(); applyKnobs()
+        mixIndex = index
+        phase = Phase.MANUAL
+        gridB = head?.grid; waveB = null
+        analyseB(item)
+        publish(force = true)
+    }
+
+    /** Deck B's play button: starts it (on A's next downbeat when synced), or pauses and resumes it. */
+    fun djPlayB() {
+        val d = deck ?: return
+        if (phase != Phase.MANUAL) return
+        if (deckStarted) {
+            if (d.isPlaying) { d.pause(); synced = false; plan = null } else d.play()
+        } else if (synced && plan != null) {
+            if (!armed) syncNow()
+            armed = !armed
+        } else {
+            d.play(); deckStarted = true; deckStartedAt = System.currentTimeMillis()
+        }
+        publish(force = true)
+    }
+
+    /** Deck B back to its cue point (its first beat), stopped. */
+    fun djCueB() {
+        val d = deck ?: return
+        if (phase != Phase.MANUAL || fader > 0.05f) return
+        d.pause(); d.seekTo(cueMs)
+        deckStarted = false; armed = false
+        if (synced) syncNow()
+        publish(force = true)
+    }
+
+    /** Sync: deck B to deck A's tempo, its beats on A's beats (its bars on A's bars). Again: off. */
+    fun djSync() {
+        if (phase != Phase.MANUAL) return
+        if (synced) { synced = false; armed = false; plan = null; publish(force = true); return }
+        if (gridA == null || gridB == null) return
+        synced = true
+        syncNow()
+        publish(force = true)
+    }
+
+    private fun syncNow() {
+        val ga = gridA ?: return
+        val gb = gridB ?: return
+        val d = deck ?: return
+        val (_, rate) = listOf(1.0, 0.5, 2.0).map { m -> m to gb.periodMs * m / ga.periodMs }.minByOrNull { abs(kotlin.math.ln(it.second)) }!!
+        if (abs(rate - 1) > MixAnalysis.MAX_SHORT_STRETCH * 1.5) { synced = false; return }
+        val b = base()
+        deckRate = (b.speed * rate).toFloat()
+        d.playbackParameters = PlaybackParameters(deckRate, b.pitch)
+        val mp = main.currentPosition.toDouble()
+        if (!deckStarted) {
+            // B waits on its cue (a downbeat) and drops in on A's next downbeat.
+            val at = ga.downbeatAtOrAfter(mp + 400)
+            plan = MixPlan(MixStyle.BEATMATCH, at.toLong(), at.toLong() + 3_600_000, cueMs, rate, note = "manual")
+        } else {
+            // B is playing: line its nearest bar up with A's, seeking if it's well off.
+            val a0 = ga.downbeatAtOrBefore(mp)
+            val elapsed = (mp - a0) * rate
+            val bNow = d.currentPosition.toDouble()
+            val bBar = gb.downbeatAtOrBefore(bNow - elapsed + 2 * gb.periodMs)
+            val cand = listOf(bBar, bBar - 4 * gb.periodMs, bBar + 4 * gb.periodMs).minBy { abs(it + elapsed - bNow) }
+            plan = MixPlan(MixStyle.BEATMATCH, a0.toLong(), a0.toLong() + 3_600_000, cand.toLong(), rate, note = "manual")
+            val expected = cand + elapsed
+            if (abs(expected - bNow) > 120) { d.seekTo((expected + startLatency * rate).toLong()) }
+            lockErr = Float.NaN
+        }
+    }
+
+    /** B's tempo, as a change from its own (-0.08..0.08). Moving it lets go of sync. */
+    fun djTempoB(change: Float) {
+        val d = deck ?: return
+        synced = false; armed = false; plan = null
+        val b = base()
+        deckRate = b.speed * (1f + change.coerceIn(-0.08f, 0.08f))
+        d.playbackParameters = PlaybackParameters(deckRate, b.pitch)
+        publish(force = true)
+    }
+
+    fun djFader(x: Float) { fader = x.coerceIn(0f, 1f); applyVolumes(); publish() }
+    fun djChannel(deckB: Boolean, v: Float) { if (deckB) chanB = v.coerceIn(0f, 1f) else chanA = v.coerceIn(0f, 1f); applyVolumes(); publish() }
+    fun djEq(deckB: Boolean, e: DeckEq) { if (deckB) eqB = e else eqA = e; applyKnobs(); publish() }
+
+    /** Echo-out on deck A: one beat into the echo, then A's own sound drops and its echoes trail away while the fader slides to B. */
+    fun djEchoOut() {
+        if (phase != Phase.MANUAL || !deckStarted) return
+        mainEq.echoMs = (gridA?.periodMs?.toFloat() ?: 500f).let { if (it < 400) it else it * 0.75f }.coerceIn(220f, 560f)
+        mainEq.echoSend = 1f
+        echoAt = System.currentTimeMillis()
+        publish(force = true)
+    }
+
+    /** Hand over now: deck B becomes the song that's playing. */
+    fun djHandOver() {
+        if (phase != Phase.MANUAL || !deckStarted) return
+        saveMix()
+        handBack()
+    }
+
+    fun djPosition(deckB: Boolean): Long = if (deckB) deck?.currentPosition ?: 0L else main.currentPosition
+    fun djRate(deckB: Boolean): Float = if (deckB) (deck?.playbackParameters?.speed ?: 1f) else main.playbackParameters.speed
+
+    private fun applyVolumes() {
+        if (phase != Phase.MANUAL) return
+        val x = fader
+        main.volume = (cos(x * PI.toFloat() / 2) * chanA).coerceIn(0f, 1f)
+        deck?.volume = (sin(x * PI.toFloat() / 2) * chanB).coerceIn(0f, 1f)
+    }
+
+    private fun knobs(p: MixParams, e: DeckEq) {
+        p.lowShelfDb = if (e.low < 0) e.low * 26f else e.low * 6f
+        p.midDb = if (e.mid < 0) e.mid * 20f else e.mid * 6f
+        p.highShelfDb = if (e.high < 0) e.high * 24f else e.high * 6f
+        p.highPassHz = if (e.filter > 0.02f) 20f * 100f.pow(e.filter) else 0f
+        p.lowPassHz = if (e.filter < -0.02f) 20_000f * 0.012f.pow(-e.filter) else 0f
+    }
+
+    private fun applyKnobs() {
+        if (!manualOn) return
+        knobs(mainEq, eqA)
+        deckEq?.let { knobs(it, eqB) }
+    }
+
+    /** Nothing on deck B yet: put the next song there. */
+    private fun manualIdle() {
+        if (main.hasNextMediaItem() && main.repeatMode != Player.REPEAT_MODE_ONE) djLoad(main.nextMediaItemIndex)
+        analyseA()
+        publish()
+    }
+
+    private fun manualTick(now: Long) {
+        val d = deck ?: return disarm()
+        if (!main.playWhenReady || main.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) {
+            if (d.isPlaying) { d.pause(); pausedWithMain = true }
+            publish(); return
+        }
+        if (pausedWithMain) { pausedWithMain = false; if (deckStarted && d.playbackState == Player.STATE_READY) d.play() }
+        val mp = main.currentPosition
+        if (d.playbackState == Player.STATE_ENDED) { disarm(); return }
+        // Synced and waiting: keep its drop-in on A's next downbeat as A plays on.
+        plan?.let { if (synced && !deckStarted && !armed && mp > it.outStartMs - 200) syncNow() }
+        plan?.let { p ->
+            if (armed || deckStarted) {
+                val was = deckStarted
+                if (!deckTick(d, p, mp)) { synced = false; armed = false; plan = null; return }
+                if (!was && deckStarted) armed = false
+            }
+        }
+        applyVolumes()
+        // Echo-out: one beat into the echo, then A's own sound drops and the fader glides over.
+        if (echoAt > 0L) {
+            val beat = gridA?.periodMs?.toLong() ?: 500L
+            if (now - echoAt > beat) { mainEq.dry = 0f; mainEq.echoSend = 0f; fader = (fader + 0.03f).coerceAtMost(1f) }
+            if (fader >= 1f) echoAt = 0L
+        }
+        record(now, mp, d)
+        // Fader all the way over and B playing for a moment: B takes over.
+        if (deckStarted && d.isPlaying && fader >= 0.98f) {
+            if (fullSince == 0L) fullSince = now else if (now - fullSince > 1_500) { fullSince = 0L; saveMix(); handBack(); return }
+        } else fullSince = 0L
+        analyseA()
+        publish()
+    }
+
+    private fun record(now: Long, mp: Long, d: ExoPlayer) {
+        if (recStart == 0L) {
+            if (deckStarted && d.isPlaying && fader > 0.03f) {
+                recStart = now; recARemain = (main.duration - mp).coerceAtLeast(0); recBEntry = d.currentPosition - cueMs
+                recSynced = synced; recSamples.clear(); recLastSample = 0L; recBackSince = 0L
+            } else return
+        }
+        // Pulled back to A for a few seconds: not a mix after all.
+        if (fader < 0.01f) { if (recBackSince == 0L) recBackSince = now else if (now - recBackSince > 3_000) { recStart = 0L; return } } else recBackSince = 0L
+        if (now - recLastSample >= 100) {
+            recLastSample = now
+            recSamples += floatArrayOf((now - recStart).toFloat(), fader, eqA.low, eqB.low)
+        }
+    }
+
+    private fun saveMix() {
+        if (recStart == 0L) return
+        val len = System.currentTimeMillis() - recStart
+        DjMemory.record(DjMix(System.currentTimeMillis(), len, recARemain, recBEntry, recSynced, recSamples.toList()))
+        android.util.Log.w(TAG, "learned a hand mix: ${len} ms, ${recSamples.size} samples, synced $recSynced (${DjMemory.count} kept)")
+        recStart = 0L
+    }
+
+    /** Reads the minute around deck A's playhead: its beat, and its waveform for the deck. */
+    private fun analyseA() {
+        val item = main.currentMediaItem ?: return
+        val uri = item.localConfiguration?.uri ?: return
+        if (item.mediaId.startsWith("radio:")) return
+        val pos = main.currentPosition
+        val w = waveA
+        if (w != null && pos in w.startMs + 3_000 until w.endMs - 15_000) return
+        val from = max(0L, pos - 5_000)
+        val key = "${item.mediaId}@${from / 20_000}"
+        if (key == waveAKey) return
+        waveAKey = key
+        analysingA?.cancel()
+        analysingA = scope?.launch(Dispatchers.IO) {
+            val pcm = decoder.decode(uri, from, from + 60_000) ?: return@launch
+            val env = MixAnalysis.envelope(pcm)
+            val grid = MixAnalysis.analyzeHead(pcm)?.grid
+            kotlinx.coroutines.withContext(Dispatchers.Main) {
+                if (main.currentMediaItem?.mediaId != item.mediaId) return@withContext
+                waveA = Wave.of(env)
+                if (grid != null || gridA == null) gridA = grid
+                publish(force = true)
+            }
+        }
+    }
+
+    private fun analyseB(item: MediaItem) {
+        val uri = item.localConfiguration?.uri ?: return
+        analysingB?.cancel()
+        analysingB = scope?.launch(Dispatchers.IO) {
+            val pcm = decoder.decode(uri, 0, 60_000) ?: return@launch
+            val env = MixAnalysis.envelope(pcm)
+            val head = heads[item.mediaId]?.v ?: MixAnalysis.analyzeHead(pcm)?.also { heads[item.mediaId] = Heard(it) }
+            kotlinx.coroutines.withContext(Dispatchers.Main) {
+                if (phase != Phase.MANUAL || runCatching { main.getMediaItemAt(mixIndex).mediaId }.getOrNull() != item.mediaId) return@withContext
+                waveB = Wave.of(env)
+                gridB = head?.grid
+                // Now the first beat is known: wait there.
+                if (!deckStarted && head != null) {
+                    val cue = head.grid?.downbeatAtOrAfter(head.startMs - 20.0)?.toLong()?.coerceAtLeast(0) ?: head.startMs
+                    if (cue != cueMs) { cueMs = cue; deck?.seekTo(cue) }
+                }
+                publish(force = true)
+            }
+        }
+    }
+
+    private fun deckInfo(item: MediaItem?, durationMs: Long, grid: BeatGrid?, wave: Wave?, playing: Boolean, rate: Float, cue: Long): DeckInfo {
+        val md = item?.mediaMetadata
+        return DeckInfo(
+            item?.mediaId, md?.title?.toString().orEmpty(), md?.artist?.toString().orEmpty(), md?.artworkUri,
+            durationMs, grid?.bpm?.toFloat() ?: 0f, rate, playing, wave, grid, cue,
+        )
+    }
+
+    private fun publish(force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!force && now - lastPublish < 120) return
+        lastPublish = now
+        if (!manualOn) { DjDesk.state.value = DjDesk.state.value.copy(open = false); return }
+        val d = deck
+        val bItem = if (phase == Phase.MANUAL) runCatching { main.getMediaItemAt(mixIndex) }.getOrNull() else null
+        val next = ArrayList<UpNext>()
+        val cur = main.currentMediaItemIndex
+        for (i in (cur + 1) until min(main.mediaItemCount, cur + 12)) {
+            val m = main.getMediaItemAt(i)
+            if (m.mediaId.startsWith("radio:")) continue
+            next += UpNext(i, m.mediaMetadata.title?.toString().orEmpty(), m.mediaMetadata.artist?.toString().orEmpty(), m.mediaMetadata.artworkUri)
+        }
+        DjDesk.state.value = DjState(
+            open = true,
+            a = deckInfo(main.currentMediaItem, main.duration.coerceAtLeast(0), gridA, waveA, main.isPlaying, main.playbackParameters.speed, 0),
+            b = if (bItem == null) DeckInfo() else deckInfo(bItem, d?.duration?.takeIf { it > 0 } ?: 0, gridB, waveB, d?.isPlaying == true, d?.playbackParameters?.speed ?: 1f, cueMs),
+            bIndex = if (bItem == null) -1 else mixIndex,
+            fader = fader, chanA = chanA, chanB = chanB, eqA = eqA, eqB = eqB,
+            synced = synced, armed = armed, bStarted = deckStarted, handingOver = phase == Phase.HANDBACK || phase == Phase.SWAP,
+            echoing = echoAt > 0L, learned = DjMemory.count, upNext = next,
+        )
     }
 
     private companion object {

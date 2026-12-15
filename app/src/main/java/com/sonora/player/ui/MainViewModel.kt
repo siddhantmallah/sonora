@@ -316,7 +316,7 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
                 launch { if (!p.isEmpty) runCatching { c.mixes.dailyMixes(p) }.getOrNull()?.let { m -> _feed.update { it.copy(dailyMixes = m) } } },
                 launch { if (!p.isEmpty) runCatching { c.mixes.becauseYouListened(p) }.getOrNull().let { b -> _feed.update { it.copy(because = b) } } },
                 launch { if (!p.isEmpty) runCatching { c.mixes.discover(p) }.getOrNull().let { d -> _feed.update { it.copy(discover = d) } } },
-                launch { if (!p.isEmpty) runCatching { c.mixes.tasteShelves(p) }.getOrDefault(emptyList()).let { t -> _feed.update { it.copy(tasteShelves = t) } } },
+                launch { if (!p.isEmpty) runCatching { c.mixes.tasteShelves(p, suggestionLangs()) }.getOrDefault(emptyList()).let { t -> _feed.update { it.copy(tasteShelves = t) } } },
                 launch {
                     // With two or more sources, recommend from the artists you love everywhere.
                     val own = runCatching { c.history.since(now - 180L * 86_400_000) }.getOrDefault(emptyList())
@@ -378,19 +378,20 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
     private val _moodCards = MutableStateFlow<Map<String, MoodCard>>(emptyMap())
     val moodCards: StateFlow<Map<String, MoodCard>> = _moodCards
     private var moodsLoadedAt = 0L
+    private var moodLangs: List<String> = emptyList()
 
     /** Fills [moodCards] for (name, query, personal) specs; personal moods follow your top language. */
     fun loadMoods(specs: List<Triple<String, String, Boolean>>) {
-        if (System.currentTimeMillis() - moodsLoadedAt < 3 * 3_600_000L && _moodCards.value.size >= specs.size) return
+        // Fresh every few hours, or straight away when the languages change in Settings.
+        val nowLangs = suggestionLangs()
+        if (System.currentTimeMillis() - moodsLoadedAt < 3 * 3_600_000L && _moodCards.value.size >= specs.size && nowLangs == moodLangs) return
         moodsLoadedAt = System.currentTimeMillis()
+        moodLangs = nowLangs
+        if (_moodCards.value.isNotEmpty()) _moodCards.value = emptyMap()
         viewModelScope.launch {
             // Personal moods take turns across your top two languages, so the shelf stays varied.
             // Romanised titles (e.g. Hindi written in English letters) hide a language, so the phone's region adds one.
-            val regional = when (java.util.Locale.getDefault().country) {
-                "IN" -> "Hindi"; "PK" -> "Urdu"; "BD" -> "Bengali"; "KR" -> "K-pop"; "JP" -> "J-pop"
-                "BR", "PT" -> "Portuguese"; "ES", "MX", "AR", "CO", "CL", "PE" -> "Latin"; else -> null
-            }
-            val langs = (_feed.value.profile.languages.map { it.name } + listOfNotNull(regional)).distinct().take(2)
+            val langs = suggestionLangs()
             var personalIndex = 0
             val gate = kotlinx.coroutines.sync.Semaphore(4)
             specs.map { (name, query, personal) ->
@@ -444,14 +445,18 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
         c.settings.set(com.sonora.player.data.SettingsRepository.Keys.homeMode, com.sonora.player.ui.screens.HomeMode.store(m))
     }
 
+    /** The languages suggestions come in (Settings, or automatic: yours, your region's and English). */
+    fun suggestionLangs(): List<String> =
+        com.sonora.player.data.Languages.pick(c.settings.state.value.musicLanguages, _feed.value.profile)
+            .also { com.sonora.player.data.Languages.chosen = it.toSet() }
+
     fun playSkyMix(label: String, query: String, say: String = "Sky Mix · $label") = viewModelScope.launch {
         // Sky Mix searches online; without internet, play what's saved instead.
         if (!online.value) { shuffleOffline(); return@launch }
         // The Play build has no YouTube: the sky's mood plays as a matching radio station.
         if (!com.sonora.player.BuildConfig.YOUTUBE) { playRadioMood(label, query); return@launch }
-        val langs = (_feed.value.profile.languages.map { it.name } +
-            listOfNotNull(if (java.util.Locale.getDefault().country == "IN") "Hindi" else null)).distinct().take(2)
-        val queries = if (langs.isEmpty()) listOf(query) else langs.map { "$query $it" } + query
+        val langs = suggestionLangs()
+val queries = if (langs.isEmpty()) listOf(query) else langs.map { "$query $it" } + query
         val pools = kotlinx.coroutines.coroutineScope {
             queries.map { q ->
                 async { runCatching { yt.search(q, com.sonora.player.youtube.YtSearchFilter.SONGS).allSongs }.getOrDefault(emptyList()) }
