@@ -103,27 +103,29 @@ fun BigTabTitle(titles: List<String>, pager: PagerState, modifier: Modifier = Mo
  */
 @Composable
 fun BigTitle(text: String, modifier: Modifier = Modifier, size: Float = 56f, color: Color = MaterialTheme.colorScheme.onBackground, maxLines: Int = 1) {
+    // Where the first line's letters sit, once laid out: the cut goes through the middle of their lower-case height.
+    val baseline = remember { androidx.compose.runtime.mutableFloatStateOf(-1f) }
     Text(
         text, color = color, maxLines = maxLines, softWrap = maxLines > 1,
         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         style = MaterialTheme.typography.displayLarge.copy(
             fontSize = size.sp, fontWeight = FontWeight.Black, letterSpacing = (-0.035f * size).sp, lineHeight = (0.98f * size).sp,
         ),
-        modifier = modifier.bigCut(size).semantics { heading() },
+        onTextLayout = { baseline.floatValue = it.getLineBaseline(0) },
+        modifier = modifier.bigCut(size) { baseline.floatValue }.semantics { heading() },
     )
 }
 
-/** The slanted cut big titles carry, through the middle of the first line's letters. */
-fun Modifier.bigCut(sizeSp: Float, thickness: Float = 0.065f): Modifier = this
+/** The slanted cut big titles carry, through the middle of the first line's lower-case letters (from [baseline]). */
+fun Modifier.bigCut(sizeSp: Float, baseline: () -> Float): Modifier = this
     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
     .drawWithContent {
         drawContent()
-        val line = sizeSp.sp.toPx() * 0.98f
+        val b = baseline()
+        if (b <= 0f) return@drawWithContent
+        val font = sizeSp.sp.toPx()
+        val thick = (font * 0.065f).coerceAtLeast(3.dp.toPx())
         rotate(-2f) {
-            drawRect(
-                Color.Black, Offset(-12f, line * 0.46f),
-                Size(size.width + 24f, (line * thickness).coerceAtLeast(3.dp.toPx())),
-                blendMode = BlendMode.DstOut,
-            )
+            drawRect(Color.Black, Offset(-12f, b - font * 0.27f - thick / 2f), Size(size.width + 24f, thick), blendMode = BlendMode.DstOut)
         }
     }
