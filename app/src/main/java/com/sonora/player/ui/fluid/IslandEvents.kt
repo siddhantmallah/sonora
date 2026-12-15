@@ -17,8 +17,12 @@ fun IslandEvents(vm: MainViewModel) {
     val player by vm.player.collectAsStateWithLifecycle()
 
     // Headphones in: say so, and offer to carry on if something was paused. Out: say why the music stopped.
+    // Android flips the route back and forth for a moment while Bluetooth connects: wait for it to settle, and
+    // speak only if where the sound goes really changed since the last thing said.
     val lastOutput = remember { arrayOfNulls<OutputType>(1) }
     LaunchedEffect(output.type) {
+        if (lastOutput[0] == null) { lastOutput[0] = output.type; return@LaunchedEffect }
+        kotlinx.coroutines.delay(450)
         val before = lastOutput[0]
         lastOutput[0] = output.type
         if (before == null || before == output.type) return@LaunchedEffect
