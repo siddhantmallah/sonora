@@ -29,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -189,7 +190,8 @@ fun ModeBackdrop(mode: HomeMode, art: android.net.Uri?, modifier: Modifier = Mod
         while (true) withInfiniteAnimationFrameNanos { n -> if (start < 0) start = n; value = (n - start) / 1e9f }
     }
     val grain = remember { androidx.compose.ui.graphics.ShaderBrush(androidx.compose.ui.graphics.ImageShader(grainTile, androidx.compose.ui.graphics.TileMode.Repeated, androidx.compose.ui.graphics.TileMode.Repeated)) }
-    Box(modifier.background(Brush.verticalGradient(mode.colors.reversed()))) {
+    // Clipped: the photo is pushed in past its edges, and must not spill over the page under the hero.
+    Box(modifier.clipToBounds().background(Brush.verticalGradient(mode.colors.reversed()))) {
         // The photo: slow push-in and drift (a pan for Travel), graded toward the mode's colour.
         if (art != null) com.sonora.player.ui.components.Artwork(
             art,
