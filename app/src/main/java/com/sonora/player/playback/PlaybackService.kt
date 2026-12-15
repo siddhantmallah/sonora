@@ -194,6 +194,11 @@ class PlaybackService : MediaLibraryService() {
             },
             makeDeck = ::makeDeck,
             decoder = MixDecoder(buildDataSourceFactory()),
+            inCall = {
+                val m = (getSystemService(AUDIO_SERVICE) as android.media.AudioManager).mode
+                m == android.media.AudioManager.MODE_IN_CALL || m == android.media.AudioManager.MODE_IN_COMMUNICATION ||
+                    m == android.media.AudioManager.MODE_RINGTONE || m == android.media.AudioManager.MODE_CALL_SCREENING
+            },
         )
         mixer.start(scope)
         DjMemory.init(filesDir)

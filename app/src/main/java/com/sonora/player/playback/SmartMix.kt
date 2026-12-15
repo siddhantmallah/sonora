@@ -321,6 +321,8 @@ class SmartMixer(
     private val blocked: () -> Boolean,
     private val makeDeck: () -> Pair<ExoPlayer, MixParams>,
     private val decoder: MixDecoder,
+    /** A phone or video call is ringing or on: the deck (which doesn't handle audio focus itself) stays quiet. */
+    private val inCall: () -> Boolean = { false },
 ) {
     private enum class Phase { IDLE, CUED, MIXING, HANDBACK, SWAP, SETTLE, MANUAL }
 
@@ -664,7 +666,7 @@ class SmartMixer(
         // Pausing pauses both decks; the mix carries on where it was when you play again. That includes a call or
         // another app taking audio focus for a moment: the main player is only suppressed then, not paused, and the
         // deck (which doesn't handle focus itself) must not keep playing over it.
-        if (!main.playWhenReady || main.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) {
+        if (!main.playWhenReady || main.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE || inCall()) {
             if (d.isPlaying) d.pause()
             return
         }
@@ -748,7 +750,7 @@ class SmartMixer(
      */
     private fun handbackTick(now: Long) {
         val d = deck ?: return finish()
-        if (!main.playWhenReady || main.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) {
+        if (!main.playWhenReady || main.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE || inCall()) {
             if (d.isPlaying) d.pause()
             return
         }
@@ -1087,7 +1089,7 @@ class SmartMixer(
 
     private fun manualTick(now: Long) {
         val d = deck ?: return disarm()
-        if (!main.playWhenReady || main.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) {
+        if (!main.playWhenReady || main.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE || inCall()) {
             if (d.isPlaying) { d.pause(); pausedWithMain = true }
             // Paused is when you set up the next mix: read deck A all the same.
             analyseA()
