@@ -240,39 +240,3 @@ fun ModeBackdrop(mode: HomeMode, art: android.net.Uri?, modifier: Modifier = Mod
     }
 }
 
-/** A glass pill like a player's: a round button, chevrons leading on, what's playing, and skip. */
-@Composable
-fun ModePill(playing: Boolean, title: String?, onPlay: () -> Unit, onNext: () -> Unit, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(50)
-    Row(
-        modifier.height(56.dp).clip(shape).background(Color.White.copy(alpha = 0.12f)).border(1.dp, Color.White.copy(alpha = 0.22f), shape)
-            .bounceClick(if (playing) "Pause" else "Play", bounded = true, scaleDown = 0.98f, shape = shape, onClick = onPlay)
-            .padding(horizontal = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.35f)).border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape), contentAlignment = Alignment.Center) {
-            LIcon(if (playing) L.drawable.lucide_ic_pause else L.drawable.lucide_ic_play, null, tint = Color.White, size = 18.dp)
-        }
-        Spacer(Modifier.width(10.dp))
-        // Chevrons that run toward the title while it plays.
-        val time by produceState(0f, playing) {
-            if (!playing) return@produceState
-            var start = -1L
-            while (true) withInfiniteAnimationFrameNanos { n -> if (start < 0) start = n; value = (n - start) / 1e9f }
-        }
-        for (i in 0..2) {
-            val a = if (playing) 0.25f + 0.75f * ((sin(time * 4f - i * 0.9f) + 1f) / 2f) else 0.25f + i * 0.2f
-            LIcon(L.drawable.lucide_ic_chevron_right, null, tint = Color.White.copy(alpha = a), size = 16.dp)
-        }
-        Spacer(Modifier.width(8.dp))
-        Text(
-            title ?: "Start listening", color = Color.White, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f),
-        )
-        Box(
-            Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.35f)).border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)
-                .bounceClick("Next song", bounded = true, scaleDown = 0.9f, shape = CircleShape, onClick = onNext),
-            contentAlignment = Alignment.Center,
-        ) { LIcon(L.drawable.lucide_ic_skip_forward, null, tint = Color.White, size = 18.dp) }
-    }
-}

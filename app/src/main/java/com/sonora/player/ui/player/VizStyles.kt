@@ -403,70 +403,99 @@ internal fun DrawScope.drawPulse(e: VizEngine, st: StyleState, paths: Array<Path
 // ---------------------------------------------------------------- Spectrum
 
 /**
- * Fine capsules across the whole width, mirrored up and down a bright centre line, bass in the middle: the shape of
- * the sound, smoothed so neighbours move together. Little caps hang where each bar last peaked and fall slowly.
+ * A studio analyser: bars rising off a lit floor, bass on the left and treble on the right, each shading from a deep
+ * tone at the floor to a bright tip, coloured across the width (neon, tinted by the cover). A soft glow fills in behind
+ * the shape, a glossy reflection lies under the floor, thin peak lines hang and fall back, and the floor flashes on the
+ * beat.
  */
 internal fun DrawScope.drawSpectrum(e: VizEngine, st: StyleState, paths: Array<Path>, colors: List<Color>) {
     val w = size.width; val h = size.height
-    val cy = h * e.focusY
-    val tall = min(h * e.spanY * 0.34f, w * 0.62f)
-    val bw = 3.4f * density
-    val gap = 2.6f * density
-    var count = ((w - gap * 2) / (bw + gap)).toInt()
-    if (count % 2 == 0) count--
+    val margin = 22f * density
+    val floor = h * e.focusY + min(h * e.spanY * 0.22f, w * 0.34f)
+    val tall = min(h * e.spanY * 0.56f, w * 0.95f)
+    val count = 56
+    val pitch = (w - margin * 2) / count
+    val bw = pitch * 0.62f
     if (st.spec.size != count) {
         st.spec = FloatArray(count); st.specPeak = FloatArray(count); st.specFall = FloatArray(count); st.specTmp = FloatArray(count)
     }
-    val x0 = (w - (count * (bw + gap) - gap)) / 2f
-    val half = (count - 1) / 2f
-    val up = 1f - exp(-e.dt * 38f)
-    val dn = 1f - exp(-e.dt * 10f)
+    val up = 1f - exp(-e.dt * 32f)
+    val dn = 1f - exp(-e.dt * 7f)
     for (i in 0 until count) {
-        val m = abs(i - half) / half
-        val fb = m.pow(0.9f) * 54f
+        // Bands spread evenly in pitch; the highs, quieter by nature, lifted a little so the right side lives too.
+        val fb = i.toFloat() / (count - 1) * 60f
         val lo = fb.toInt().coerceIn(0, 62)
-        val v = (e.level[lo] * (1f - (fb - lo)) + e.level[lo + 1] * (fb - lo)).pow(0.85f) * (1f + 0.12f * e.hit)
-        st.specTmp[i] = v
+        val raw = e.level[lo] * (1f - (fb - lo)) + e.level[lo + 1] * (fb - lo)
+        st.specTmp[i] = (raw * (1f + 0.5f * i / count)).coerceAtMost(1.05f).pow(0.9f)
     }
     for (i in 0 until count) {
-        val v = (st.specTmp[max(0, i - 1)] + 2f * st.specTmp[i] + st.specTmp[min(count - 1, i + 1)]) * 0.25f
+        val v = (st.specTmp[max(0, i - 1)] * 0.25f + st.specTmp[i] * 0.5f + st.specTmp[min(count - 1, i + 1)] * 0.25f) * (1f + 0.08f * e.hit)
         st.spec[i] += (v - st.spec[i]) * (if (v > st.spec[i]) up else dn)
-        if (st.spec[i] >= st.specPeak[i]) { st.specPeak[i] = st.spec[i]; st.specFall[i] = 0f }
-        else { st.specFall[i] += e.dt * 1.8f; st.specPeak[i] = max(st.spec[i], st.specPeak[i] - st.specFall[i] * e.dt) }
+        // Peaks hang a moment, then fall with gravity.
+        if (st.spec[i] >= st.specPeak[i]) { st.specPeak[i] = st.spec[i]; st.specFall[i] = -0.25f }
+        else { st.specFall[i] += e.dt * 2.6f; if (st.specFall[i] > 0f) st.specPeak[i] = max(st.spec[i], st.specPeak[i] - st.specFall[i] * e.dt) }
     }
+    fun tone(t: Float) = lerp(neon(0.62f + t * 0.55f + e.clock * 0.01f), pal(colors, t), 0.35f)
+    val stops = Array(7) { k -> k / 6f to tone(k / 6f) }
+    val across = Brush.horizontalGradient(*stops, startX = margin, endX = w - margin)
 
-    val c0 = pal(colors, 0.05f); val c1 = pal(colors, 0.35f); val c2 = pal(colors, 0.65f)
-    // A haze along the line, brighter with the bass.
-    drawRect(Brush.verticalGradient(listOf(Color.Transparent, c0.copy(alpha = 0.06f + 0.14f * e.low + 0.08f * e.hit), Color.Transparent), cy - tall * 1.5f, cy + tall * 1.5f))
+    // The glow behind: the spectrum's outline filled softly down to the floor.
+    val glow = paths[2]
+    glow.reset()
+    glow.moveTo(margin, floor)
+    for (i in 0 until count) glow.lineTo(margin + pitch * (i + 0.5f), floor - st.spec[i] * tall * 1.04f)
+    glow.lineTo(w - margin, floor); glow.close()
+    drawPath(glow, across, alpha = 0.10f + 0.10f * e.energy + 0.08f * e.hit, blendMode = BlendMode.Plus)
+    drawPath(glow, across, alpha = 0.22f, style = Stroke(10f * density, join = StrokeJoin.Round), blendMode = BlendMode.Plus)
 
-    val bars = paths[0]; val caps = paths[1]; val edge = paths[2]
-    bars.reset(); caps.reset(); edge.reset()
+    // The bars, and their reflection under the floor.
+    val bars = paths[0]; val refl = paths[1]
+    bars.reset(); refl.reset()
     val r = CornerRadius(bw / 2f)
-    var px = 0f; var py = 0f
     for (i in 0 until count) {
-        val x = x0 + i * (bw + gap)
-        val hh = max(bw * 0.5f, st.spec[i] * tall)
-        bars.addRoundRect(RoundRect(x, cy - hh, x + bw, cy + hh, r))
-        val pk = st.specPeak[i] * tall + bw * 1.6f
-        if (st.specPeak[i] > 0.04f) {
-            caps.addOval(androidx.compose.ui.geometry.Rect(x, cy - pk - bw, x + bw, cy - pk))
-            caps.addOval(androidx.compose.ui.geometry.Rect(x, cy + pk, x + bw, cy + pk + bw))
-        }
-        val ex = x + bw / 2; val ey = cy - hh - 3f * density
-        when (i) {
-            0 -> edge.moveTo(ex, ey)
-            else -> edge.quadraticTo(px, py, (px + ex) / 2, (py + ey) / 2)
-        }
-        px = ex; py = ey
+        val x = margin + pitch * i + (pitch - bw) / 2
+        val hh = max(bw, st.spec[i] * tall)
+        bars.addRoundRect(RoundRect(x, floor - hh, x + bw, floor, r))
+        refl.addRoundRect(RoundRect(x, floor + 3f * density, x + bw, floor + 3f * density + hh * 0.42f, r))
     }
-    val across = Brush.horizontalGradient(listOf(c2, c1, c0, Color.White, c0, c1, c2), x0, w - x0)
-    drawPath(bars, across, alpha = 0.28f, style = Stroke(bw * 1.4f), blendMode = BlendMode.Plus)
     drawPath(bars, across)
-    // Brighter toward the centre line, as if lit from it.
-    drawPath(bars, Brush.verticalGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.35f), Color.Transparent), cy - tall * 0.5f, cy + tall * 0.5f), blendMode = BlendMode.Plus)
-    drawPath(caps, Color.White, alpha = 0.75f)
-    drawPath(edge, Color.White.copy(alpha = 0.28f), style = Stroke(1f * density, join = StrokeJoin.Round))
-    drawLine(Color.White.copy(alpha = 0.12f + 0.45f * e.hit), Offset(0f, cy), Offset(w, cy), strokeWidth = (0.8f + e.hit * 1.4f) * density, blendMode = BlendMode.Plus)
+    // Deep at the floor, bright at the tips: tall bars burn white at the top.
+    drawPath(
+        bars,
+        Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.55f), 0.45f to Color.Transparent, 1f to Color.Transparent, startY = floor, endY = floor - tall),
+    )
+    drawPath(
+        bars,
+        Brush.verticalGradient(0f to Color.Transparent, 0.55f to Color.Transparent, 1f to Color.White.copy(alpha = 0.7f), startY = floor, endY = floor - tall),
+        blendMode = BlendMode.Plus,
+    )
+    drawPath(refl, across, alpha = 0.9f)
+    drawRect(
+        Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.55f), 1f to Color.Black, startY = floor, endY = floor + tall * 0.45f),
+        topLeft = Offset(0f, floor), size = androidx.compose.ui.geometry.Size(w, tall * 0.45f),
+    )
+
+    // Peak lines.
+    val caps = paths[3]
+    caps.reset()
+    for (i in 0 until count) {
+        if (st.specPeak[i] < 0.03f) continue
+        val x = margin + pitch * i + (pitch - bw) / 2
+        val y = floor - st.specPeak[i] * tall - 4f * density
+        caps.addRoundRect(RoundRect(x, y - 1.6f * density, x + bw, y, CornerRadius(1f * density)))
+    }
+    drawPath(caps, Color.White, alpha = 0.85f)
+
+    // The lit floor, flashing on the beat.
+    val fl = 0.35f + 0.55f * e.hit + 0.2f * e.down
+    drawRect(
+        Brush.verticalGradient(listOf(Color.Transparent, tone(0.5f).copy(alpha = 0.25f * fl), Color.Transparent), floor - 26f * density, floor + 26f * density),
+        topLeft = Offset(0f, floor - 26f * density), size = androidx.compose.ui.geometry.Size(w, 52f * density), blendMode = BlendMode.Plus,
+    )
+    drawLine(
+        Brush.horizontalGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.7f * fl), Color.White.copy(alpha = 0.7f * fl), Color.Transparent)),
+        Offset(0f, floor + 1.5f * density), Offset(w, floor + 1.5f * density), strokeWidth = 1.2f * density, blendMode = BlendMode.Plus,
+    )
 }
 
 // ---------------------------------------------------------------- Galaxy

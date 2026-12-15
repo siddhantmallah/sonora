@@ -274,10 +274,6 @@ private fun HomeBody(vm: MainViewModel, actions: UiActions, mode: HomeMode?) {
                         // A YouTube cover at its biggest, so the photo isn't soft across the whole hero.
                         com.sonora.player.youtube.hiResThumb(u.toString(), 1080)?.let(android.net.Uri::parse) ?: u
                     },
-                    nowTitle = nowState.title.takeIf { nowState.hasMedia }?.let { t -> if (nowState.artist.isNotBlank()) "$t · ${nowState.artist}" else t },
-                    nowPlaying = nowState.isPlaying,
-                    onPlayPause = { vm.c.playerConnection.togglePlay() },
-                    onNext = { vm.c.playerConnection.next() },
                     onDj = if (djOn) actions::dj else null,
                     onMode = { m, skyLabel, skyQuery ->
                         // Tapping the mode that's on leaves it.

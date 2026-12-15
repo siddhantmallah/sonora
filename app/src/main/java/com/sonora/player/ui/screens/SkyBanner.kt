@@ -527,10 +527,6 @@ fun SkyBanner(
     onMode: (HomeMode, String, String) -> Unit = { _, _, _ -> },
     /** What's playing, for a mode's photo and its player pill. */
     nowArt: Uri? = null,
-    nowTitle: String? = null,
-    nowPlaying: Boolean = false,
-    onPlayPause: () -> Unit = {},
-    onNext: () -> Unit = {},
     /** Opens the DJ decks (null: DJ mode is off). */
     onDj: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -730,11 +726,6 @@ fun SkyBanner(
                 }
             }
             Spacer(Modifier.weight(1f))
-            // A mode's own player: a glass pill like the one on a music app's welcome screen.
-            if (themed != null) {
-                ModePill(nowPlaying, nowTitle, onPlayPause, onNext, Modifier.fillMaxWidth().padding(horizontal = 16.dp))
-                Spacer(Modifier.height(16.dp))
-            }
             // ---- Modes: what you're doing. Each one plays for it and turns the page over to it.
             Text(
                 if (mode == HomeMode.SKY) "Sky mode · $skyLabel" else "Modes", color = Color.White.copy(alpha = 0.9f),
