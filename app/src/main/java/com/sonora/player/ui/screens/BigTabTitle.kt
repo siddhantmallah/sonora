@@ -124,7 +124,8 @@ fun Modifier.bigCut(sizeSp: Float, baseline: () -> Float): Modifier = this
         val b = baseline()
         if (b <= 0f) return@drawWithContent
         val font = sizeSp.sp.toPx()
-        val thick = (font * 0.065f).coerceAtLeast(3.dp.toPx())
+        // Thin on small titles (a slice, not a strike-through), a little bolder on big ones.
+        val thick = (font * 0.045f).coerceIn(1.5.dp.toPx(), 4.dp.toPx())
         rotate(-2f) {
             drawRect(Color.Black, Offset(-12f, b - font * 0.27f - thick / 2f), Size(size.width + 24f, thick), blendMode = BlendMode.DstOut)
         }
