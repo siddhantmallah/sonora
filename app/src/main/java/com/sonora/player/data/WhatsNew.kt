@@ -18,6 +18,22 @@ object WhatsNew {
 
     private val playReleases: List<Release> = listOf(
         Release(
+            "1.10.0", "15 Dec 2026", "Mix it yourself",
+            new = listOf(
+                Item("DJ decks", "Turn on Settings › DJ decks, then tap Decks in Modes. Deck A is the song playing and deck B the next one, or any song from Up next. Sync matches their tempo and lines up their bars, Start drops B on the beat, and you get HI/MID/LOW with kills, a filter, tempo, Echo out and a crossfader. Slide it over to B and B carries on as the song playing."),
+                Item("Smart mix learns from you", "Every mix you finish on the decks is remembered: how long it ran, how you moved the fader and when you swapped the bass. Smart mix then mixes the way you do. You can switch this off, or forget your mixes, in Settings."),
+                Item("Modes", "A row on Home for what you're doing: Sky, Gym, Office, Travel, Party, Chill, Love and Sleep. A mode plays for it and turns Home over to it, with the song's cover graded like film. Travel opens Driving mode. Modes switch off after four hours."),
+                Item("Smart mix reads the music", "It now finds the phrases, the key and where the next song's intro lifts, and mixes on a phrase, for about as long as you set. Beat-matched mixes hand over the bass halfway and let the old song leave through a filter. Echo out lands the new song on the old one's last beat."),
+                Item("Visualizers that keep the beat", "A beat tracker drives every style, and there are four new ones: Pulse, Spectrum, Galaxy (a real spiral galaxy) and Tunnel."),
+                Item("A fresh look", "Big titles across Library and Search, albums as a wall of covers, your artists' portraits in Library, Liked songs pinned at the top, artist pages with their photo and numbered top songs, recent searches as chips, and a wall of mood tiles. In the player: lyrics on the song's colour, Up next as colour strips, a Record page, a ruler seek bar, and an optional song colour look in Settings › Appearance."),
+            ),
+            fixed = listOf(
+                Item("The island", "It grows from a round drop instead of jumping into a bar, and changes its words in place."),
+                Item("Calls", "The second deck in a mix goes quiet while a call is ringing or on."),
+                Item("Lossless", "The audio quality sheet now says plainly what is lossless and what isn't, and why a stream can't be made lossless."),
+            ),
+        ),
+        Release(
             "1.9.2", "14 Dec 2026", "Covers that mix too",
             new = listOf(
                 Item("Smart mix, on the cover", "As Smart mix blends into the next song, its cover opens out from the middle of the one playing, edged with a ring in its colours that moves with the beat. It fills the screen as the new song takes over."),
@@ -70,6 +86,25 @@ object WhatsNew {
     )
 
     private val fullReleases: List<Release> = listOf(
+        Release(
+            "1.10.0", "15 Dec 2026", "Mix it yourself",
+            new = listOf(
+                Item("DJ decks", "Turn on Settings › DJ decks, then tap Decks in Modes. Deck A is the song playing and deck B the next one, or any song from Up next. Sync matches their tempo and lines up their bars, Start drops B on the beat, and you get HI/MID/LOW with kills, a filter, tempo, Echo out and a crossfader. Slide it over to B and B carries on as the song playing."),
+                Item("Smart mix learns from you", "Every mix you finish on the decks is remembered: how long it ran, how you moved the fader and when you swapped the bass. Smart mix then mixes the way you do. You can switch this off, or forget your mixes, in Settings."),
+                Item("Modes", "A row on Home for what you're doing: Sky, Gym, Office, Travel, Party, Chill, Love and Sleep. A mode plays for it and turns Home over to it, with the song's cover graded like film. Travel opens Driving mode. Modes switch off after four hours."),
+                Item("Smart mix reads the music", "It now finds the phrases, the key and where the next song's intro lifts, and mixes on a phrase, for about as long as you set. Beat-matched mixes hand over the bass halfway and let the old song leave through a filter. Echo out lands the new song on the old one's last beat."),
+                Item("Visualizers that keep the beat", "A beat tracker drives every style, and there are four new ones: Pulse, Spectrum, Galaxy (a real spiral galaxy) and Tunnel."),
+                Item("A fresh look", "Big titles across Library and Search, albums as a wall of covers, your artists' portraits in Library, Liked songs pinned at the top, artist pages with their photo and numbered top songs, recent searches as chips, and a wall of mood tiles. In the player: lyrics on the song's colour, Up next as colour strips, a Record page, a ruler seek bar, and an optional song colour look in Settings › Appearance."),
+                Item("Song languages", "Choose the languages you listen in (Settings › Song languages). Automatic includes English, so suggestions are no longer only Indian songs."),
+                Item("Your artists", "One row on Home with the artists you've hearted and the ones you play most. Open it as a deck of cards that plays a muted music video of each one. Artists you only stream open their YouTube Music page."),
+                Item("Autoplay that listens", "Autoplay follows the songs you let play this session, leaves skipped ones out, and swaps its picks after two skips in a row."),
+            ),
+            fixed = listOf(
+                Item("The island", "It grows from a round drop instead of jumping into a bar, and changes its words in place."),
+                Item("Calls", "The second deck in a mix goes quiet while a call is ringing or on."),
+                Item("Lossless", "The audio quality sheet now says plainly what is lossless and what isn't, and why a stream can't be made lossless."),
+            ),
+        ),
         Release(
             "1.9.2", "14 Dec 2026", "Covers that mix too",
             new = listOf(
