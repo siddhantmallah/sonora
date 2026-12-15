@@ -630,10 +630,16 @@ object MixAnalysis {
             useful = min(endMs, env.msAt(j) + 200).coerceAtLeast(outro + 2_000)
         }
         // The beat where the mix will happen: the last minute before the sound ends.
-        val rawGrid = findBeats(env, max(env.startMs, useful - 60_000), useful)
-            ?.takeIf { it.confidence >= MIN_CONFIDENCE }
+        // A long beatless fade can hide a steady beat just before it: then read the minute before the fade instead
+        // (the grid carries on through the fade, and the new song's drums still land in step).
+        var gFrom = max(env.startMs, useful - 60_000); var gTo = useful
+        var rawGrid = findBeats(env, gFrom, gTo)?.takeIf { it.confidence >= MIN_CONFIDENCE }
+        if (rawGrid == null && outro != null && outro - env.startMs > 20_000) {
+            gFrom = max(env.startMs, outro - 50_000); gTo = outro
+            rawGrid = findBeats(env, gFrom, gTo)?.takeIf { it.confidence >= MIN_CONFIDENCE }
+        }
         val spec = runCatching { spectrum(p) }.getOrNull()
-        val grid = rawGrid?.let { refineDownbeat(it, env, spec, max(env.startMs.toDouble(), useful - 60_000.0), useful.toDouble()) }
+        val grid = rawGrid?.let { refineDownbeat(it, env, spec, gFrom.toDouble(), gTo.toDouble()) }
         var beatEnd = useful
         var bars = emptyList<Bar>()
         if (grid != null) {
@@ -673,8 +679,16 @@ object MixAnalysis {
         while (i < env.size - 1 && env.smooth[i] <= body - 6f) i++
         val intro = if (i - first >= 250) env.msAt(i) else null
         val spec = runCatching { spectrum(p) }.getOrNull()
-        val grid = findBeats(env, startMs, startMs + 40_000)?.takeIf { it.confidence >= MIN_CONFIDENCE }
-            ?.let { refineDownbeat(it, env, spec, startMs.toDouble(), min(p.endMs, startMs + 40_000).toDouble()) }
+        // A soft, beatless intro (common: a voice or a pad before the drums) hides the beat from a read that starts at
+        // the first note, so read again from where the song fills out. The grid reaches back over the intro, so its
+        // drums still come in on the old song's beat.
+        var gFrom = startMs
+        var raw = findBeats(env, gFrom, gFrom + 40_000)?.takeIf { it.confidence >= MIN_CONFIDENCE }
+        if (raw == null && intro != null && p.endMs - intro >= 10_000) {
+            gFrom = intro
+            raw = findBeats(env, gFrom, gFrom + 40_000)?.takeIf { it.confidence >= MIN_CONFIDENCE }
+        }
+        val grid = raw?.let { refineDownbeat(it, env, spec, gFrom.toDouble(), min(p.endMs, gFrom + 40_000).toDouble()) }
         var bars = emptyList<Bar>()
         var riseMs: Long? = null
         if (grid != null) {

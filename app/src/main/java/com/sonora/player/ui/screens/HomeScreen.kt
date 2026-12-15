@@ -91,6 +91,21 @@ import com.sonora.player.ui.components.WhatsNewUi
 
 @Composable
 fun HomeScreen(vm: MainViewModel, actions: UiActions) {
+    // A mode (Gym, Party…) lends Home its accent: buttons, the refresher, the playing row.
+    val homeSettings by vm.settings.collectAsStateWithLifecycle()
+    val mode = remember(homeSettings.homeMode) { HomeMode.parse(homeSettings.homeMode) }
+    val cs = MaterialTheme.colorScheme
+    val accent = mode?.takeIf { it != HomeMode.SKY }?.accent
+    val scheme = remember(cs, accent) {
+        if (accent == null) cs else cs.copy(primary = accent, onPrimary = Color.White, primaryContainer = accent, onPrimaryContainer = Color.White)
+    }
+    MaterialTheme(colorScheme = scheme, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes) {
+        HomeBody(vm, actions, mode)
+    }
+}
+
+@Composable
+private fun HomeBody(vm: MainViewModel, actions: UiActions, mode: HomeMode?) {
     val feed by vm.feed.collectAsStateWithLifecycle()
     val albums by vm.albums.collectAsStateWithLifecycle()
     // Sorted once per library change, not every time the page recomposes.
@@ -203,7 +218,10 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
         val skyNow by androidx.compose.runtime.produceState(System.currentTimeMillis()) {
             while (true) { kotlinx.coroutines.delay(60_000); value = System.currentTimeMillis() }
         }
-        val floor = remember(skyNow / 60_000, weather) { skyFloor(skyNow, weather) }
+        val skyBase = remember(skyNow / 60_000, weather) { skyFloor(skyNow, weather) }
+        val floor = androidx.compose.animation.animateColorAsState(
+            mode?.takeIf { it != HomeMode.SKY }?.floor ?: skyBase, androidx.compose.animation.core.tween(700), label = "floor",
+        ).value
         val page = MaterialTheme.colorScheme.background
         // Where you are, as a mood (refreshed every few minutes; nothing without location or with it turned off).
         val placeSettings by vm.settings.collectAsStateWithLifecycle()
@@ -236,7 +254,7 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
             },
             state = list, contentPadding = PaddingValues(bottom = com.sonora.player.ui.components.bottomBarSpace()),
         ) {
-            // ---- Sky hero: the greeting, then tiles for the weather, the air, Sky Mix, Liked and Drive; the sky follows the real sun.
+            // ---- Sky hero: the greeting and the weather in a line, then the Modes; the sky follows the real sun.
             item(key = "sky") {
                 SkyBanner(
                     weather = weather,
@@ -249,11 +267,18 @@ fun HomeScreen(vm: MainViewModel, actions: UiActions) {
                         if (com.sonora.player.BuildConfig.PLAY) locationNote = true
                         else askLocation.launch(android.Manifest.permission.ACCESS_COARSE_LOCATION)
                     },
-                    onSkyMix = { label, query -> vm.playSkyMix(label, query) },
-                    onLiked = actions::liked,
-                    onDrive = actions::drive,
-                    likedCount = likedSongs.size,
-                    likedArt = remember(likedSongs) { likedSongs.take(3).map { it.art } },
+                    mode = mode,
+                    onMode = { m, skyLabel, skyQuery ->
+                        // Tapping the mode that's on leaves it.
+                        if (m == mode) vm.setHomeMode(null)
+                        else {
+                            vm.setHomeMode(m)
+                            if (m == HomeMode.SKY) vm.playSkyMix(skyLabel, skyQuery)
+                            else vm.playSkyMix(m.label, m.query, say = "${m.label} mode")
+                            // Travel is Driving mode: big buttons for the road.
+                            if (m == HomeMode.TRAVEL) actions.drive()
+                        }
+                    },
                     // Drawn above the rows below it, so its sunlight can spill over them.
                     modifier = Modifier.zIndex(1f),
                 )

@@ -604,9 +604,12 @@ fun YtSearchResults(vm: MainViewModel, actions: UiActions, page: YtPage) {
  * listened lately, and Play, Shuffle, Radio and a heart in a row under it.
  */
 @Composable
-private fun ArtistHero(
+internal fun ArtistHero(
     name: String, subtitle: String?, cover: Uri?, vm: MainViewModel, actions: UiActions, liked: Boolean,
     onLike: () -> Unit, onPlay: (() -> Unit)?, onShuffle: (() -> Unit)?, onRadio: (() -> Unit)?,
+    /** The pill at the top right: where this page comes from. Tappable when [onBadge] is given. */
+    badge: String? = "On YouTube Music",
+    onBadge: (() -> Unit)? = null,
 ) {
     val insights by vm.insights.collectAsStateWithLifecycle()
     val mine = insights?.topArtists?.firstOrNull { it.name.equals(name, ignoreCase = true) }?.minutes
@@ -636,9 +639,11 @@ private fun ArtistHero(
                     contentAlignment = Alignment.Center,
                 ) { LIcon(L.drawable.lucide_ic_chevron_left, "Back", tint = Color.White, size = 22.dp) }
                 Spacer(Modifier.weight(1f))
-                Text(
-                    "On YouTube Music", color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.35f)).padding(horizontal = 12.dp, vertical = 7.dp),
+                if (badge != null) Text(
+                    badge, color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.35f))
+                        .then(if (onBadge != null) Modifier.clickable(onClickLabel = badge, onClick = onBadge) else Modifier)
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
                 )
             }
             Column(Modifier.align(Alignment.BottomStart).padding(start = 20.dp, end = 20.dp, bottom = 18.dp)) {

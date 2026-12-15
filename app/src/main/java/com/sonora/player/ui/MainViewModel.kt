@@ -439,7 +439,12 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
         com.sonora.player.ui.fluid.Island.say(c.app, "$label · ${stations.first().name}")
     }
 
-    fun playSkyMix(label: String, query: String) = viewModelScope.launch {
+    /** Turns a Home mode on (or off, with null). */
+    fun setHomeMode(m: com.sonora.player.ui.screens.HomeMode?) = viewModelScope.launch {
+        c.settings.set(com.sonora.player.data.SettingsRepository.Keys.homeMode, com.sonora.player.ui.screens.HomeMode.store(m))
+    }
+
+    fun playSkyMix(label: String, query: String, say: String = "Sky Mix · $label") = viewModelScope.launch {
         // Sky Mix searches online; without internet, play what's saved instead.
         if (!online.value) { shuffleOffline(); return@launch }
         // The Play build has no YouTube: the sky's mood plays as a matching radio station.
@@ -458,7 +463,7 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
         val songs = mixed.distinctBy { it.videoId }.filter { !it.isVideo || it.durationSec in 60..600 }.take(40)
         if (songs.isNotEmpty()) {
             playYt(songs)
-            com.sonora.player.ui.fluid.Island.say(c.app, "Sky Mix · $label")
+            com.sonora.player.ui.fluid.Island.say(c.app, say)
         }
     }
 

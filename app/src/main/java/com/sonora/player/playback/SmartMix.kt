@@ -347,7 +347,7 @@ class SmartMixer(
         when (phase) {
             Phase.CUED -> disarm()
             Phase.MIXING, Phase.HANDBACK, Phase.SWAP, Phase.SETTLE -> {
-                android.util.Log.i(TAG, "seek during the mix: ending it"); finish()
+                android.util.Log.w(TAG, "seek during the mix: ending it"); finish()
             }
             Phase.IDLE -> Unit
         }
@@ -626,7 +626,7 @@ class SmartMixer(
         stageStarted = System.currentTimeMillis()
         fixes = 0; lastFix = stageStarted
         phase = Phase.HANDBACK
-        android.util.Log.i(TAG, "mix done: handing the new song back to the main player")
+        android.util.Log.w(TAG, "mix done: handing the new song back to the main player")
         // The old song can end before the mix had planned to: the cover's opening finishes from wherever it is, over
         // a moment, rather than jumping.
         MixState.now.value?.let { m ->

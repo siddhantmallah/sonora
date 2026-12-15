@@ -63,6 +63,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -140,7 +142,11 @@ fun LibraryScreen(vm: MainViewModel, actions: UiActions) {
             enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
             exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut(),
         ) {
-            com.sonora.player.ui.fluid.ContextHint(libHint, { vm.runNow(it) }, Modifier.padding(horizontal = 16.dp))
+            Column {
+                // Your liked songs, pinned over every tab (they used to be a tile on Home).
+                LikedPin(vm, actions)
+                com.sonora.player.ui.fluid.ContextHint(libHint, { vm.runNow(it) }, Modifier.padding(horizontal = 16.dp))
+            }
         }
         HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
             // Neighbouring tabs are built ahead of time; tell them whether they're actually showing so their
@@ -191,36 +197,35 @@ private fun SongsTab(vm: MainViewModel, actions: UiActions) {
     }
     // Items above the song list: hero, (recently added header + row), "All songs" header.
     val before = 1 + (if (recent.size >= 4) 2 else 0) + 1
-    val firstIndexByLetter = remember(songs, settings.songSort, before) {
+    val alphabetical = settings.songSort == SongSort.TITLE || settings.songSort == SongSort.ARTIST || settings.songSort == SongSort.ALBUM
+    // In an A–Z sort the list is split under big pale letters; each letter's header is one more list item.
+    val letters = remember(songs, settings.songSort, alphabetical) {
+        if (!alphabetical) emptyList() else songs.indices.groupBy { com.sonora.player.ui.components.indexLetter(keyOf(songs[it])) }.toList()
+    }
+    val firstIndexByLetter = remember(letters, before) {
         val m = LinkedHashMap<Char, Int>()
-        songs.forEachIndexed { i, s -> m.putIfAbsent(com.sonora.player.ui.components.indexLetter(keyOf(s)), i + before) }
+        var at = before
+        for ((ch, idx) in letters) { m[ch] = at; at += 1 + idx.size }
         m
     }
-    val alphabetical = settings.songSort == SongSort.TITLE || settings.songSort == SongSort.ARTIST || settings.songSort == SongSort.ALBUM
 
     Box(Modifier.fillMaxSize()) {
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = com.sonora.player.ui.components.bottomBarSpace())) {
-        item(key = "hero") {
-            val player by vm.player.collectAsStateWithLifecycle()
-            TabHero(
-                playingHere = player.isPlaying && player.songId != null,
-                arts = recent.map { it.artUri }, label = "ON THIS PHONE", big = "${songs.size}", unit = if (songs.size == 1) "song" else "songs",
-                line = heroLine,
-                primary = "Shuffle all" to { vm.shuffle(songs) }, primaryIcon = L.drawable.lucide_ic_shuffle,
-                secondary = "Play" to { vm.play(songs) }, secondaryIcon = L.drawable.lucide_ic_play,
-            )
-        }
+        item(key = "hero") { SongsHero(songs.size, heroLine, recent.map { it.artUri }, onShuffle = { vm.shuffle(songs) }, onPlay = { vm.play(songs) }) }
         if (recent.size >= 4) {
-            item(key = "recent-h") { com.sonora.player.ui.components.SectionHeader("Recently added") }
+            item(key = "recent-h") { HomeHeader("Recently added") }
             item(key = "recent") {
-                androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    itemsIndexed(recent, key = { _, s -> "ra-${s.id}" }) { i, s -> TrackCard(com.sonora.player.data.Track.Local(s)) { vm.play(recent, i) } }
+                androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    itemsIndexed(recent, key = { _, s -> "ra-${s.id}" }) { i, s -> ColourSongCard(s) { vm.play(recent, i) } }
                 }
             }
         }
         item(key = "all-h") {
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 24.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("All songs", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 28.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "All songs", modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Black, fontSize = 26.sp, letterSpacing = (-0.8).sp),
+                )
                 Box {
                     com.sonora.player.ui.components.AppButton(small = true, solid = false, onClick = { sortMenu = true }) {
                         LIcon(L.drawable.lucide_ic_arrow_down_up, null, size = 16.dp)
@@ -238,11 +243,20 @@ private fun SongsTab(vm: MainViewModel, actions: UiActions) {
                 }
             }
         }
-        itemsIndexed(songs, key = { _, s -> s.id }) { i, song ->
-            SongRow(
-                song, { vm.play(songs, i) }, actions.song, isCurrent = nowId == song.id,
-                modifier = if (alphabetical) Modifier.padding(end = 18.dp) else Modifier,
-            )
+        if (alphabetical) {
+            for ((ch, idx) in letters) {
+                item(key = "letter-$ch", contentType = "letter") { LetterHeader(ch) }
+                items(idx.size, key = { songs[idx[it]].id }, contentType = { "song" }) { k ->
+                    val i = idx[k]
+                    val song = songs[i]
+                    SongRow(
+                        song, { vm.play(songs, i) }, actions.song, isCurrent = nowId == song.id,
+                        modifier = Modifier.padding(end = 18.dp).nowStrip(nowId == song.id, song.artUri),
+                    )
+                }
+            }
+        } else itemsIndexed(songs, key = { _, s -> s.id }, contentType = { _, _ -> "song" }) { i, song ->
+            SongRow(song, { vm.play(songs, i) }, actions.song, isCurrent = nowId == song.id, modifier = Modifier.nowStrip(nowId == song.id, song.artUri))
         }
     }
     // The A–Z rail only appears once you're in the song list, so it never covers the hero card.
@@ -950,21 +964,41 @@ fun ArtistScreen(vm: MainViewModel, name: String, actions: UiActions) {
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = com.sonora.player.ui.components.bottomBarSpace())) {
             item(key = "hero") {
-                CollectionHero(
-                    tracks, artist.name,
+                // The same head as an artist's online page: their photo across the top, the name in big type.
+                com.sonora.player.ui.youtube.ArtistHero(
+                    artist.name,
                     listOf(if (artist.albums.size == 1) "1 album" else "${artist.albums.size} albums", meta(artist.songs)).joinToString(" · "),
-                    heroColors(artist.artUri, listOf(Color(0xFF3B2F8F), Color(0xFFB4235A))), actions,
-                    badge = {}, cover = artist.artUri, coverShape = CircleShape, shuffleLabel = "Shuffle",
-                    topActions = { HeroCircle(L.drawable.lucide_ic_list_plus, "Add to playlist") { actions.addToPlaylist(artist.songs) } },
-                    like = liked to { vm.toggleArtistLike(artist.name, null, artist.artUri?.toString()) },
-                    onPlay = { vm.play(artist.songs) }, onShuffle = { vm.shuffle(artist.songs) },
+                    artist.artUri, vm, actions, liked,
+                    onLike = { vm.toggleArtistLike(artist.name, null, artist.artUri?.toString()) },
+                    onPlay = { vm.play(artist.songs) }, onShuffle = { vm.shuffle(artist.songs) }, onRadio = null,
+                    badge = if (ytId != null) "Also on YouTube Music" else "On your phone",
+                    onBadge = ytId?.let { id -> { actions.yt(id) } },
                 )
             }
+            // What you play most of theirs, numbered in big pale type; then everything.
+            val insights = vm.insights.value
+            val plays = insights?.topSongs.orEmpty().filter { t -> t.artist.contains(artist.name, ignoreCase = true) }.map { it.title.lowercase() }
+            val top = (artist.songs.sortedBy { s -> plays.indexOf(s.title.lowercase()).let { if (it < 0) Int.MAX_VALUE else it } }).take(5)
+            if (artist.songs.size > 5) {
+                item(key = "top-h") { HomeHeader("Top songs") }
+                itemsIndexed(top, key = { _, s -> "top-" + s.id }) { i, song ->
+                    SongRow(
+                        song, { vm.play(top, i) }, actions.song, isCurrent = nowId == song.id, subtitle = song.album,
+                        leading = {
+                            Text(
+                                "${i + 1}", maxLines = 1, softWrap = false, modifier = Modifier.width(44.dp),
+                                color = if (nowId == song.id) Color(0xFFE5243B) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f),
+                                style = MaterialTheme.typography.displaySmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Black, fontSize = 36.sp, lineHeight = 36.sp, letterSpacing = (-1.5).sp),
+                            )
+                        },
+                    )
+                }
+            }
             if (artist.albums.isNotEmpty()) {
-                item { com.sonora.player.ui.components.SectionHeader("Albums") }
+                item { HomeHeader("Albums") }
                 item { AlbumRow(artist.albums, actions) }
             }
-            item { com.sonora.player.ui.components.SectionHeader("Songs") }
+            item { HomeHeader(if (artist.songs.size > 5) "All songs · ${artist.songs.size}" else "Songs") }
             itemsIndexed(artist.songs, key = { _, s -> s.id }) { i, song ->
                 SongRow(song, { vm.play(artist.songs, i) }, actions.song, isCurrent = nowId == song.id, subtitle = song.album)
             }
@@ -1278,5 +1312,128 @@ private fun GooTile(item: ShortcutItem, modifier: Modifier) {
             Text(item.title, color = Color.White, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             item.sub?.let { Text(it, color = Color.White.copy(alpha = 0.82f), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
+    }
+}
+
+
+/** The Songs tab's head: how many songs in big type with the cut, your newest covers fanned beside it, Shuffle and Play. */
+@Composable
+private fun SongsHero(count: Int, line: String, arts: List<Uri?>, onShuffle: () -> Unit, onPlay: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp)) {
+        Row(verticalAlignment = Alignment.Bottom) {
+            Column(Modifier.weight(1f)) {
+                BigTitle("%,d".format(count), size = 72f)
+                Text(
+                    if (count == 1) "song on this phone" else "songs on this phone",
+                    style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                )
+                Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            // A fan of the newest covers, tilted like cards in a hand.
+            val fan = arts.filterNotNull().take(3)
+            if (fan.isNotEmpty()) Box(Modifier.size(width = 118.dp, height = 104.dp)) {
+                fan.forEachIndexed { i, u ->
+                    Artwork(
+                        u,
+                        Modifier.align(Alignment.BottomEnd).offset(x = (-i * 22).dp, y = (-i * 6).dp)
+                            .graphicsLayer { rotationZ = (i - 1) * -8f }.size(72.dp)
+                            .shadow(6.dp, RoundedCornerShape(10.dp)),
+                        RoundedCornerShape(10.dp),
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            com.sonora.player.ui.components.AppButton(onClick = onShuffle, modifier = Modifier.weight(1f).height(50.dp)) {
+                LIcon(L.drawable.lucide_ic_shuffle, null, size = 18.dp); Spacer(Modifier.width(8.dp)); Text("Shuffle all")
+            }
+            com.sonora.player.ui.components.AppButton(onClick = onPlay, solid = false, modifier = Modifier.weight(1f).height(50.dp)) {
+                LIcon(L.drawable.lucide_ic_play, null, size = 18.dp); Spacer(Modifier.width(8.dp)); Text("Play")
+            }
+        }
+    }
+}
+
+/** A recently added song as a colour card: the cover's colour, the cover, the title in heavy type. */
+@Composable
+private fun ColourSongCard(song: Song, onClick: () -> Unit) {
+    val c = rememberCardColours(song.artUri?.toString())
+    val current = com.sonora.player.ui.components.LocalNowPlayingId.current?.toLongOrNull() == song.id
+    Column(
+        Modifier.width(140.dp).clip(RoundedCornerShape(14.dp)).background(c.bg)
+            .clickable(onClickLabel = "Play ${song.title}", onClick = onClick).padding(10.dp),
+    ) {
+        if (current) com.sonora.player.ui.components.NowPlayingArtwork(song.artUri, Modifier.size(120.dp), RoundedCornerShape(10.dp))
+        else Artwork(song.artUri, Modifier.size(120.dp), RoundedCornerShape(10.dp))
+        Spacer(Modifier.height(8.dp))
+        Text(
+            song.title, color = c.ink, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Black, letterSpacing = (-0.3).sp, lineHeight = 17.sp),
+        )
+        Text(song.artist, color = c.ink.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+/** A letter of the A–Z list in big pale type. */
+@Composable
+private fun LetterHeader(ch: Char) {
+    Text(
+        ch.toString(), maxLines = 1,
+        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f),
+        style = MaterialTheme.typography.displayMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Black, fontSize = 52.sp, lineHeight = 52.sp, letterSpacing = (-2).sp),
+        modifier = Modifier.padding(start = 14.dp, top = 14.dp).semantics { heading() },
+    )
+}
+
+/** The song that's playing sits on a strip of its cover's colour. */
+@Composable
+internal fun Modifier.nowStrip(current: Boolean, art: Uri?): Modifier {
+    if (!current) return this
+    val c = rememberCardColours(art?.toString())
+    return this.padding(horizontal = 8.dp).clip(RoundedCornerShape(12.dp)).background(c.bg.copy(alpha = 0.35f))
+}
+
+
+/** Liked songs as a red bar pinned at the top of Library: fanned covers, how many, and Play. */
+@Composable
+private fun LikedPin(vm: MainViewModel, actions: UiActions) {
+    val liked by vm.likedTracks.collectAsStateWithLifecycle()
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp).height(64.dp).clip(shape)
+            .background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color(0xFFE5243B), Color(0xFF9E1230))))
+            .clickable(onClickLabel = "Open liked songs", onClick = actions::liked)
+            .padding(start = 12.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val fan = liked.take(3).map { it.art }
+        Box(Modifier.width(if (fan.isEmpty()) 40.dp else (40 + (fan.size - 1) * 14).dp).height(44.dp)) {
+            if (fan.isEmpty()) Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.2f)), contentAlignment = Alignment.Center) {
+                LIcon(L.drawable.lucide_ic_heart, null, tint = Color.White, size = 20.dp)
+            }
+            fan.forEachIndexed { i, u ->
+                Artwork(
+                    u, Modifier.align(Alignment.CenterStart).offset(x = (i * 14).dp).graphicsLayer { rotationZ = (i - 1) * 6f }.size(40.dp)
+                        .shadow(4.dp, RoundedCornerShape(8.dp)),
+                    RoundedCornerShape(8.dp),
+                )
+            }
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                "Liked songs", color = Color.White, maxLines = 1,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Black, letterSpacing = (-0.3).sp),
+            )
+            Text(
+                if (liked.isEmpty()) "Tap the heart on any song" else if (liked.size == 1) "1 song" else "${liked.size} songs",
+                color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelMedium, maxLines = 1,
+            )
+        }
+        if (liked.isNotEmpty()) Box(
+            Modifier.size(44.dp).clip(CircleShape).background(Color.White).clickable(onClickLabel = "Play liked songs") { vm.playTracks(liked) },
+            contentAlignment = Alignment.Center,
+        ) { LIcon(L.drawable.lucide_ic_play, null, tint = Color(0xFFE5243B), size = 20.dp) }
     }
 }
