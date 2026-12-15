@@ -346,6 +346,9 @@ class SmartMixer(
     private var fixes = 0
     private var lastFix = 0L
     private var lockErr = Float.NaN
+    /** On the DJ decks: when the lock last nudged deck B, and last jumped it into place. */
+    private var lastNudge = 0L
+    private var lastLockSeek = 0L
     private var deckRate = 1f
     private var mainRate = 1f
     private var skipThisTrack = false
@@ -617,6 +620,26 @@ class SmartMixer(
         val b = base()
         val target = (b.speed * p.rate).toFloat()
         val e = lockErr
+        if (phase == Phase.MANUAL) {
+            // By hand B can run a whole song under A, and a nudge takes a moment to be heard: correct gently and not
+            // too often, or it swings back and forth. Well off while it's still faded out: one jump into place.
+            if (now - lastNudge < 150) return true
+            lastNudge = now
+            if (now - lastLog > 1_000) { lastLog = now; android.util.Log.w(TAG, "deck lock: off by ${e.toInt()} ms, B at ${"%.3f".format(deckRate / b.speed)}") }
+            // A seek stalls a streamed song for a moment, so it lands late again: only for a gross miss.
+            if (abs(e) > 300f && now - lastLockSeek > 4_000) {
+                lastLockSeek = now
+                d.seekTo((d.currentPosition - e).toLong().coerceAtLeast(0)); lockErr = Float.NaN
+                return true
+            }
+            // Faded out, it can catch up quickly; once you can hear it, only a shade, so it never warbles.
+            val quiet = fader < 0.15f
+            val sp = if (abs(e) <= 8f) target
+            else if (quiet) target * (1f - (e / 900f).coerceIn(-0.06f, 0.06f))
+            else target * (1f - (e / 1_500f).coerceIn(-0.025f, 0.025f))
+            if (abs(sp - deckRate) > 0.0015f) { deckRate = sp; d.playbackParameters = PlaybackParameters(sp, b.pitch) }
+            return true
+        }
         val silent = mp < p.outStartMs + 300
         val speed = when {
             abs(e) <= 5f -> target
@@ -1066,6 +1089,8 @@ class SmartMixer(
         val d = deck ?: return disarm()
         if (!main.playWhenReady || main.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) {
             if (d.isPlaying) { d.pause(); pausedWithMain = true }
+            // Paused is when you set up the next mix: read deck A all the same.
+            analyseA()
             publish(); return
         }
         if (pausedWithMain) { pausedWithMain = false; if (deckStarted && d.playbackState == Player.STATE_READY) d.play() }
@@ -1135,7 +1160,8 @@ class SmartMixer(
         analysingA = scope?.launch(Dispatchers.IO) {
             val pcm = decoder.decode(uri, from, from + 60_000) ?: return@launch
             val env = MixAnalysis.envelope(pcm)
-            val grid = MixAnalysis.analyzeHead(pcm)?.grid
+            val grid = MixAnalysis.analyzeHead(pcm)?.grid ?: MixAnalysis.deckGrid(pcm)
+            android.util.Log.w(TAG, "deck A: " + (grid?.let { "%.1f BPM, confidence %.2f".format(60_000 / it.periodMs, it.confidence) } ?: "no beat"))
             kotlinx.coroutines.withContext(Dispatchers.Main) {
                 if (main.currentMediaItem?.mediaId != item.mediaId) return@withContext
                 waveA = Wave.of(env)
@@ -1152,13 +1178,15 @@ class SmartMixer(
             val pcm = decoder.decode(uri, 0, 60_000) ?: return@launch
             val env = MixAnalysis.envelope(pcm)
             val head = heads[item.mediaId]?.v ?: MixAnalysis.analyzeHead(pcm)?.also { heads[item.mediaId] = Heard(it) }
+            val grid = head?.grid ?: MixAnalysis.deckGrid(pcm)
+            android.util.Log.w(TAG, "deck B: " + (grid?.let { "%.1f BPM, confidence %.2f".format(60_000 / it.periodMs, it.confidence) } ?: "no beat"))
             kotlinx.coroutines.withContext(Dispatchers.Main) {
                 if (phase != Phase.MANUAL || runCatching { main.getMediaItemAt(mixIndex).mediaId }.getOrNull() != item.mediaId) return@withContext
                 waveB = Wave.of(env)
-                gridB = head?.grid
+                gridB = grid
                 // Now the first beat is known: wait there.
                 if (!deckStarted && head != null) {
-                    val cue = head.grid?.downbeatAtOrAfter(head.startMs - 20.0)?.toLong()?.coerceAtLeast(0) ?: head.startMs
+                    val cue = grid?.downbeatAtOrAfter(head.startMs - 20.0)?.toLong()?.coerceAtLeast(0) ?: head.startMs
                     if (cue != cueMs) { cueMs = cue; deck?.seekTo(cue) }
                 }
                 publish(force = true)

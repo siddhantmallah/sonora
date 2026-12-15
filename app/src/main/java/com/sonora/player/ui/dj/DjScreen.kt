@@ -162,9 +162,17 @@ fun DjScreen(vm: MainViewModel, actions: UiActions) {
             Transport(st)
             Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Half or double time counts: a 70 BPM song syncs with a 140.
+                val stretch = if (st.a.bpm > 0 && st.b.bpm > 0) listOf(1f, 0.5f, 2f).minOf { abs(kotlin.math.ln(st.a.bpm * it / st.b.bpm)) } else Float.NaN
+                val canSync = !stretch.isNaN() && kotlin.math.exp(stretch) - 1f <= com.sonora.player.playback.MixAnalysis.MAX_SHORT_STRETCH.toFloat() * 1.5f
                 Chip(
-                    if (st.synced) "Synced" else if (st.a.bpm > 0 && st.b.bpm > 0) "Sync" else "No beat to sync",
-                    L.drawable.lucide_ic_audio_waveform, on = st.synced, enabled = st.a.bpm > 0 && st.b.bpm > 0, modifier = Modifier.weight(1f),
+                    when {
+                        st.synced -> "Synced"
+                        stretch.isNaN() -> "No beat to sync"
+                        !canSync -> "Tempos too far apart"
+                        else -> "Sync"
+                    },
+                    L.drawable.lucide_ic_audio_waveform, on = st.synced, enabled = canSync, modifier = Modifier.weight(1f),
                 ) { DjDesk.mixer?.djSync() }
                 Chip("Echo out", L.drawable.lucide_ic_waves, on = st.echoing, enabled = st.bStarted, modifier = Modifier.weight(1f)) { DjDesk.mixer?.djEchoOut() }
             }
@@ -367,12 +375,14 @@ private fun Knob(label: String, value: Float, color: Color, onChange: (Float) ->
                 }
                 .pointerInput(Unit) { detectTapGestures(onDoubleTap = { change(0f) }) }
                 .pointerInput(Unit) {
-                    detectVerticalDragGestures { ch, dy ->
+                    // Follows the finger from where it was when you touched it (the engine's echo of each turn
+                    // arrives a little later, and adding to that would lose most of the movement).
+                    var raw = 0f
+                    detectVerticalDragGestures(onDragStart = { raw = v }) { ch, dy ->
                         ch.consume()
-                        var n = (v - dy / (110f * density)).coerceIn(-1f, 1f)
+                        raw = (raw - dy / (110f * density)).coerceIn(-1f, 1f)
                         // A little detent at the centre.
-                        if (abs(n) < 0.04f) n = 0f
-                        change(n)
+                        change(if (abs(raw) < 0.04f) 0f else raw)
                     }
                 },
         ) {
@@ -408,11 +418,11 @@ private fun TempoBar(value: Float, color: Color, onChange: (Float) -> Unit) {
             }
             .pointerInput(Unit) { detectTapGestures(onDoubleTap = { change(0f) }) }
             .pointerInput(Unit) {
-                detectHorizontalDragGestures { ch, dx ->
+                var raw = 0f
+                detectHorizontalDragGestures(onDragStart = { raw = v }) { ch, dx ->
                     ch.consume()
-                    var n = (v + dx / (size.width / 2f)).coerceIn(-1f, 1f)
-                    if (abs(n) < 0.03f) n = 0f
-                    change(n)
+                    raw = (raw + dx / (size.width / 2f)).coerceIn(-1f, 1f)
+                    change(if (abs(raw) < 0.03f) 0f else raw)
                 }
             },
     ) {
@@ -467,6 +477,16 @@ private fun SlideFader(value: Float, artA: android.net.Uri?, artB: android.net.U
     val shape = RoundedCornerShape(50)
     BoxWithConstraints(
         modifier.fillMaxWidth().height(68.dp).clip(shape).background(Glass).border(1.dp, GlassLine, shape)
+            .pointerInput(Unit) {
+                // Drag anywhere along it: the fader moves with your finger from where it was.
+                var raw = 0f
+                val travel = size.width - (56 + 12) * density
+                detectHorizontalDragGestures(onDragStart = { raw = v }) { ch, dx ->
+                    ch.consume()
+                    raw = (raw + dx / travel).coerceIn(0f, 1f)
+                    change(raw)
+                }
+            }
             .semantics {
                 contentDescription = "Crossfader, deck A to deck B"
                 progressBarRangeInfo = androidx.compose.ui.semantics.ProgressBarRangeInfo(value, 0f..1f)
@@ -476,7 +496,6 @@ private fun SlideFader(value: Float, artA: android.net.Uri?, artB: android.net.U
         val thumb = 56.dp
         val pad = 6.dp
         val travel = maxWidth - thumb - pad * 2
-        val travelPx = with(androidx.compose.ui.platform.LocalDensity.current) { travel.toPx() }
         // The two ends.
         Artwork(artA, Modifier.align(Alignment.CenterStart).padding(start = pad).size(thumb).graphicsLayer { alpha = 0.55f }, CircleShape)
         Artwork(artB, Modifier.align(Alignment.CenterEnd).padding(end = pad).size(thumb).graphicsLayer { alpha = 0.55f }, CircleShape)
@@ -489,13 +508,7 @@ private fun SlideFader(value: Float, artA: android.net.Uri?, artB: android.net.U
         // The thumb.
         Box(
             Modifier.align(Alignment.CenterStart).offset(x = pad + travel * value).size(thumb).shadow(10.dp, CircleShape).clip(CircleShape)
-                .background(Brush.radialGradient(listOf(Color.White, Color(0xFFDDE3F0))))
-                .pointerInput(travelPx) {
-                    detectHorizontalDragGestures { ch, dx ->
-                        ch.consume()
-                        change((v + dx / travelPx).coerceIn(0f, 1f))
-                    }
-                },
+                .background(Brush.radialGradient(listOf(Color.White, Color(0xFFDDE3F0)))),
             contentAlignment = Alignment.Center,
         ) { LIcon(L.drawable.lucide_ic_music, null, tint = Color(0xFF111111), size = 20.dp) }
     }

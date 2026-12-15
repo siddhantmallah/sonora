@@ -420,11 +420,11 @@ object MixAnalysis {
     }
 
     /** The beat between [fromMs] and [toMs], or null if there isn't a steady one (or too little to tell). */
-    fun findBeats(env: Envelope, fromMs: Long, toMs: Long): BeatGrid? {
+    fun findBeats(env: Envelope, fromMs: Long, toMs: Long, minPunch: Float = MIN_PUNCH): BeatGrid? {
         val a = env.indexAt(fromMs).coerceIn(0, env.size)
         val b = env.indexAt(toMs).coerceIn(a, env.size)
         if (b - a < 800) return null // under 8 seconds
-        if (env.punch < MIN_PUNCH) return null // nothing hits: a pad, a voice, strings
+        if (env.punch < minPunch) return null // nothing hits: a pad, a voice, strings
         val o = env.onset.copyOfRange(a, b)
         val n = o.size
         val mean = o.average().toFloat()
@@ -668,6 +668,22 @@ object MixAnalysis {
     }
 
     /** The first [Pcm] of a song (ideally 60 seconds). */
+    /**
+     * A deck's beat on the DJ decks, where you're listening too: a softer beat is allowed than the automatic mixer
+     * trusts, read over each half of the window and the steadier kept.
+     */
+    fun deckGrid(p: Pcm): BeatGrid? {
+        val env = envelope(p)
+        if (env.size < 900) return null
+        val spec = runCatching { spectrum(p) }.getOrNull()
+        val mid = (p.startMs + p.endMs) / 2
+        val best = listOf(p.startMs to p.endMs, p.startMs to mid + 5_000, mid - 5_000 to p.endMs)
+            .mapNotNull { (a, b) -> findBeats(env, a, b, minPunch = 0.25f)?.let { it to (a to b) } }
+            .maxByOrNull { it.first.confidence }
+            ?.takeIf { it.first.confidence >= 0.1 } ?: return null
+        return refineDownbeat(best.first, env, spec, best.second.first.toDouble(), best.second.second.toDouble())
+    }
+
     fun analyzeHead(p: Pcm): HeadShape? {
         val env = envelope(p)
         if (env.size < 500) return null
