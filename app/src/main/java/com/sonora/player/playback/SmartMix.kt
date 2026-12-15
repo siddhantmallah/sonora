@@ -350,6 +350,9 @@ class SmartMixer(
     private var lockErr = Float.NaN
     /** On the DJ decks: when the lock last nudged deck B, and last jumped it into place. */
     private var lastNudge = 0L
+    private val clockA = PosClock()
+    private val clockB = PosClock()
+    private var lastDeckLog = 0L
     private var lastLockSeek = 0L
     private var deckRate = 1f
     private var mainRate = 1f
@@ -594,7 +597,9 @@ class SmartMixer(
      * keeps a beat-matched song on the beat by nudging its tempo: firmly while it's still silent, gently once it's
      * heard. False: the deck failed to start, and the mix is off.
      */
-    private fun deckTick(d: ExoPlayer, p: MixPlan, mp: Long): Boolean {
+    private fun deckTick(d: ExoPlayer, p: MixPlan, reported: Long): Boolean {
+        // The player's own position only moves about once a second: read both between its updates.
+        val mp = if (reported == main.currentPosition) clockA.read(main) else reported
         val due = p.outStartMs + p.inDelayMs - ((p.inStartMs - cueMs) / p.rate).toLong()
         if (!deckStarted) {
             if (mp < due - startLatency) return true
@@ -610,7 +615,8 @@ class SmartMixer(
         }
         if (p.style != MixStyle.BEATMATCH || !main.isPlaying || !d.isPlaying) return true
         val expected = p.inStartMs + (mp - p.outStartMs - p.inDelayMs) * p.rate
-        val err = (d.currentPosition - expected).toFloat()
+        val bPos = clockB.read(d)
+        val err = (bPos - expected).toFloat()
         val now = System.currentTimeMillis()
         // How late the deck really started sounding: start that much earlier next time.
         if (!latencyLearned && now - deckStartedAt > 400) {
@@ -627,7 +633,10 @@ class SmartMixer(
             // too often, or it swings back and forth. Well off while it's still faded out: one jump into place.
             if (now - lastNudge < 150) return true
             lastNudge = now
-            if (now - lastLog > 1_000) { lastLog = now; android.util.Log.w(TAG, "deck lock: off by ${e.toInt()} ms, B at ${"%.3f".format(deckRate / b.speed)}") }
+            if (now - lastDeckLog > 400) {
+                lastDeckLog = now
+                android.util.Log.w(TAG, "deck lock: off by ${e.toInt()} ms (B $bPos, want ${expected.toLong()}), B at ${"%.3f".format(d.playbackParameters.speed / b.speed)} for ${"%.3f".format(p.rate)}, A at ${mp}, state ${d.playbackState}, loaded ${d.bufferedPosition - d.currentPosition} ms ahead")
+            }
             // A seek stalls a streamed song for a moment, so it lands late again: only for a gross miss.
             if (abs(e) > 300f && now - lastLockSeek > 4_000) {
                 lastLockSeek = now
@@ -638,7 +647,8 @@ class SmartMixer(
             val quiet = fader < 0.15f
             val sp = if (abs(e) <= 8f) target
             else if (quiet) target * (1f - (e / 900f).coerceIn(-0.06f, 0.06f))
-            else target * (1f - (e / 1_500f).coerceIn(-0.025f, 0.025f))
+            else if (abs(e) <= 12f) target
+            else target * (1f - (e / 2_500f).coerceIn(-0.01f, 0.01f))
             if (abs(sp - deckRate) > 0.0015f) { deckRate = sp; d.playbackParameters = PlaybackParameters(sp, b.pitch) }
             return true
         }
@@ -1056,7 +1066,7 @@ class SmartMixer(
         handBack()
     }
 
-    fun djPosition(deckB: Boolean): Long = if (deckB) deck?.currentPosition ?: 0L else main.currentPosition
+    fun djPosition(deckB: Boolean): Long = if (deckB) deck?.let { clockB.read(it) } ?: 0L else clockA.read(main)
     fun djRate(deckB: Boolean): Float = if (deckB) (deck?.playbackParameters?.speed ?: 1f) else main.playbackParameters.speed
 
     private fun applyVolumes() {
@@ -1140,6 +1150,8 @@ class SmartMixer(
 
     private fun saveMix() {
         if (recStart == 0L) return
+        // Only a mix that went over to B teaches anything: a song that ended with B barely up is not how you mix.
+        if ((recSamples.maxOfOrNull { it[1] } ?: 0f) < 0.9f) { recStart = 0L; android.util.Log.w(TAG, "hand mix not kept: the fader never went over"); return }
         val len = System.currentTimeMillis() - recStart
         DjMemory.record(DjMix(System.currentTimeMillis(), len, recARemain, recBEntry, recSynced, recSamples.toList()))
         android.util.Log.w(TAG, "learned a hand mix: ${len} ms, ${recSamples.size} samples, synced $recSynced (${DjMemory.count} kept)")
@@ -1234,5 +1246,27 @@ class SmartMixer(
         const val PREROLL_MS = 2_500L
         /** How long before a song ends the mixer starts listening ahead. */
         const val LISTEN_MS = 150_000L
+    }
+}
+
+/**
+ * A player's position between its updates. ExoPlayer's [Player.getCurrentPosition] only moves about once a second here,
+ * so beat-locking two players (or scrolling a waveform) on it measures noise of up to a second: this notes when the
+ * reported position last changed and runs on from there at the player's speed.
+ */
+internal class PosClock {
+    private var last = Long.MIN_VALUE
+    private var at = 0L
+    private var lastOut = 0L
+
+    fun read(p: Player): Long {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val c = p.currentPosition
+        if (c != last) { last = c; at = now }
+        if (!p.isPlaying) { lastOut = c; return c }
+        val est = last + ((now - at) * p.playbackParameters.speed).toLong()
+        // Never more than a second and a half ahead of what the player last said (a stall, a seek on its way).
+        lastOut = est.coerceAtMost(c + 1_500)
+        return lastOut
     }
 }

@@ -168,6 +168,7 @@ fun DjScreen(vm: MainViewModel, actions: UiActions) {
                 Chip(
                     when {
                         st.synced -> "Synced"
+                        st.a.wave == null || (st.b.mediaId != null && st.b.wave == null) -> "Reading the beat…"
                         stretch.isNaN() -> "No beat to sync"
                         !canSync -> "Tempos too far apart"
                         else -> "Sync"

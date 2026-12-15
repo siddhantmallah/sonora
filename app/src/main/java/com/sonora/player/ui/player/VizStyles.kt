@@ -644,7 +644,7 @@ internal fun DrawScope.drawTube(e: VizEngine, st: StyleState, paths: Array<Path>
         ring.close()
         val fog = (1f - d.toFloat() / K).pow(1.3f)
         // The nearest rings fade before they sweep across the whole screen.
-        val nearFade = ((z - 0.12f) / 1.1f).coerceIn(0f, 1f)
+        val nearFade = ((z - 0.6f) / 2.6f).coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
         val flash = st.tFlash[j]
         val col = lerp(tone(st.tHue[j] + d * 0.012f), Color.White, flash * 0.65f)
         val a = (fog * nearFade * (0.6f + 0.4f * flash + 0.25f * e.hit)).coerceIn(0f, 1f)
