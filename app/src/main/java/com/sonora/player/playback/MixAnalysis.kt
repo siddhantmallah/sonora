@@ -713,7 +713,8 @@ object MixPlanner {
             ", key ${tail.key.name}→${head.key.name}" + when (clash) { 0 -> " (in key)"; 1 -> " (near)"; else -> " (clash)" }
         } else ""
 
-        beatmatch(tail, head, settingMs, usable, clash)?.let {
+        // A beat-matched mix starts the new song early and silent to lock it to the beat first.
+        beatmatch(tail, head, settingMs, usable + 4_500, clash)?.let {
             return it.copy(inGainDb = inGain, outGainDb = outGain, clash = clash, note = it.note + keyNote)
         }
 

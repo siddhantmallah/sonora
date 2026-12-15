@@ -289,6 +289,9 @@ class SmartMixer(
     private var startLatency = 150L
     private var latencyLearned = false
     private var lastLog = 0L
+    /** Corrective seeks of the main player during the handback, and when the last one was. */
+    private var fixes = 0
+    private var lastFix = 0L
     private var lockErr = Float.NaN
     private var deckRate = 1f
     private var mainRate = 1f
@@ -411,8 +414,9 @@ class SmartMixer(
             val head = heads[next.mediaId]
             val heard = tail != null && head != null
             if (smart && heard && tail!!.v != null && head!!.v != null) {
-                val p = MixPlanner.plan(tail.v!!, head.v!!, maxMix, pos + 8_000)
-                if (p.outStartMs > pos + 4_000 && p.lengthMs >= 1_000) {
+                // A blend can start a few seconds from now; a beat-matched mix adds its own pre-roll (in the planner).
+                val p = MixPlanner.plan(tail.v!!, head.v!!, maxMix, pos + 3_500)
+                if (p.outStartMs > pos + 3_000 && p.lengthMs >= 1_000) {
                     plan = p; planKey = key
                     android.util.Log.w(TAG, "plan: ${p.note}; old ${p.outStartMs}→${p.outEndMs} ms, new from ${p.inStartMs} ms")
                 }
@@ -620,6 +624,7 @@ class SmartMixer(
         val at = d.currentPosition + 350
         // The phase first: the seek below reports the track change straight away, and that must not hand back again.
         stageStarted = System.currentTimeMillis()
+        fixes = 0; lastFix = stageStarted
         phase = Phase.HANDBACK
         android.util.Log.i(TAG, "mix done: handing the new song back to the main player")
         // The old song can end before the mix had planned to: the cover's opening finishes from wherever it is, over
@@ -663,14 +668,22 @@ class SmartMixer(
         }
         val drift = d.currentPosition - main.currentPosition // > 0: the main player is behind
         val target = deckRate
+        // Far off (a stream that started late or early): jump the silent main player to the deck, then fine-tune.
+        if (abs(drift) > 120 && now - lastFix > 1_200 && fixes < 4) {
+            fixes++; lastFix = now
+            selfSeek = true
+            main.seekTo(d.currentPosition + (drift.coerceIn(-400L, 400L) / 4) + 80)
+            android.util.Log.w(TAG, "handback: drift $drift ms, re-seeking the main player")
+            return
+        }
         if (now - lastLog > 400) { lastLog = now; android.util.Log.d(TAG, "handback: drift $drift ms, main ${main.playbackParameters.speed}, deck ${d.playbackParameters.speed}") }
         if (abs(drift) <= 6 || (now - stageStarted > 5_000 && abs(drift) <= 30)) {
             mainRate = target
             main.playbackParameters = PlaybackParameters(target, base().pitch)
-            android.util.Log.i(TAG, "locked after ${now - stageStarted} ms (drift $drift ms)")
+            android.util.Log.w(TAG, "locked after ${now - stageStarted} ms (drift $drift ms)")
             return startSwap(now)
         }
-        if (now - stageStarted > 6_000) {
+        if (now - stageStarted > 8_000) {
             android.util.Log.w(TAG, "couldn't lock (drift $drift ms): swapping anyway")
             return startSwap(now)
         }
