@@ -161,7 +161,9 @@ class MixAnalysisTest {
                 // The old song's own sound (an echo-out drops it in the processor, before the volume).
                 val out = f.outGain * f.outDry
                 val power = f.inGain * f.inGain + out * out
-                assertTrue("$style at $t: power $power", power <= 1.05f)
+                // A DJ blend keeps both up through the middle (one of them without its bass): about +1 dB at most.
+                val most = if (style == MixStyle.BEATMATCH || style == MixStyle.BLEND) 1.25f else 1.05f
+                assertTrue("$style at $t: power $power", power <= most)
                 if (style != MixStyle.ECHO) assertTrue("$style at $t: dip $power", power >= 0.45f)
                 assertTrue(f.inBassDb <= 0f && f.outBassDb <= 0f && f.inMidDb <= 0f && f.outMidDb <= 0f)
                 // Bass never doubled: one side or the other is cut at any moment past the start.

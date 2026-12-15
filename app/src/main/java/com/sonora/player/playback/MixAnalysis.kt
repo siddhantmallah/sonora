@@ -720,21 +720,21 @@ object MixPlanner {
         val outro = tail.outroStartMs
         val intro = head.introEndMs
         val beatless = tail.grid == null && head.grid == null
-        if (outro != null || intro != null || beatless) {
-            // Clashing keys overlap for less time.
-            val longest = ((settingMs + 4_000) * if (clash == 2) 0.6 else 1.0).toLong().coerceIn(3_000, 14_000)
+        // A short mix length still lets two full-on songs that can't be matched swap on an echo; a longer one asks for
+        // a real blend, so they get one.
+        if (outro != null || intro != null || beatless || settingMs > 6_000) {
+            // As long as Settings says (clashing keys overlap for a little less), ending where the old song has
+            // really gone quiet.
+            val length = (settingMs * if (clash == 2) 0.75 else 1.0).toLong().coerceAtLeast(3_000)
             val end = tail.usefulEndMs
-            val start = when {
-                outro != null -> max(outro, end - longest)
-                intro != null -> end - min(settingMs, intro - head.startMs).coerceIn(3_000, 8_000)
-                else -> end - (settingMs * if (clash == 2) 0.6 else 1.0).toLong().coerceIn(3_000, 10_000)
-            }.coerceAtLeast(usable).coerceAtMost(end - 2_000)
+            val start = (end - length).coerceAtLeast(usable).coerceAtMost(end - 2_000)
             return MixPlan(
                 MixStyle.BLEND, start, end, head.startMs, 1.0, inGainDb = inGain, outGainDb = outGain, clash = clash,
                 note = when {
                     outro != null -> "blend over the fade-out"
                     intro != null -> "blend under the quiet intro"
-                    else -> "blend (no beat to clash)"
+                    beatless -> "blend (no beat to clash)"
+                    else -> "EQ blend"
                 } + keyNote,
             )
         }
@@ -769,7 +769,8 @@ object MixPlanner {
         val inStart = hg.downbeatAtOrAfter(head.startMs - 20.0).coerceAtLeast(0.0)
         // How many of its own beats the new song's intro lasts before it lifts.
         val riseBeats = head.riseMs?.let { ((it - inStart) / (hg.periodMs * mult)).roundToInt() }?.takeIf { it >= 8 }
-        val target = (settingMs * 2.5).coerceIn(8_000.0, 32_000.0)
+        // About the mix length set in Settings (a little longer: in step, a longer overlap still sounds tidy).
+        val target = (settingMs * 1.25).coerceIn(6_000.0, 32_000.0)
         val novelTop = MixAnalysis.percentile(tail.bars.map { it.novelty }.toFloatArray(), 0.9f).takeUnless { it.isNaN() || it < 0.5f } ?: 3f
 
         fun barsIn(bars: List<Bar>, from: Double, to: Double) = bars.filter { it.startMs >= from - 1 && it.startMs < to - 1 }
@@ -836,21 +837,29 @@ object MixPlanner {
     private const val Q = (PI / 2).toFloat()
 
     /**
-     * The mixer's knobs at [t] (0 → 1 across [plan]). Volumes are equal-power, so the sum never dips or swells; bass
-     * is handed over, never doubled; the old song leaves through a rising high-pass filter, as on a DJ mixer.
+     * A DJ's faders rather than a crossfade: the new song comes up to nearly full early, both play together through
+     * the middle while the EQ hands the bass (and on a key clash the mids) from one to the other, and only then does
+     * the old song go, through a rising high-pass filter. The overlap sits [OVERLAP] down so two full songs, one of
+     * them without its bass, stay about as loud as one.
+     */
+    private const val OVERLAP = 0.78f
+    private fun djIn(t: Float): Float = if (t < 0.5f) OVERLAP * smooth(t / 0.3f) else OVERLAP + (1f - OVERLAP) * smooth((t - 0.5f) / 0.5f)
+    private fun djOut(t: Float): Float = if (t < 0.55f) 1f - (1f - OVERLAP) * smooth(t / 0.3f) else OVERLAP * (1f - smooth((t - 0.55f) / 0.45f))
+
+    /**
+     * The mixer's knobs at [t] (0 → 1 across [plan]): see [OVERLAP]. Bass is handed over, never doubled; the old
+     * song leaves through a rising high-pass filter, as on a DJ mixer.
      */
     fun frame(plan: MixPlan, t: Float): MixFrame = when (plan.style) {
         MixStyle.BEATMATCH -> {
-            // In step, the two can meet sooner: the new one is a little ahead of an even blend all the way.
-            val x = smooth(t).pow(0.85f)
             // The bass changes hands on the middle bar line, over about a beat (ending on it).
             val beat = if (plan.beats > 0) 1f / plan.beats else 0.05f
             val swap = smooth((t - (0.5f - beat)) / beat)
             // Keys that clash: only one song's mids (voice, chords) at a time, handed over with the bass.
             val mids = if (plan.clash == 2) -10f else if (plan.clash == 1) -4f else 0f
             MixFrame(
-                inGain = sin(Q * x),
-                outGain = cos(Q * x),
+                inGain = djIn(t),
+                outGain = djOut(t),
                 inBassDb = -18f * (1 - swap),
                 outBassDb = -18f * swap,
                 outHighPassHz = if (t < 0.6f) 0f else 30f * 16f.pow(smooth((t - 0.6f) / 0.4f)),
@@ -859,14 +868,13 @@ object MixPlanner {
             )
         }
         MixStyle.BLEND -> {
-            val x = smooth(t)
             val swap = smooth((t - 0.44f) / 0.12f)
             val mids = if (plan.clash == 2) -8f else 0f
             MixFrame(
-                inGain = sin(Q * x),
-                outGain = cos(Q * x),
-                inBassDb = -12f * (1 - swap),
-                outBassDb = -12f * swap,
+                inGain = djIn(t),
+                outGain = djOut(t),
+                inBassDb = -15f * (1 - swap),
+                outBassDb = -15f * swap,
                 outHighPassHz = if (t < 0.5f) 0f else 30f * 10f.pow(smooth((t - 0.5f) / 0.5f)),
                 inMidDb = mids * (1 - swap),
                 outMidDb = mids * swap,

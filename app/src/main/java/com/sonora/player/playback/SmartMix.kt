@@ -414,7 +414,7 @@ class SmartMixer(
                 val p = MixPlanner.plan(tail.v!!, head.v!!, maxMix, pos + 8_000)
                 if (p.outStartMs > pos + 4_000 && p.lengthMs >= 1_000) {
                     plan = p; planKey = key
-                    android.util.Log.i(TAG, "plan: ${p.note}; old ${p.outStartMs}→${p.outEndMs} ms, new from ${p.inStartMs} ms")
+                    android.util.Log.w(TAG, "plan: ${p.note}; old ${p.outStartMs}→${p.outEndMs} ms, new from ${p.inStartMs} ms")
                 }
             }
             // Nothing heard in time (or Smart mix off): a plain equal-power blend over the end.
@@ -426,7 +426,7 @@ class SmartMixer(
                     analysed = false, note = "plain blend",
                 )
                 planKey = key
-                android.util.Log.i(TAG, "plan: plain blend over the last ${end - plan!!.outStartMs} ms")
+                android.util.Log.w(TAG, "plan: plain blend over the last ${end - plan!!.outStartMs} ms")
             }
         }
         val p = plan ?: return note("listening ahead")
@@ -454,7 +454,7 @@ class SmartMixer(
                 }
                 stageStarted = now
                 phase = Phase.MIXING
-                android.util.Log.i(TAG, "mixing: ${p.note}")
+                android.util.Log.w(TAG, "mixing: ${p.note}")
                 mixTick()
             }
             else -> Unit
@@ -478,7 +478,7 @@ class SmartMixer(
                 val t0 = System.currentTimeMillis()
                 val tail = decoder.decode(curUri, max(0, dur - 80_000), dur)?.let { MixAnalysis.analyzeTail(it, dur) }
                 tails[tailKey] = Heard(tail)
-                android.util.Log.i(TAG, "heard the end of this song in ${System.currentTimeMillis() - t0} ms: " +
+                android.util.Log.w(TAG, "heard the end of this song in ${System.currentTimeMillis() - t0} ms: " +
                     if (tail == null) "unreadable" else "ends ${tail.endMs} (useful to ${tail.usefulEndMs}, last beat ${tail.beatEndMs}), fade ${tail.outroStartMs}, " +
                         "${tail.grid?.let { "%.1f BPM (%.2f)".format(it.bpm, it.confidence) } ?: "no steady beat"}, ${tail.bars.count { it.phrase }} phrases, key ${tail.key?.name}")
             }
@@ -486,7 +486,7 @@ class SmartMixer(
                 val t0 = System.currentTimeMillis()
                 val head = decoder.decode(nextUri, 0, 60_000)?.let { MixAnalysis.analyzeHead(it) }
                 heads[next.mediaId] = Heard(head)
-                android.util.Log.i(TAG, "heard the start of the next song in ${System.currentTimeMillis() - t0} ms: " +
+                android.util.Log.w(TAG, "heard the start of the next song in ${System.currentTimeMillis() - t0} ms: " +
                     if (head == null) "unreadable" else "starts ${head.startMs}, intro to ${head.introEndMs}, lifts at ${head.riseMs}, " +
                         "${head.grid?.let { "%.1f BPM (%.2f)".format(it.bpm, it.confidence) } ?: "no steady beat"}, key ${head.key?.name}")
             }
