@@ -59,6 +59,10 @@ p { margin: 0; }
 .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; font-family: var(--display); font-weight: 700; font-size: 1.15rem; }
 .brand img { width: 34px; height: 34px; }
 .nav-links { display: flex; gap: 26px; font-weight: 600; font-size: 0.95rem; }
+/* Download, and on phones (where the menu links are hidden) the web player beside it. */
+.nav-cta { display: flex; align-items: center; gap: 8px; }
+.nav-cta .btn { white-space: nowrap; }
+.nav-cta .hide-wide { display: none; }
 .nav-links a { text-decoration: none; color: var(--muted); transition: color .2s; }
 .nav-links a:hover { color: var(--text); }
 
@@ -613,6 +617,7 @@ footer a:hover { color: var(--text); }
   .grid { grid-template-columns: 1fr 1fr; }
   .specs { grid-template-columns: 1fr 1fr; }
   .nav-links { display: none; }
+  .nav-cta .hide-wide { display: inline-flex; }
   .hero { padding-top: 110px; }
 }
 @media (max-width: 600px) {
@@ -626,6 +631,12 @@ footer a:hover { color: var(--text); }
 @media (max-width: 400px) {
   .nav .brand span { display: none; }
   .hero h1 { font-size: 2.5rem; }
+  .nav-cta .btn-sm { padding: 9px 13px; font-size: 0.88rem; }
+}
+@media (max-width: 360px) {
+  .nav-inner { gap: 10px; }
+  .nav-cta { gap: 6px; }
+  .nav-cta .btn-sm { padding: 8px 11px; font-size: 0.84rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
