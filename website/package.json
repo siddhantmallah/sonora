@@ -1,0 +1,9 @@
+{
+  "name": "radioly-site",
+  "private": true,
+  "description": "radioly.in: the static site, the web player, and its few server functions.",
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.22.0"
+  }
+}

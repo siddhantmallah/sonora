@@ -10,12 +10,14 @@
  *   Smart mix      songs flow into each other the way a DJ mixes them (mixer.js)
  *   your music     files from this computer; they never leave it
  *   other tabs     the Radioly Connect extension, for music tabs already open
+ *   podcasts       Apple's charts and search, any show by RSS link, episodes that resume (podcasts.js)
  * The colours of the page follow the album art of what's playing, and the full
  * view draws the music with the same visualizers as the app.
  */
 
 import { Viz, VIZ_STYLES } from './viz.js';
 import { createMixer } from './mixer.js';
+import { createPodcasts } from './podcasts.js';
 
 const $ = id => document.getElementById(id);
 const STORE = 'radioly.listen.v2';
@@ -64,6 +66,7 @@ const IC = {
   next: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 5h2v14h-2zM4 5.8v12.4a.8.8 0 0 0 1.2.7l9.3-6.2a.8.8 0 0 0 0-1.4L5.2 5.1A.8.8 0 0 0 4 5.8z"/></svg>',
   left: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
   right: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>',
+  mic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
 };
 
 /* Each place: its colour, the Audius genres trending for it (by time of day where it
@@ -427,7 +430,11 @@ const aTap = $('aTap'), aTap2 = $('aTap2'), aPlain = $('aPlain');
 const isTap = a => a === aTap || a === aTap2;
 let ac = null, analyser = null, freq = null, mixer = null;
 let el = aTap;
-const lists = { flow: [], mix: [], radio: [], files: [], artist: [], search: [], searchRadio: [] };
+const lists = { flow: [], mix: [], radio: [], files: [], artist: [], search: [], searchRadio: [], pod: [] };
+let pods = null; // podcasts.js, set up below
+/* Podcast speed, the same for every episode. */
+const SPEED_KEY = 'radioly.listen.podspeed', SPEEDS = [0.8, 1, 1.2, 1.5, 1.75, 2];
+let podSpeed = (() => { try { const v = +localStorage.getItem(SPEED_KEY); return SPEEDS.includes(v) ? v : 1; } catch { return 1; } })();
 let cur = null; // { key, kind, list, index, plain }
 let wantPlay = false;
 let stallT = 0;
@@ -480,6 +487,7 @@ const setPlaying = on => { body.classList.toggle('playing', on); ['play', 'play2
 const showNow = it => {
   const art = $('npArt');
   art.className = 'np-art'; art.style.backgroundImage = ''; art.innerHTML = '';
+  body.classList.toggle('pod', it?.kind === 'pod');
   if (!it) { paintLikes(); $('npTitle').textContent = 'Press play'; $('npSub').textContent = `Trending for ${PLACES[place].name.toLowerCase()}`; $('npSrc').hidden = true; paintFull(); return; }
   if (it.kind === 'radio') {
     art.classList.add('tile');
@@ -492,13 +500,13 @@ const showNow = it => {
   const src = $('npSrc');
   src.hidden = false;
   src.className = 'np-src' + (it.kind === 'radio' ? ' live' : '');
-  src.textContent = it.kind === 'radio' ? 'Live' : it.kind === 'files' ? 'Your file' : genreName(it.genre || '') || 'Mix';
+  src.textContent = it.kind === 'radio' ? 'Live' : it.kind === 'files' ? 'Your file' : it.kind === 'pod' ? 'Podcast' : genreName(it.genre || '') || 'Mix';
   document.title = `${it.title} · Radioly`;
   if ('mediaSession' in navigator) {
     const artwork = it.kind === 'radio' ? (it.logo ? [{ src: it.logo }] : []) : it.art ? [{ src: it.art, sizes: '480x480' }] : [];
-    navigator.mediaSession.metadata = new MediaMetadata({ title: it.title, artist: it.artist, album: `Radioly · ${PLACES[place].name}`, artwork });
+    navigator.mediaSession.metadata = new MediaMetadata({ title: it.title, artist: it.artist, album: it.kind === 'pod' ? 'Radioly · Podcasts' : `Radioly · ${PLACES[place].name}`, artwork });
   }
-  tintFrom(it.kind === 'mix' ? it.thumb : '');
+  tintFrom(it.kind === 'mix' ? it.thumb : it.kind === 'pod' ? it.tint : '');
   paintLikes();
   if (cur?.key === 'flow') flowTo(cur.index);
   markRows();
@@ -506,7 +514,8 @@ const showNow = it => {
   paintFull();
 };
 
-const attemptsOf = it => { const u = it.urls || [it.url]; return [...u.map(x => [x, false]), [u[0], true]]; };
+/* Podcast hosts rarely send CORS headers, so episodes go straight to the plain element: no analysing, no mixing, but they play. */
+const attemptsOf = it => { const u = it.urls || [it.url]; return it.kind === 'pod' ? u.map(x => [x, true]) : [...u.map(x => [x, false]), [u[0], true]]; };
 const load = (key, index, attempt = 0, list = lists[key]) => {
   if (!list || !list[index]) return;
   ensureAudio();
@@ -517,9 +526,17 @@ const load = (key, index, attempt = 0, list = lists[key]) => {
   [aTap, aTap2, aPlain].forEach(a => a.pause());
   el = tryPlain ? aPlain : isTap(el) ? el : aTap;
   [aTap, aTap2, aPlain].filter(a => a !== el && a.getAttribute('src')).forEach(a => { a.removeAttribute('src'); a.load(); });
-  el.playbackRate = 1;
   el.src = url;
+  // Loading resets the speed to the default one, so both are set: podcasts at your speed, everything else at 1x.
+  const rate = it.kind === 'pod' ? podSpeed : 1;
+  el.defaultPlaybackRate = rate; el.playbackRate = rate;
   el.volume = volEl.value / 100;
+  // An episode you started before picks up where you stopped.
+  const at = it.kind === 'pod' ? pods.resumeAt(it.uid) : 0;
+  if (at) {
+    const a = el;
+    a.addEventListener('loadedmetadata', () => { if (item() === it && a === el && a.getAttribute('src') === url && a.currentTime < 2) { a.currentTime = at; toast(`Picking up where you stopped, at ${fmt(at)}`); } }, { once: true });
+  }
   wantPlay = true;
   setLoading(true);
   showNow(it);
@@ -533,7 +550,7 @@ const load = (key, index, attempt = 0, list = lists[key]) => {
     el.pause(); el.removeAttribute('src'); el.load();
     mine.timedOut = true; // a timeout isn't a CORS problem, so don't retry without it
     fail();
-  }, cur.kind === 'radio' ? 12000 : 8000);
+  }, cur.kind === 'radio' ? 12000 : cur.kind === 'pod' ? 20000 : 8000);
 };
 
 const fail = () => {
@@ -546,6 +563,7 @@ const fail = () => {
   const it = item();
   setLoading(false);
   if (cur.kind === 'radio') { toast(`${it.title} isn't answering. Try another station.`); wantPlay = false; setPlaying(false); return; }
+  if (cur.kind === 'pod') { toast('This episode couldn’t be played. Its host may be down, or the file has moved.'); wantPlay = false; setPlaying(false); return; }
   cur.fails = (cur.fails || 0) + 1;
   if (cur.fails > 4) { toast('Couldn’t play these songs right now.'); wantPlay = false; setPlaying(false); return; }
   const f = cur.fails;
@@ -554,11 +572,16 @@ const fail = () => {
 
 [aTap, aTap2, aPlain].forEach(a => {
   a.addEventListener('playing', () => { if (a !== el) return; setLoading(false); setPlaying(true); if (cur) cur.fails = 0; });
-  a.addEventListener('pause', () => { if (a !== el) return; setPlaying(false); });
+  a.addEventListener('pause', () => { if (a !== el) return; setPlaying(false); podTick(true); });
   a.addEventListener('waiting', () => { if (a === el && wantPlay) setLoading(true); });
   a.addEventListener('error', () => { if (a === el && a.getAttribute('src')) fail(); });
-  a.addEventListener('ended', () => { if (a === el) next(true); });
-  a.addEventListener('timeupdate', () => { if (a === el) paintSeek(); });
+  a.addEventListener('ended', () => {
+    if (a !== el) return;
+    // An episode that ends is marked played, and the player stops there rather than starting another.
+    if (cur?.kind === 'pod') { pods.markDone(item().uid); wantPlay = false; setPlaying(false); toast(`Finished: ${item().title}`); return; }
+    next(true);
+  });
+  a.addEventListener('timeupdate', () => { if (a === el) { paintSeek(); podTick(); } });
   a.addEventListener('durationchange', () => { if (a === el) paintSeek(); });
 });
 
@@ -674,6 +697,26 @@ const seekTo = t => {
   mixer?.cancel();
   el.currentTime = clamp(t, 0, d - .25); paintSeek();
 };
+const seekBy = s => { if (cur && cur.kind !== 'radio') seekTo(el.currentTime + s); };
+/** Where an episode is, kept every few seconds and on pause, so it resumes there. */
+let podSavedAt = 0;
+function podTick(force) {
+  const it = item();
+  if (!it || it.kind !== 'pod' || !pods || (!force && Date.now() - podSavedAt < 5000)) return;
+  podSavedAt = Date.now();
+  pods.savePos(it.uid, el.currentTime, el.duration);
+}
+const paintSpeed = () => ['speed', 'speed2'].forEach(id => { const b = $(id); b.textContent = `${podSpeed}×`; b.setAttribute('aria-label', `Playback speed ${podSpeed} times. Press to change it.`); });
+const cycleSpeed = () => {
+  podSpeed = SPEEDS[(SPEEDS.indexOf(podSpeed) + 1) % SPEEDS.length];
+  try { localStorage.setItem(SPEED_KEY, String(podSpeed)); } catch {}
+  if (cur?.kind === 'pod') { el.defaultPlaybackRate = podSpeed; el.playbackRate = podSpeed; }
+  paintSpeed();
+};
+['speed', 'speed2'].forEach(id => $(id).addEventListener('click', cycleSpeed));
+['back15', 'back15b'].forEach(id => $(id).addEventListener('click', () => seekBy(-15)));
+['fwd30', 'fwd30b'].forEach(id => $(id).addEventListener('click', () => seekBy(30)));
+paintSpeed();
 seeks.forEach(bar => {
   const tip = bar.querySelector('.seek-tip');
   const at = e => { const r = bar.getBoundingClientRect(); return clamp((e.clientX - r.left) / r.width, 0, 1); };
@@ -709,7 +752,7 @@ volEl.addEventListener('input', () => { aTap.volume = aTap2.volume = aPlain.volu
 ['next', 'next2'].forEach(id => $(id).addEventListener('click', () => next()));
 ['prev', 'prev2'].forEach(id => $(id).addEventListener('click', prev));
 if ('mediaSession' in navigator) {
-  [['play', play], ['pause', pause], ['nexttrack', () => next()], ['previoustrack', prev]].forEach(([a, f]) => { try { navigator.mediaSession.setActionHandler(a, f); } catch {} });
+  [['play', play], ['pause', pause], ['nexttrack', () => next()], ['previoustrack', prev], ['seekbackward', () => seekBy(-15)], ['seekforward', () => seekBy(30)]].forEach(([a, f]) => { try { navigator.mediaSession.setActionHandler(a, f); } catch {} });
 }
 addEventListener('keydown', e => {
   if ((e.key === 'k' || e.key === 'K') && (e.metaKey || e.ctrlKey)) { e.preventDefault(); openSearch(); return; }
@@ -984,8 +1027,11 @@ const markRows = () => {
   document.querySelectorAll('.card[data-id], .row[data-id], .fc[data-id]').forEach(e => e.classList.toggle('on', !!id && e.dataset.id === id));
   const by = cur && cur.kind === 'mix' ? item()?.artistId : '';
   document.querySelectorAll('.artist[data-artist]').forEach(e => e.classList.toggle('on', !!by && e.dataset.artist === by));
+  pods?.mark();
 };
 document.addEventListener('click', e => {
+  const link = e.target.closest('.row[data-href]');
+  if (link) { closeSearch(); location.hash = link.dataset.href; return; }
   const a = e.target.closest('.artist[data-artist]');
   if (a) { playArtist(a.dataset.artist); return; }
   const c = e.target.closest('.card[data-key], .row[data-key]');
@@ -993,7 +1039,7 @@ document.addEventListener('click', e => {
   const nav = e.target.closest('.shelf-nav [data-dir]');
   if (nav) { const row = nav.closest('.shelf').querySelector('.row-scroll'); row.scrollBy({ left: +nav.dataset.dir * row.clientWidth * .8, behavior: reduce ? 'auto' : 'smooth' }); }
 });
-document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('.row[data-key]')) e.target.click(); });
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('.row[data-key], .row[data-href]')) e.target.click(); });
 
 /** Interleave the genres' trending lists so the shelf mixes them, one song per artist. */
 const interleave = lists_ => {
@@ -1114,11 +1160,13 @@ const stationRow = (s, i) => `<li class="row stn" data-key="searchRadio" data-i=
 const runSearch = async q => {
   const mine = ++searchSeq;
   searchBody.innerHTML = `<p class="s-note">Looking for “${esc(q)}”…</p>`;
-  const [songs, users, stations] = await Promise.allSettled([
+  const [songs, users, stations, shows] = await Promise.allSettled([
     audius(`tracks/search?query=${encodeURIComponent(q)}&limit=40`),
     audius(`users/search?query=${encodeURIComponent(q)}&limit=12`),
     rb(`stations/search?name=${encodeURIComponent(q)}&order=clickcount&reverse=true&hidebroken=true&is_https=true&limit=20`),
+    pods.searchRows(q),
   ]);
+  const podHTML = shows.status === 'fulfilled' ? shows.value : '';
   if (mine !== searchSeq) return;
   const tracks = songs.status === 'fulfilled' ? songs.value.filter(usable).map(t => toTrack(t)) : [];
   const seenSt = new Set();
@@ -1128,8 +1176,8 @@ const runSearch = async q => {
     .map(u => ({ id: u.id, name: u.name, pic: u.profile_picture?.['150x150'] || u.profile_picture?.['480x480'] || '', picMirrors: u.profile_picture?.mirrors || [] })) : [];
   artists.forEach(a => foundArtists.set(a.id, a));
   lists.search = tracks; lists.searchRadio = sts;
-  if (!tracks.length && !sts.length && !artists.length) {
-    const down = [songs, users, stations].every(r => r.status === 'rejected');
+  if (!tracks.length && !sts.length && !artists.length && !podHTML) {
+    const down = [songs, users, stations, shows].every(r => r.status === 'rejected');
     searchBody.innerHTML = `<p class="s-note">${down ? 'Search couldn’t be reached just now. Try again in a moment.' : `Nothing found for “${esc(q)}”. Try an artist, a genre or a station’s name.`}</p>`;
     return;
   }
@@ -1137,6 +1185,7 @@ const runSearch = async q => {
   searchBody.innerHTML =
     (artists.length ? `<section class="s-sec"><h3>Artists</h3><div class="row-scroll artists s-artists">${artists.map(faceHTML).join('')}</div></section>` : '') +
     (tracks.length ? `<section class="s-sec"><h3>Songs</h3><ol class="rows s-rows">${tracks.slice(0, 30).map((t, i) => songRow(t, 'search', i)).join('')}</ol></section>` : '') +
+    podHTML +
     (sts.length ? `<section class="s-sec"><h3>Radio</h3><ol class="rows s-rows">${sts.map(stationRow).join('')}</ol></section>` : '');
   markRows();
 };
@@ -1290,9 +1339,21 @@ const madeUp = t => {
   }
   return bands;
 };
+/* A voice for podcasts, which can't be analysed (their hosts don't allow it): syllables and phrases around
+ * the speech formants instead of a kick drum, so the picture talks rather than dances. */
+const speech = t => {
+  const s = t / 1000;
+  const syl = Math.max(0, Math.sin(s * 25.1) * .6 + Math.sin(s * 15.7 + 1.3) * .4), phrase = Math.max(0, Math.sin(s * .9) * .6 + Math.sin(s * .37 + 2) * .4 + .25);
+  for (let i = 0; i < NB; i++) {
+    const f = i / NB, formant = Math.exp(-(((f - .2) / .11) ** 2)) + .65 * Math.exp(-(((f - .42) / .09) ** 2)) + .3 * Math.exp(-(((f - .63) / .1) ** 2));
+    bands[i] = clamp(formant * (.12 + .6 * syl * Math.min(1, phrase)) + .05 * (1 + Math.sin(s * 2.3 + i * .9)) * (1 - f), 0, 1);
+  }
+  return bands;
+};
 const spectrum = () => {
   if (follow) return bandsFrom(follow.an, follow.freq);
   if (!isPlaying()) { bands.fill(0); return bands; }
+  if (cur?.kind === 'pod') return speech(performance.now());
   if (analyser && isTap(el)) return bandsFrom(analyser, freq);
   return madeUp(performance.now());
 };
@@ -1315,7 +1376,8 @@ const beatFrame = t => {
     hit = clamp((low - avg * 1.1) / 0.18, 0, 1);
     avg += (low - avg) * 0.05;
   } else if (isPlaying()) {
-    const ph = (t / 480) % 1; hit = Math.exp(-ph * 6) * 0.45;
+    const ph = (t / 480) % 1;
+    hit = cur?.kind === 'pod' ? .1 * Math.max(0, Math.sin(t / 40)) * Math.max(0, Math.sin(t / 1100)) : Math.exp(-ph * 6) * 0.45;
   }
   beat = Math.max(hit, beat * Math.pow(0.86, dt));
   const v = Math.round((.28 + beat * .5) * 100) / 100;
@@ -1405,6 +1467,14 @@ setInterval(() => {
 
 // ---------------------------------------------------------------- go
 
+pods = createPodcasts({
+  $, esc, fmt, toast, IC, artColor, country: COUNTRY, countryName: COUNTRY_NAME, navBtns, markRows,
+  current: () => (cur ? item() : null), isPlaying,
+  play: (list, i) => { const it = list[i]; if (!it) return; if (cur && item()?.uid === it.uid) { toggle(); return; } lists.pod = list; load('pod', i); },
+  // Back on the music page: the shelf was hidden, so it measures itself again.
+  onMusic: () => requestAnimationFrame(() => { measureFlow(); layoutFlow(); }),
+});
+pods.route();
 paintScene();
 showNow(null);
 renderLikes();
