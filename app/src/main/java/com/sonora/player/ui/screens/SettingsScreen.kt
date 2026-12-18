@@ -233,6 +233,11 @@ fun SettingsScreen(vm: MainViewModel, actions: UiActions) {
                 }
             }
             row {
+                IosToggleRow("Recap on Home", L.drawable.lucide_ic_sparkles, IosColors.Pink, s.recapOnHome, subtitle = "Show the yearly Recap card under Right now on Home") {
+                    set.set(Keys.recapOnHome, it)
+                }
+            }
+            row {
                 IosToggleRow("Ruler seek bar", L.drawable.lucide_ic_ruler, IosColors.Orange, s.rulerSeek, subtitle = "Drag the song along under a fixed line instead of the wave. Its ticks rise with the bass") {
                     set.set(Keys.rulerSeek, it)
                 }
@@ -243,7 +248,7 @@ fun SettingsScreen(vm: MainViewModel, actions: UiActions) {
                 }
             }
             row {
-                IosToggleRow("Record player page", L.drawable.lucide_ic_disc_3, IosColors.Purple, s.recordPage, subtitle = "The page in the player where the cover is a record you drag round to seek. Off leaves it out") {
+                IosToggleRow("Record player page", L.drawable.lucide_ic_disc_3, IosColors.Purple, s.recordPage, subtitle = "The cover as a record sleeve: the record slides out and spins while it plays; drag across it to seek. Off leaves it out") {
                     set.set(Keys.recordPage, it)
                 }
             }

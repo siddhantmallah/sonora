@@ -1,5 +1,8 @@
 package com.sonora.player.ui
 
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
+
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.emitAll
@@ -449,6 +452,187 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
     fun suggestionLangs(): List<String> =
         com.sonora.player.data.Languages.pick(c.settings.state.value.musicLanguages, _feed.value.profile)
             .also { com.sonora.player.data.Languages.chosen = it.toSet() }
+
+    /**
+     * Music for a Home mode, from the playlists people actually curate for it (searched per language: "bollywood
+     * party hits", "punjabi gym songs"…) rather than a loose song search, in your two or three main languages only,
+     * mixed across a few playlists and kept to songs of a sensible length you haven't been skipping.
+     */
+    fun playModeMix(m: com.sonora.player.ui.screens.HomeMode) = viewModelScope.launch {
+        if (!online.value) { shuffleOffline(); return@launch }
+        if (!com.sonora.player.BuildConfig.YOUTUBE) { playRadioMood(m.label, m.query); return@launch }
+        val chosen = suggestionLangs()
+        val profile = _feed.value.profile
+        // Your main languages by what you actually play. Picked in Settings: those, most-played first. Automatic:
+        // only languages that make up a real share of your listening (not English just because it's the default).
+        val auto = c.settings.state.value.musicLanguages.isBlank()
+        val played = profile.languages
+        val top = played.maxOfOrNull { it.weight } ?: 0.0
+        val langs = if (auto && played.isNotEmpty()) {
+            played.filter { it.weight >= top * 0.15 }.map { it.name }.take(3)
+        } else {
+            (played.map { it.name }.filter { it in chosen } + chosen).distinct().take(3)
+        }.ifEmpty { chosen.take(3) }
+        val queries = com.sonora.player.ui.screens.modePlaylistQueries(m, langs)
+        val maxSec = if (m == com.sonora.player.ui.screens.HomeMode.SLEEP || m == com.sonora.player.ui.screens.HomeMode.OFFICE) 1800 else 420
+        val pools = kotlinx.coroutines.coroutineScope {
+            queries.map { q ->
+                async {
+                    val lists = runCatching { yt.search(q, com.sonora.player.youtube.YtSearchFilter.PLAYLISTS) }.getOrNull()
+                        ?.shelves?.flatMap { it.items }?.filterIsInstance<com.sonora.player.youtube.YtCollection>()
+                        // Official, editor-made playlists first.
+                        ?.sortedByDescending { it.subtitle.contains("YouTube Music", ignoreCase = true) }
+                        ?.take(2).orEmpty()
+                    lists.map { l -> async { runCatching { yt.browse(l.browseId).allSongs }.getOrDefault(emptyList()) } }
+                        .map { it.await() }.flatten()
+                }
+            }.map { it.await() } // one pool per search, in language order
+        }
+        val skipped = profile.skippedIds
+        val disliked = profile.dislikedArtists.map { it.lowercase() }.toSet()
+        // Music-video uploads ("Full Video | …", "Official Video") only when a list has little else.
+        val videoish = Regex("""(?i)\b(full video|official video|video song|lyrical|full song)\b""")
+        val usable = pools.map { pool ->
+            val ok = pool.filter { s ->
+                s.durationSec in 100..maxSec && s.mediaId !in skipped && s.artists.none { it.name.lowercase() in disliked }
+            }
+            val clean = ok.filter { !it.isVideo && !videoish.containsMatchIn(it.title) }
+            (if (clean.size >= 12) clean else ok).take(60).shuffled()
+        }
+        // Your main language leads: two of its songs for every one from each of the others.
+        val mixed = ArrayList<YtSong>()
+        val cursor = IntArray(usable.size)
+        repeat(80) {
+            usable.forEachIndexed { k, p ->
+                repeat(if (k == 0 && usable.size > 1) 2 else 1) { p.getOrNull(cursor[k]++)?.let { mixed += it } }
+            }
+        }
+        val songs = mixed.distinctBy { it.videoId }.distinctBy { it.title.lowercase().substringBefore(" (") }.take(50)
+        if (songs.size < 8) { playSkyMix(m.label, m.query, say = "${m.label} mode"); return@launch }
+        playYt(songs)
+        com.sonora.player.ui.fluid.Island.say(c.app, "${m.label} mode")
+    }
+
+    // ---- Ask the DJ: a playlist for a mood or an occasion, made by a language model, played from YouTube Music.
+
+    sealed interface DjState {
+        data object Idle : DjState
+        data class Working(val label: String) : DjState
+        data class Playing(val label: String, val mix: com.sonora.player.data.DjMix, val songs: List<YtSong>, val saved: Boolean = false) : DjState
+        data class Failed(val label: String, val message: String) : DjState
+    }
+    private val _dj = MutableStateFlow<DjState>(DjState.Idle)
+    val dj: StateFlow<DjState> = _dj
+    private var djJob: kotlinx.coroutines.Job? = null
+
+    /**
+     * Asks the DJ for a playlist for [ask] ("" is "whatever fits right now") and plays it: the first songs start as
+     * soon as they're found, the rest join the queue in the DJ's order. Without the DJ (offline, the Play build, or
+     * the DJ failing) it falls back to a search-built mix for the same words.
+     */
+    fun askDj(label: String, ask: String) {
+        djJob?.cancel()
+        djJob = viewModelScope.launch {
+            if (!online.value) { _dj.value = DjState.Failed(label, "You're offline, so here's a shuffle of your saved songs"); shuffleOffline(); return@launch }
+            if (!com.sonora.player.BuildConfig.YOUTUBE) { _dj.value = DjState.Idle; playRadioMood(label, ask.ifBlank { label }); return@launch }
+            _dj.value = DjState.Working(label)
+            val mix = try {
+                c.askDj.mix(ask, _feed.value.profile, suggestionLangs(), weather.value)
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                // The DJ can't be reached: a plain search mix still gets the music going.
+                val why = (e.message ?: "The DJ is having trouble").trimEnd('.')
+                _dj.value = DjState.Failed(label, if (ask.isNotBlank()) "$why, so here's a $label mix from search instead" else why)
+                if (ask.isNotBlank()) playSkyMix(label, "${ask.substringBefore(':')} songs", say = label)
+                return@launch
+            }
+            val found = arrayOfNulls<YtSong>(mix.songs.size)
+            val gate = kotlinx.coroutines.sync.Semaphore(6)
+            var started = false
+            var queued = 0
+            val lock = kotlinx.coroutines.sync.Mutex()
+            suspend fun flush() = lock.withLock {
+                // Everything from the top of the DJ's order up to the first song still being looked for.
+                var upTo = 0
+                while (upTo < found.size && found[upTo] != null) upTo++
+                if (upTo <= queued) return@withLock
+                val fresh = (queued until upTo).mapNotNull { found[it] }.filter { it !== MISSING }
+                if (!started) {
+                    // Start once three are in (or all of them are), in order.
+                    if (fresh.size < 3 && upTo < found.size) return@withLock
+                    if (fresh.isEmpty()) { queued = upTo; return@withLock }
+                    started = true
+                    playYt(fresh)
+                    com.sonora.player.ui.fluid.Island.say(c.app, mix.title)
+                } else if (fresh.isNotEmpty()) {
+                    yt.remember(fresh)
+                    c.playerConnection.addItems(fresh.map { it.toMediaItem() })
+                }
+                queued = upTo
+            }
+            kotlinx.coroutines.coroutineScope {
+                mix.songs.forEachIndexed { i, pick ->
+                    launch {
+                        gate.withPermit { found[i] = findSong(pick) ?: MISSING }
+                        flush()
+                    }
+                }
+            }
+            val songs = found.filterNotNull().filter { it !== MISSING }.distinctBy { it.videoId }
+            if (songs.isEmpty()) { _dj.value = DjState.Failed(label, "Couldn't find those songs; try again"); return@launch }
+            _dj.value = DjState.Playing(label, mix, songs, c.savedLists.isSaved(djId(mix)))
+        }
+    }
+
+    /** The YouTube Music song for a pick: the first result whose artist matches, else the top result. */
+    private suspend fun findSong(p: com.sonora.player.data.DjPick): YtSong? {
+        val results = runCatching { yt.search("${p.title} ${p.artist}", com.sonora.player.youtube.YtSearchFilter.SONGS).allSongs }.getOrDefault(emptyList())
+        if (results.isEmpty()) return null
+        val want = p.artist.lowercase().split(',', '&').map { it.trim() }.filter { it.length > 1 }
+        return results.take(5).firstOrNull { s -> val a = s.artistNames.lowercase(); want.any { a.contains(it) } } ?: results.first()
+    }
+    private val MISSING = YtSong("", "", emptyList(), null, 0, null)
+    private fun djId(m: com.sonora.player.data.DjMix) = "dj:${m.title}:${m.songs.size}:${m.songs.firstOrNull()?.title}"
+
+    fun stopDj() { djJob?.cancel(); _dj.value = DjState.Idle }
+
+    /** Keeps the DJ's mix in Library (or lets it go again). */
+    fun toggleSaveDj() {
+        val st = _dj.value as? DjState.Playing ?: return
+        val id = djId(st.mix)
+        if (c.savedLists.isSaved(id)) c.savedLists.remove(id)
+        else c.savedLists.save(com.sonora.player.data.SavedList(id, st.mix.title, st.mix.line, st.songs.firstOrNull()?.thumbnail, st.songs, System.currentTimeMillis()))
+        _dj.value = st.copy(saved = c.savedLists.isSaved(id))
+    }
+
+    /** Saves a YouTube Music playlist or album into Library, or takes it out again. */
+    fun toggleSaveYt(browseId: String, title: String, subtitle: String, art: String?, songs: List<YtSong>) {
+        val id = "yt:$browseId"
+        if (c.savedLists.isSaved(id)) { c.savedLists.remove(id); com.sonora.player.ui.fluid.Island.say(c.app, "Removed from your library") }
+        else {
+            // Saved straight away with what's loaded, so the heart fills at once; then the rest of a long playlist
+            // (the page only loads it as you scroll) is fetched and the saved copy completed.
+            c.savedLists.save(com.sonora.player.data.SavedList(id, title, subtitle, art, songs, System.currentTimeMillis()))
+            com.sonora.player.ui.fluid.Island.say(c.app, "Saved to your library")
+            viewModelScope.launch {
+                val all = runCatching {
+                    val first = yt.browse(browseId)
+                    val out = LinkedHashMap<String, YtSong>()
+                    first.allSongs.forEach { out[it.videoId] = it }
+                    var token = first.continuation
+                    var pages = 0
+                    while (token != null && pages < 50 && out.size < 5000) {
+                        val more = yt.more(token)
+                        more.allSongs.forEach { out[it.videoId] = it }
+                        token = more.continuation?.takeIf { it != token }
+                        pages++
+                    }
+                    out.values.toList()
+                }.getOrNull() ?: return@launch
+                val now = c.savedLists.get(id) ?: return@launch
+                if (all.size > now.songs.size) c.savedLists.save(now.copy(songs = all))
+            }
+        }
+    }
 
     fun playSkyMix(label: String, query: String, say: String = "Sky Mix · $label") = viewModelScope.launch {
         // Sky Mix searches online; without internet, play what's saved instead.

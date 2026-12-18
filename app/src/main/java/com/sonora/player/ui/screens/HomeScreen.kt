@@ -275,15 +275,18 @@ private fun HomeBody(vm: MainViewModel, actions: UiActions, mode: HomeMode?) {
                         com.sonora.player.youtube.hiResThumb(u.toString(), 1080)?.let(android.net.Uri::parse) ?: u
                     },
                     onDj = if (djOn) actions::dj else null,
+                    onLeaveMode = { vm.setHomeMode(null) },
                     onMode = { m, skyLabel, skyQuery ->
-                        // Tapping the mode that's on leaves it.
-                        if (m == mode) vm.setHomeMode(null)
+                        // Tapping the mode that's on opens its screen again (Sky has none: it leaves).
+                        if (m == mode) { if (m == HomeMode.SKY) vm.setHomeMode(null) else if (m == HomeMode.TRAVEL) actions.drive() else actions.modeStage(m) }
                         else {
                             vm.setHomeMode(m)
                             if (m == HomeMode.SKY) vm.playSkyMix(skyLabel, skyQuery)
-                            else vm.playSkyMix(m.label, m.query, say = "${m.label} mode")
+                            else vm.playModeMix(m)
                             // Travel is Driving mode: big buttons for the road.
                             if (m == HomeMode.TRAVEL) actions.drive()
+                            // Every other mode takes over the screen the same way: its own player.
+                            else if (m != HomeMode.SKY) actions.modeStage(m)
                         }
                     },
                     // Drawn above the rows below it, so its sunlight can spill over them.
@@ -292,6 +295,8 @@ private fun HomeBody(vm: MainViewModel, actions: UiActions, mode: HomeMode?) {
             }
 
             // ---- Right now: cards generated for this moment (your habits, the hour, the weather, your headphones).
+            // ---- No mode on: ask what it's for, and the DJ makes the playlist.
+            if (mode == null && online) flowItem(list, jelly, key = "ask-dj") { AskDjCard(vm, Modifier.padding(top = 4.dp, bottom = 8.dp)) }
             flowItem(list, jelly, key = "now") { com.sonora.player.ui.fluid.NowStack(vm, onRecap = actions::recap) }
 
             // ---- Music for where you are: home, office, the beach, the gym…
@@ -410,6 +415,9 @@ private fun HomeBody(vm: MainViewModel, actions: UiActions, mode: HomeMode?) {
 
             // ---- Live radio: stations for this part of the day, and the most played where you are.
             if (online) flowItem(list, jelly, key = "radio") { HomeRadio(vm, actions) }
+
+            // ---- Podcasts: the episode you're partway through, your shows, or what's top here.
+            if (online) flowItem(list, jelly, key = "podcasts") { com.sonora.player.ui.podcast.HomePodcasts(vm, actions) }
 
             // ---- Your playlists (YouTube + phone)
             // Offline, only the phone's own playlists (YouTube ones need the internet).

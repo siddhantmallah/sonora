@@ -157,7 +157,7 @@ class VizEngine(private val n: Int = 64) {
             onsetNow = true
             repeat(14) { spawn() }
         }
-        trackBeat(dt, lowFlux, midFlux, flux, onsetNow)
+        trackBeat(a, dt, lowFlux, midFlux, flux, onsetNow)
         // Slow drift that only really moves when the music does.
         drift += dt * (0.02f + energy * 0.35f)
         spin += dt * (0.03f + energy * 0.25f + kick * 0.6f)
@@ -185,9 +185,11 @@ class VizEngine(private val n: Int = 64) {
     }
 
     // ------------------------------------------------------------ The beat
-    // Onsets alone are noisy (a missed kick, a loud snare), so the tempo is found from the last five seconds of them
-    // (autocorrelation, leaning toward everyday tempos), a clock ticks on it, and each real kick nudges the clock's
-    // phase. The bar's first beat is the one that, over time, carries the most bass. Everything big moves on [beat].
+    // The beat comes from the song itself: the audio tap finds the beat grid in the decoded audio (the mixer's beat
+    // finder), in song time, and the analyzer reads it at the player's position, so a beat here is a beat you hear.
+    // Until there is a grid (the first ten seconds, or music without a steady beat), real kicks are the beats. There
+    // used to be a clock guessed from what was drawn, started at a random point in the beat; it could stay half a
+    // beat off for a whole song, which is why the visualizer didn't match the music. Everything big moves on [beat].
 
     var clock = 0f; private set
     /** 1 on each beat, falling away in about a fifth of a second. */
@@ -200,7 +202,7 @@ class VizEngine(private val n: Int = 64) {
     var beatPhase = 0f; private set
     var bpm = 0f; private set
     var beatCount = 0; private set
-    /** True once the tempo is clear; until then the kicks themselves are the beats. */
+    /** True while the song's beat grid drives the beats; otherwise the kicks themselves are the beats. */
     var locked = false; private set
     /** How hard the last beat hit (the bass then), 0..1. */
     var beatStrength = 0f; private set
@@ -211,16 +213,16 @@ class VizEngine(private val n: Int = 64) {
     private var envPos = 0
     private var envClock = 0f
     private var period = 0.5f
-    private var nextBeat = -1f
     private var lastTempoAt = 0f
     private val slot = FloatArray(4)
     private var midAvg = 0f
     private var sinceSnare = 1f
+    private var gridSeen = -1
 
     /** Called on every beat, after [beat] is set: the styles that spawn things on the beat listen here. */
     var onBeat: ((down: Boolean) -> Unit)? = null
 
-    private fun trackBeat(dt: Float, lowFlux: Float, midFlux: Float, flux: Float, onset: Boolean) {
+    private fun trackBeat(a: SpectrumAnalyzer, dt: Float, lowFlux: Float, midFlux: Float, flux: Float, onset: Boolean) {
         clock += dt
         beat = max(0f, beat - dt * 5f)
         down = max(0f, down - dt * 2.5f)
@@ -233,25 +235,26 @@ class VizEngine(private val n: Int = 64) {
         envClock += dt
         val strength = lowFlux * 2f + flux * 0.4f
         while (envClock >= 0.01f) { envClock -= 0.01f; env[envPos] = strength; envPos = (envPos + 1) % env.size }
-        if (clock - lastTempoAt > 0.5f) { lastTempoAt = clock; tempo() }
-        if (locked) {
-            if (nextBeat < 0f || nextBeat < clock - period) nextBeat = clock + period * 0.5f
-            if (onset) {
-                // Pull the clock toward a kick that lands near a beat.
-                val last = nextBeat - period
-                val err = if (clock - last < nextBeat - clock) clock - last else clock - nextBeat
-                if (kotlin.math.abs(err) < period * 0.2f) nextBeat += err * 0.35f
-            }
-            if (clock >= nextBeat) { fire(); nextBeat += period }
-            beatPhase = (1f - (nextBeat - clock) / period).coerceIn(0f, 1f)
+        val g = a.grid
+        if (g != null) {
+            locked = true
+            period = (g.periodMs / 1000.0).toFloat()
+            bpm = g.bpm.toFloat()
+            if (gridSeen < 0) gridSeen = a.gridBeats
+            if (a.gridBeats != gridSeen) { gridSeen = a.gridBeats; fire(a.gridDown) }
+            beatPhase = a.gridPhase
         } else {
-            nextBeat = -1f
-            if (onset) fire()
+            locked = false
+            gridSeen = -1
+            // No grid yet: a rough tempo from the kicks (only for how fast [beatPhase] rises), and each kick is a beat.
+            if (clock - lastTempoAt > 0.5f) { lastTempoAt = clock; tempo() }
+            if (onset) fire(null)
             beatPhase = (beatPhase + dt / period).coerceAtMost(1f)
         }
     }
 
-    private fun fire() {
+    /** [isDown]: whether this beat starts a bar, when the grid knows; otherwise it's worked out from the bass. */
+    private fun fire(isDown: Boolean?) {
         beat = 1f
         beatCount++
         beatPhase = 0f
@@ -261,9 +264,9 @@ class VizEngine(private val n: Int = 64) {
         slot[s] += low
         var best = 0
         for (k in 1..3) if (slot[k] > slot[best]) best = k
-        val isDown = s == best
-        if (isDown) down = 1f
-        onBeat?.invoke(isDown)
+        val bar = isDown ?: (s == best)
+        if (bar) down = 1f
+        onBeat?.invoke(bar)
     }
 
     private fun tempo() {
@@ -292,7 +295,6 @@ class VizEngine(private val n: Int = 64) {
             period = if (kotlin.math.abs(p - period) < 0.03f) period + (p - period) * 0.3f else p
             bpm = 60f / period
         }
-        locked = sure
     }
 
     private fun spawn() {

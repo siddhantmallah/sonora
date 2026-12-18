@@ -179,7 +179,8 @@ class CastHub(
         return MediaItem.Builder().setMediaId(item.mediaId).setUri(url).setMimeType(mime).setMediaMetadata(meta).build()
     }
 
-    private fun isRadio(item: MediaItem) = item.mediaId.startsWith("radio:")
+    /** Stations and podcast episodes are already on the internet: the TV plays them from there. */
+    private fun isRadio(item: MediaItem) = item.mediaId.startsWith("radio:") || item.mediaId.startsWith("pod:")
 
     private fun describe(item: MediaItem): DlnaPlayer.Remote? {
         val url = (if (isRadio(item)) item.localConfiguration?.uri?.toString() else server.urlFor(item.mediaId)) ?: return null

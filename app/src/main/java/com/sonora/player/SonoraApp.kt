@@ -76,6 +76,12 @@ class AppContainer(val app: Application) {
     val ambient by lazy { com.sonora.player.data.AmbientRepository(app, http) }
     /** Internet radio from the open Radio Browser directory (both builds). */
     val radio = com.sonora.player.data.RadioRepository(app, http, scope)
+    /** Podcasts: Apple's directory to find shows, each show's own RSS feed for its episodes (both builds). */
+    val podcasts = com.sonora.player.data.PodcastRepository(app, http, scope)
+    /** Online playlists and albums you saved, and the DJ's mixes you kept. */
+    val savedLists = com.sonora.player.data.SavedLists(app, youtube, scope)
+    /** Playlists from Radioly's DJ (a language model behind radioly.in). */
+    val askDj = com.sonora.player.data.AskDj(http)
     /** Self-update from GitHub Releases. */
     val updater by lazy { com.sonora.player.data.Updater(app, http) }
 

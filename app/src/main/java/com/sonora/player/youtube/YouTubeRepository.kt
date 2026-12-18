@@ -379,12 +379,12 @@ class YouTubeRepository(private val context: Context, http: OkHttpClient, privat
         writeAtomically(metaAtomic, arr.toString())
     }
 
-    private fun toJson(s: YtSong) = JSONObject()
+    internal fun toJson(s: YtSong) = JSONObject()
         .put("v", s.videoId).put("t", s.title).put("d", s.durationSec).put("th", s.thumbnail).put("iv", s.isVideo)
         .put("a", JSONArray(s.artists.map { JSONObject().put("n", it.name).put("b", it.browseId) }))
         .put("al", s.album?.let { JSONObject().put("n", it.name).put("b", it.browseId) })
 
-    private fun fromJson(o: JSONObject): YtSong? {
+    internal fun fromJson(o: JSONObject): YtSong? {
         val v = o.optString("v").ifBlank { return null }
         val a = o.optJSONArray("a")
         return YtSong(

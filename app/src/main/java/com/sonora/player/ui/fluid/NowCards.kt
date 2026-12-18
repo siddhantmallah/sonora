@@ -77,7 +77,9 @@ import kotlin.math.sin
  */
 @Composable
 fun NowStack(vm: MainViewModel, modifier: Modifier = Modifier, onRecap: () -> Unit = {}) {
-    val cards by vm.nowCards.collectAsStateWithLifecycle()
+    val all by vm.nowCards.collectAsStateWithLifecycle()
+    val recapOnHome = vm.c.settings.state.collectAsStateWithLifecycle().value.recapOnHome
+    val cards = remember(all, recapOnHome) { if (recapOnHome) all else all.filterNot { it.action is com.sonora.player.data.NowAction.YearRecap } }
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
     Column(modifier.fillMaxWidth().animateContentSize(spring(dampingRatio = 0.8f, stiffness = 300f))) {
         if (cards.isEmpty()) return@Column

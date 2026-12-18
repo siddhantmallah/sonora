@@ -37,6 +37,9 @@ class ProcessingSink(sink: AudioSink, processors: Array<AudioProcessor>) : Forwa
     /** The current stream is PCM that goes through the stage (compressed / offloaded audio goes straight on). */
     private var processing = false
     private var needsFlush = true
+    /** The next song started gaplessly (a new output offset, no flush): tell the stage where it starts. */
+    private var newStream = false
+    private val streamAware = processors.filterIsInstance<StreamAware>()
     /** Processed audio Media3 hasn't taken yet (it was full): offered again on the next call. */
     private var pending: ByteBuffer? = null
     private var pendingPtsUs = 0L
@@ -75,22 +78,29 @@ class ProcessingSink(sink: AudioSink, processors: Array<AudioProcessor>) : Forwa
     }
 
     override fun setOutputStreamOffsetUs(outputStreamOffsetUs: Long) {
+        if (outputStreamOffsetUs != streamOffsetUs) newStream = true
         streamOffsetUs = outputStreamOffsetUs
         super.setOutputStreamOffsetUs(outputStreamOffsetUs)
     }
 
     override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
         if (!processing) return super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
-        if (needsFlush) {
+        if (needsFlush || newStream) {
             // A new stream (song, seek, format): the stage starts fresh, stamped with where in the song it starts
             // (the visualizer uses that to show what you hear right now), worked out the same way Media3 does.
             var posUs = presentationTimeUs - streamOffsetUs
             val uid = periodUid
-            if (uid != null && !timeline.isEmpty) posUs += timeline.getPeriodByUid(uid, period).positionInWindowUs
-            pipeline.flush(
-                AudioProcessor.StreamMetadata.Builder().setTimeline(timeline).setPeriodUid(uid).setPositionOffsetUs(posUs).build(),
-            )
+            if (uid != null && !timeline.isEmpty) posUs += runCatching { timeline.getPeriodByUid(uid, period).positionInWindowUs }.getOrDefault(0L)
+            if (needsFlush) {
+                pipeline.flush(
+                    AudioProcessor.StreamMetadata.Builder().setTimeline(timeline).setPeriodUid(uid).setPositionOffsetUs(posUs).build(),
+                )
+            } else {
+                // Gapless: the sound carries on untouched; only the song clock restarts.
+                streamAware.forEach { it.onNewStream(posUs) }
+            }
             needsFlush = false
+            newStream = false
         }
         if (!pipeline.isOperational) return super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
         var out = pending

@@ -373,6 +373,8 @@ fun YtBrowseScreen(vm: MainViewModel, browseId: String, actions: UiActions) {
         val artistName = page.title ?: titleFor(browseId)
         val likedKeys by vm.likedArtistKeys.collectAsStateWithLifecycle()
         val liked = isArtist && com.sonora.player.data.ArtistLikes.key(artistName) in likedKeys
+        val savedLists by vm.c.savedLists.lists.collectAsStateWithLifecycle()
+        val savedHere = savedLists.any { it.id == "yt:$browseId" }
         // Liked from the phone's own page or before: keep their channel and picture for the liked-artists row.
         LaunchedEffect(liked, browseId) { if (liked) vm.fillInLikedArtist(artistName, browseId, cover?.toString()) }
         com.sonora.player.ui.screens.HeroStatusBar(list)
@@ -407,7 +409,11 @@ fun YtBrowseScreen(vm: MainViewModel, browseId: String, actions: UiActions) {
                             com.sonora.player.ui.screens.HeroCircle(L.drawable.lucide_ic_radio, "Start radio") { vm.startRadio(songs.first()) }
                             if (!isArtist) com.sonora.player.ui.screens.HeroCircle(L.drawable.lucide_ic_download, "Download all") { vm.downloads.download(songs) }
                         }),
-                        like = if (isArtist) liked to { vm.toggleArtistLike(artistName, browseId, cover?.toString()) } else null,
+                        // Artists get a heart (like); playlists and albums get one that saves them to Library.
+                        like = if (isArtist) liked to { vm.toggleArtistLike(artistName, browseId, cover?.toString()) }
+                        else if (songs.isNotEmpty() && !browseId.startsWith("FE")) savedHere to {
+                            vm.toggleSaveYt(browseId, page.title ?: titleFor(browseId), page.subtitle.orEmpty(), page.thumbnail, songs)
+                        } else null,
                         onPlay = { vm.playYt(songs) }, onShuffle = { vm.smartShuffle(tracks) },
                     )
                 }

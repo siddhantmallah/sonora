@@ -1,5 +1,8 @@
 package com.sonora.player.ui.screens
 
+import com.sonora.player.ui.components.riseIn
+import com.sonora.player.ui.components.carouselParallax
+import com.sonora.player.ui.components.carouselCard
 import com.sonora.player.ui.fluid.sharedCover
 import com.sonora.player.ui.components.bounceClick
 
@@ -147,13 +150,16 @@ fun ArtistsRow(tracks: List<Track>, count: (Int) -> String, onPlay: (List<Track>
             .entries.sortedByDescending { it.value.size }.take(12)
     }
     if (artists.size < 2) return
-    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        itemsIndexed(artists, key = { _, e -> "artist-${e.key}" }) { _, (name, songs) ->
+    val row = androidx.compose.foundation.lazy.rememberLazyListState()
+    LazyRow(state = row, contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        itemsIndexed(artists, key = { _, e -> "artist-${e.key}" }) { i, (name, songs) ->
+            val key = "artist-$name"
             Column(
-                Modifier.width(96.dp).clip(RoundedCornerShape(12.dp)).clickable { onPlay(songs) },
+                Modifier.riseIn(i).carouselCard(row, key, tilt = 14f, shrink = 0.08f)
+                    .width(96.dp).clip(RoundedCornerShape(12.dp)).clickable { onPlay(songs) },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Artwork(songs.first().art, Modifier.size(96.dp), CircleShape, L.drawable.lucide_ic_mic_vocal)
+                Artwork(songs.first().art, Modifier.size(96.dp).carouselParallax(row, key, 6f), CircleShape, L.drawable.lucide_ic_mic_vocal)
                 Spacer(Modifier.height(6.dp))
                 Text(name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(count(songs.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

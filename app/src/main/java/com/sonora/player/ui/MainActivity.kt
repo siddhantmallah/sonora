@@ -372,8 +372,14 @@ object Routes {
     const val CONNECTIONS = "connections"
     const val DRIVE = "drive"
     const val DJ = "dj"
+    /** A Home mode as its own full-screen player (Gym, Party, Office…). */
+    const val MODE = "mode/{name}"
+    /** An online playlist, album or DJ mix saved in Library. */
+    const val SAVED = "saved/{id}"
     const val RECAP = "recap"
     const val RADIO = "radio"
+    const val PODCASTS = "podcasts"
+    const val PODCAST = "podcast/{feed}"
     /** Your artists as a deck of cards; the argument is the one to open on. */
     const val YOUR_ARTISTS = "your_artists/{start}"
 }
@@ -400,6 +406,7 @@ class UiActions(
     fun genre(name: String) = nav.navigate("genre/${Uri.encode(name)}")
     fun folder(path: String) = nav.navigate("folder/${Uri.encode(path)}")
     fun playlist(id: Long) = nav.navigate("playlist/$id")
+    fun saved(id: String) = nav.navigate("saved/${Uri.encode(id)}")
     fun equalizer() = nav.navigate(Routes.EQUALIZER)
     fun back() = nav.popBackStack()
     fun albumOf(song: Song) = album(song.albumId)
@@ -420,9 +427,18 @@ class UiActions(
     fun downloads() { if (YT) nav.navigate(Routes.DOWNLOADS) }
     /** Internet radio: favourites, genres, stations near you (both builds). */
     fun radio() = nav.navigate(Routes.RADIO) { launchSingleTop = true }
+    /** Podcasts: your shows, new episodes, Apple's charts and search (both builds). */
+    fun podcasts() = nav.navigate(Routes.PODCASTS) { launchSingleTop = true }
+    /** One show's page; [known] lets it draw the title and cover while the feed loads. */
+    fun podcast(feedUrl: String, known: com.sonora.player.data.Podcast? = null) {
+        known?.let { vm.c.podcasts.remember(it) }
+        nav.navigate("podcast/${Uri.encode(feedUrl)}")
+    }
     fun replay() = nav.navigate(Routes.REPLAY)
     fun connections() = nav.navigate(Routes.CONNECTIONS)
     fun drive() = nav.navigate(Routes.DRIVE)
+    /** A mode's own screen; single-top so picking it twice doesn't stack two. */
+    fun modeStage(m: com.sonora.player.ui.screens.HomeMode) = nav.navigate("mode/${m.name}") { launchSingleTop = true }
     /** The DJ decks: mix by hand. */
     fun dj() = nav.navigate(Routes.DJ) { launchSingleTop = true }
     /** The yearly Recap (offered in December); single-top so a double tap doesn't stack two. */
@@ -467,7 +483,7 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
     // Driving mode takes over the whole screen: no dock, no status-bar gap.
     val currentRoute = nav.currentBackStackEntryAsState().value?.destination?.route
     val heroRoutes = remember { setOf("playlist/{id}", "genre/{name}", "folder/{path}", "yt/{id}", "album/{id}", "artist/{name}") }
-    val immersive = currentRoute == Routes.DRIVE || currentRoute == Routes.DJ
+    val immersive = currentRoute == Routes.DRIVE || currentRoute == Routes.DJ || currentRoute == Routes.MODE
     // Music playing and you're moving faster than 20 km/h: straight into Driving mode.
     val autoDriveOn = vm.settings.collectAsStateWithLifecycle().value.autoDrive
     val playingNow = vm.player.collectAsStateWithLifecycle().value.isPlaying
@@ -852,11 +868,18 @@ private fun AppNavHost(nav: NavHostController, actions: UiActions, modifier: Mod
             page("yt/{id}") { YtBrowseScreen(vm, it.arguments?.getString("id").orEmpty(), actions) }
         }
         page(Routes.RADIO) { com.sonora.player.ui.radio.RadioScreen(vm, actions) }
+        page(Routes.PODCASTS) { com.sonora.player.ui.podcast.PodcastsScreen(vm, actions) }
+        page(Routes.PODCAST) { com.sonora.player.ui.podcast.PodcastShowScreen(vm, actions, Uri.decode(it.arguments?.getString("feed").orEmpty())) }
         page(Routes.LIKED) { com.sonora.player.ui.screens.LikedScreen(vm, actions) }
         page(Routes.REPLAY) { com.sonora.player.ui.screens.ReplayScreen(vm, actions) }
         page(Routes.CONNECTIONS) { com.sonora.player.ui.screens.ConnectionsScreen(vm, actions) }
         page(Routes.DRIVE) { com.sonora.player.ui.drive.DriveScreen(vm, actions) }
         page(Routes.DJ) { com.sonora.player.ui.dj.DjScreen(vm, actions) }
+        page(Routes.SAVED) { com.sonora.player.ui.screens.SavedListScreen(vm, actions, Uri.decode(it.arguments?.getString("id").orEmpty())) }
+        page(Routes.MODE) {
+            val m = com.sonora.player.ui.screens.HomeMode.entries.firstOrNull { e -> e.name == it.arguments?.getString("name") }
+            if (m != null) com.sonora.player.ui.screens.ModeStageScreen(vm, actions, m)
+        }
         page(Routes.RECAP) { com.sonora.player.ui.recap.RecapScreen(vm, actions) }
         page(Routes.YOUR_ARTISTS, listOf(navArgument("start") { type = NavType.IntType })) {
             com.sonora.player.ui.screens.ArtistDeckScreen(vm, it.arguments?.getInt("start") ?: 0, actions)
@@ -1204,7 +1227,7 @@ private fun NavRail(
     val pager = com.sonora.player.ui.fluid.LocalTabPager.current
     val lastTab = remember { intArrayOf(0) }
     val idx = if (current == Routes.HOME && pager != null) pager.targetPage else tabs.indexOfFirst { it.route == current }
-    val onTab = idx >= 0 || current !in setOf(Routes.RADIO, Routes.SETTINGS)
+    val onTab = idx >= 0 || current !in setOf(Routes.RADIO, Routes.PODCASTS, Routes.SETTINGS)
     val sel = if (idx >= 0) idx else lastTab[0]
     androidx.compose.runtime.SideEffect { lastTab[0] = sel }
     val settled by androidx.compose.animation.core.animateFloatAsState(
@@ -1242,6 +1265,7 @@ private fun NavRail(
         }
         Spacer(Modifier.weight(1f))
         RailItem(L.drawable.lucide_ic_radio, "Radio", current == Routes.RADIO, tint, itemH, highlight = accent) { actions.radio() }
+        RailItem(L.drawable.lucide_ic_podcast, "Podcasts", current == Routes.PODCASTS, tint, itemH, highlight = accent) { actions.podcasts() }
         RailItem(L.drawable.lucide_ic_settings, "Settings", current == Routes.SETTINGS, tint, itemH, highlight = accent) { actions.settings() }
     }
 }

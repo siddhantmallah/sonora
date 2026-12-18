@@ -574,7 +574,8 @@ fun NowPlayingScreen(
                             LIcon(L.drawable.lucide_ic_shuffle, "Shuffle", tint = if (state.shuffle) White else White.copy(alpha = 0.55f))
                         }
                         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                            if (state.audio.summary != null) QualityChip(state) { sheet = Sheet.AUDIO }
+                            if (com.sonora.player.data.PodcastIds.isPodcast(state.mediaId)) PodcastSpeedChip(vm)
+                            else if (state.audio.summary != null) QualityChip(state) { sheet = Sheet.AUDIO }
                         }
                         Box(Modifier.size(44.dp).bounceClick("Repeat", White) { conn.cycleRepeat() }, contentAlignment = Alignment.Center) {
                             LIcon(
@@ -583,6 +584,8 @@ fun NowPlayingScreen(
                             )
                         }
                     }
+                } else if (com.sonora.player.data.PodcastIds.isPodcast(state.mediaId)) {
+                    Box(Modifier.fillMaxWidth().padding(top = 2.dp), contentAlignment = Alignment.Center) { PodcastSpeedChip(vm) }
                 } else if (state.audio.summary != null) {
                     Box(Modifier.fillMaxWidth().padding(top = 2.dp), contentAlignment = Alignment.Center) {
                         QualityChip(state) { sheet = Sheet.AUDIO }
@@ -594,7 +597,9 @@ fun NowPlayingScreen(
                     Modifier.fillMaxWidth().padding(vertical = 6.dp).height(84.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    TransportTile("Previous", Modifier.weight(0.7f), onClick = { conn.previous() }) {
+                    if (com.sonora.player.data.PodcastIds.isPodcast(state.mediaId)) {
+                        TransportTile("Back 15 seconds", Modifier.weight(0.7f), onClick = { conn.seekTo((conn.positionMs - 15_000).coerceAtLeast(0)) }) { SkipGlyph(false, 30.dp) }
+                    } else TransportTile("Previous", Modifier.weight(0.7f), onClick = { conn.previous() }) {
                         LIcon(L.drawable.lucide_ic_skip_back, null, tint = White, size = 30.dp)
                     }
                     TransportTile(if (state.isPlaying) "Pause" else "Play", Modifier.weight(1.3f), onClick = { conn.togglePlay() }) {
@@ -604,7 +609,9 @@ fun NowPlayingScreen(
                             else -> LIcon(L.drawable.lucide_ic_play, null, tint = White, size = 40.dp)
                         }
                     }
-                    TransportTile("Next", Modifier.weight(1f), onClick = { conn.next() }) {
+                    if (com.sonora.player.data.PodcastIds.isPodcast(state.mediaId)) {
+                        TransportTile("Forward 30 seconds", Modifier.weight(1f), onClick = { conn.seekTo(conn.positionMs + 30_000) }) { SkipGlyph(true, 36.dp) }
+                    } else TransportTile("Next", Modifier.weight(1f), onClick = { conn.next() }) {
                         LIcon(L.drawable.lucide_ic_skip_forward, null, tint = White, size = 36.dp)
                     }
                 } else Row(
@@ -612,7 +619,9 @@ fun NowPlayingScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(Modifier.size(48.dp).bounceClick("Shuffle", White) { conn.toggleShuffle() }, contentAlignment = Alignment.Center) {
+                    if (com.sonora.player.data.PodcastIds.isPodcast(state.mediaId)) {
+                        Box(Modifier.size(48.dp).bounceClick("Back 15 seconds", White) { conn.seekTo((conn.positionMs - 15_000).coerceAtLeast(0)) }, contentAlignment = Alignment.Center) { SkipGlyph(false, 28.dp) }
+                    } else Box(Modifier.size(48.dp).bounceClick("Shuffle", White) { conn.toggleShuffle() }, contentAlignment = Alignment.Center) {
                         LIcon(L.drawable.lucide_ic_shuffle, "Shuffle", tint = if (state.shuffle) White else White.copy(alpha = 0.45f))
                     }
                     Box(Modifier.size(60.dp).bounceClick("Previous", White) { conn.previous() }, contentAlignment = Alignment.Center) {
@@ -622,7 +631,9 @@ fun NowPlayingScreen(
                     Box(Modifier.size(60.dp).bounceClick("Next", White) { conn.next() }, contentAlignment = Alignment.Center) {
                         LIcon(L.drawable.lucide_ic_skip_forward, "Next", tint = White, size = 34.dp)
                     }
-                    Box(Modifier.size(48.dp).bounceClick("Repeat", White) { conn.cycleRepeat() }, contentAlignment = Alignment.Center) {
+                    if (com.sonora.player.data.PodcastIds.isPodcast(state.mediaId)) {
+                        Box(Modifier.size(48.dp).bounceClick("Forward 30 seconds", White) { conn.seekTo(conn.positionMs + 30_000) }, contentAlignment = Alignment.Center) { SkipGlyph(true, 28.dp) }
+                    } else Box(Modifier.size(48.dp).bounceClick("Repeat", White) { conn.cycleRepeat() }, contentAlignment = Alignment.Center) {
                         LIcon(
                             if (state.repeatMode == Player.REPEAT_MODE_ONE) L.drawable.lucide_ic_repeat_1 else L.drawable.lucide_ic_repeat,
                             "Repeat", tint = if (state.repeatMode != Player.REPEAT_MODE_OFF) White else White.copy(alpha = 0.45f),
@@ -2318,13 +2329,17 @@ private fun LandscapeStage(
     val transport: @Composable () -> Unit = {
         SeekBar(position, state.durationMs, state.isPlaying, live, colors, frozen = sheetOpen, isLive = com.sonora.player.data.RadioIds.isRadio(state.mediaId), ruler = vm.c.settings.state.collectAsStateWithLifecycle().value.rulerSeek) { conn.seekTo(it) }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { conn.toggleShuffle() }) {
+            if (com.sonora.player.data.PodcastIds.isPodcast(state.mediaId)) {
+                IconButton(onClick = { conn.seekTo((conn.positionMs - 15_000).coerceAtLeast(0)) }) { SkipGlyph(false, 24.dp) }
+            } else IconButton(onClick = { conn.toggleShuffle() }) {
                 LIcon(L.drawable.lucide_ic_shuffle, "Shuffle", tint = if (state.shuffle) White else White.copy(alpha = 0.45f), size = 20.dp)
             }
             Box(Modifier.size(52.dp).bounceClick("Previous", White) { conn.previous() }, contentAlignment = Alignment.Center) { LIcon(L.drawable.lucide_ic_skip_back, "Previous", tint = White, size = 28.dp) }
             PlayPauseButton(state.isPlaying, state.isBuffering) { conn.togglePlay() }
             Box(Modifier.size(52.dp).bounceClick("Next", White) { conn.next() }, contentAlignment = Alignment.Center) { LIcon(L.drawable.lucide_ic_skip_forward, "Next", tint = White, size = 28.dp) }
-            IconButton(onClick = { conn.cycleRepeat() }) {
+            if (com.sonora.player.data.PodcastIds.isPodcast(state.mediaId)) {
+                IconButton(onClick = { conn.seekTo(conn.positionMs + 30_000) }) { SkipGlyph(true, 24.dp) }
+            } else IconButton(onClick = { conn.cycleRepeat() }) {
                 LIcon(
                     if (state.repeatMode == Player.REPEAT_MODE_ONE) L.drawable.lucide_ic_repeat_1 else L.drawable.lucide_ic_repeat,
                     "Repeat", tint = if (state.repeatMode != Player.REPEAT_MODE_OFF) White else White.copy(alpha = 0.45f), size = 20.dp,
@@ -2543,4 +2558,31 @@ private fun UpNextIn(position: androidx.compose.runtime.State<Long>, durationMs:
     val left = ((durationMs - position.value).coerceAtLeast(0L) / speed.coerceAtLeast(0.25f)).toLong() / 1000
     val text = if (durationMs > 0) "Up next · in %d:%02d".format(left / 60, left % 60) else "Up next"
     Text(text, style = MaterialTheme.typography.labelSmall, color = White.copy(alpha = 0.55f))
+}
+
+/** Skip back (a turning arrow with "15") or forward ("30"), for podcasts. */
+@Composable
+private fun SkipGlyph(forward: Boolean, size: androidx.compose.ui.unit.Dp) {
+    Box(contentAlignment = Alignment.Center) {
+        LIcon(if (forward) L.drawable.lucide_ic_rotate_cw else L.drawable.lucide_ic_rotate_ccw, null, tint = White, size = size)
+        Text(
+            if (forward) "30" else "15", color = White, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+            fontSize = with(androidx.compose.ui.platform.LocalDensity.current) { (size * 0.3f).toSp() },
+        )
+    }
+}
+
+/** The podcast's speed (kept apart from music's): tap to step through the usual speeds. */
+@Composable
+private fun PodcastSpeedChip(vm: com.sonora.player.ui.MainViewModel) {
+    val speed by vm.c.podcasts.speed.collectAsStateWithLifecycle()
+    val steps = listOf(0.8f, 1f, 1.2f, 1.5f, 1.75f, 2f, 2.5f)
+    val label = (if (speed % 1f == 0f) "%.0f" else if ((speed * 10) % 1f == 0f) "%.1f" else "%.2f").format(speed) + "×"
+    Box(
+        Modifier.clip(RoundedCornerShape(50)).background(White.copy(alpha = 0.14f))
+            .clickable { vm.c.podcasts.setSpeed(steps.firstOrNull { it > speed + 0.01f } ?: steps.first()) }
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+    ) {
+        Text("Speed $label", color = White, style = MaterialTheme.typography.labelMedium)
+    }
 }

@@ -127,7 +127,11 @@ object TasteAnalyzer {
             .maxBy { it.second }
         if (best.second > 0) return best.first
         val lower = " ${text.lowercase()} "
-        if (listOf(" de ", " la ", " que ", " mi ", " te ", " amor", "corazón", "ñ").count { it in lower } >= 2) return "Latin"
+        // Spanish only on words romanised Hindi and Punjabi don't use: " de ", " mi ", " te " and " la " are all over
+        // titles like "Dil De Diya" or "Tu Te Main", and counted them as Latin music.
+        val marks = listOf(" que ", " el ", " los ", " las ", " amor", "corazón", "ñ", " con ", " por ", " para ", " una ", " quiero")
+            .count { it in lower } + (if (lower.any { it in "áéíóú¿¡" }) 1 else 0)
+        if (marks >= 2) return "Latin"
         return null
     }
 

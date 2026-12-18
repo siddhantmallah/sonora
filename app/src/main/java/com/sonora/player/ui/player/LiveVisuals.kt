@@ -95,7 +95,7 @@ fun rememberLiveAudio(playing: Boolean, detail: () -> Boolean = { true }): LiveA
             withFrameNanos { t ->
                 if (t - last >= 10_000_000L) {
                     last = t
-                    live.analyzer.update(conn.positionMs, full = wantDetail.value())
+                    live.analyzer.update(conn.positionMs, full = wantDetail.value(), mediaId = conn.state.value.mediaId)
                     live.frame.longValue = t
                 }
             }

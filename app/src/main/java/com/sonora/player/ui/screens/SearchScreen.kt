@@ -394,8 +394,14 @@ private fun SearchHome(vm: MainViewModel, actions: UiActions, history: SearchHis
                     }
                 } else {
                     BrowseCard("Radio", "Live stations, near and far", L.drawable.lucide_ic_radio, Modifier.weight(1f)) { actions.radio() }
-                    BrowseCard("Liked songs", "Everything you've hearted", L.drawable.lucide_ic_heart, Modifier.weight(1f)) { actions.liked() }
+                    BrowseCard("Podcasts", "Shows, news and stories", L.drawable.lucide_ic_podcast, Modifier.weight(1f)) { actions.podcasts() }
                 }
+            }
+        }
+        if (com.sonora.player.BuildConfig.YOUTUBE) item {
+            Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BrowseCard("Podcasts", "Shows, news and stories", L.drawable.lucide_ic_podcast, Modifier.weight(1f)) { actions.podcasts() }
+                BrowseCard("Radio", "Live stations, near and far", L.drawable.lucide_ic_radio, Modifier.weight(1f)) { actions.radio() }
             }
         }
 

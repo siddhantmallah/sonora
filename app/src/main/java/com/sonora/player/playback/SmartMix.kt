@@ -545,6 +545,7 @@ class SmartMixer(
         val curUri = cur.localConfiguration?.uri ?: return
         val nextUri = next.localConfiguration?.uri ?: return
         if (cur.mediaId.startsWith("radio:") || next.mediaId.startsWith("radio:")) return
+        if (cur.mediaId.startsWith("pod:") || next.mediaId.startsWith("pod:")) return
         listeningKey = key
         listening?.cancel()
         listening = scope?.launch(Dispatchers.IO) {
@@ -952,7 +953,7 @@ class SmartMixer(
         if (phase != Phase.IDLE && phase != Phase.MANUAL) return
         if (phase == Phase.MANUAL && deckStarted && fader > 0.05f) return
         val item = main.getMediaItemAt(index)
-        if (item.mediaId.startsWith("radio:")) return
+        if (item.mediaId.startsWith("radio:") || item.mediaId.startsWith("pod:")) return
         val (d, eq) = deck?.let { it to deckEq!! } ?: makeDeck().also { deck = it.first; deckEq = it.second }
         eq.reset()
         d.volume = 0f
@@ -1162,7 +1163,7 @@ class SmartMixer(
     private fun analyseA() {
         val item = main.currentMediaItem ?: return
         val uri = item.localConfiguration?.uri ?: return
-        if (item.mediaId.startsWith("radio:")) return
+        if (item.mediaId.startsWith("radio:") || item.mediaId.startsWith("pod:")) return
         val pos = main.currentPosition
         val w = waveA
         if (w != null && pos in w.startMs + 3_000 until w.endMs - 15_000) return
@@ -1227,7 +1228,7 @@ class SmartMixer(
         val cur = main.currentMediaItemIndex
         for (i in (cur + 1) until min(main.mediaItemCount, cur + 12)) {
             val m = main.getMediaItemAt(i)
-            if (m.mediaId.startsWith("radio:")) continue
+            if (m.mediaId.startsWith("radio:") || m.mediaId.startsWith("pod:")) continue
             next += UpNext(i, m.mediaMetadata.title?.toString().orEmpty(), m.mediaMetadata.artist?.toString().orEmpty(), m.mediaMetadata.artworkUri)
         }
         DjDesk.state.value = DjState(

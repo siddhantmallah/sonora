@@ -136,6 +136,13 @@ class PlaybackService : MediaLibraryService() {
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .setMediaSourceFactory(mediaSourceFactory())
             .build()
+        // The visualizer reads the position straight from the player: the controller's copy is an estimate that can
+        // run a little ahead or behind for a few seconds after a play or seek.
+        val exo = player
+        tap.clock = object : PlayClock {
+            override val positionMs: Long get() = exo.currentPosition
+            override val mediaId: String? get() = exo.currentMediaItem?.mediaId
+        }
 
         player.skipSilenceEnabled = settings.skipSilence
         player.playbackParameters = PlaybackParameters(settings.playbackSpeed, settings.playbackPitch)
@@ -221,7 +228,7 @@ class PlaybackService : MediaLibraryService() {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 pushWidget()
                 if (isPlaying) consecutiveErrors = 0
-                if (!isPlaying) saveQueue()
+                if (!isPlaying) { saveQueue(); savePodcastProgress() }
             }
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -288,9 +295,10 @@ class PlaybackService : MediaLibraryService() {
             c.settings.flow.map { Triple(it.skipSilence, it.playbackSpeed, it.playbackPitch) }
                 .distinctUntilChanged().drop(1).collect { (skip, speed, pitch) ->
                     player.skipSilenceEnabled = skip
-                    player.playbackParameters = PlaybackParameters(speed, pitch)
+                    applySpeed()
                 }
         }
+        scope.launch { c.podcasts.speed.drop(1).collect { applySpeed() } }
         scope.launch {
             c.settings.flow.map { it.audioOffload }.distinctUntilChanged().drop(1).collect { applyOffload(it) }
         }
@@ -330,11 +338,13 @@ class PlaybackService : MediaLibraryService() {
             }
             override fun getSupportedTypes(): IntArray = songs.supportedTypes
             override fun createMediaSource(mediaItem: MediaItem): MediaSource =
-                if (isRadio(mediaItem.mediaId)) radio.createMediaSource(mediaItem) else songs.createMediaSource(mediaItem)
+                // Podcast episodes skip the song cache too: an hour-long episode would push out dozens of songs.
+                if (isRadio(mediaItem.mediaId) || isPodcast(mediaItem.mediaId)) radio.createMediaSource(mediaItem) else songs.createMediaSource(mediaItem)
         }
     }
 
     private fun isRadio(mediaId: String?) = mediaId?.startsWith("radio:") == true
+    private fun isPodcast(mediaId: String?) = com.sonora.player.data.PodcastIds.isPodcast(mediaId)
 
     /**
      * content:// and file:// play directly; http(s) goes through a disk cache; "ytm:<videoId>" is resolved
@@ -597,6 +607,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        c.audioTap.clock = null
         getSystemService(android.media.AudioManager::class.java)?.unregisterAudioPlaybackCallback(othersPlayback)
         mainHandler.removeCallbacks(othersCheck)
         nowInfo.release()
@@ -639,6 +650,7 @@ class PlaybackService : MediaLibraryService() {
                 }
                 listenedMs += 1000
                 sinceFlush += 1000
+                podcastTick()
                 // The queue is otherwise saved on song changes and pauses: if the process dies mid-song (an update
                 // installing, low memory), resume close to where it was instead of from the top of the song.
                 sinceSave += 1000
@@ -671,6 +683,49 @@ class PlaybackService : MediaLibraryService() {
 
     private var historyRowPending = false
     private var radioCounted: String? = null
+
+    // ---------------------------------------------------------------- podcasts
+
+    /** The episode playing now, so its place is saved every few seconds and on pause. */
+    private var podcastNow: com.sonora.player.data.Episode? = null
+    private var podcastTicks = 0
+
+    /** Music plays at the speed set in Audio; podcasts at their own (people listen to talk faster). */
+    private fun applySpeed() {
+        val s = c.settings.state.value
+        player.playbackParameters = if (isPodcast(player.currentMediaItem?.mediaId)) PlaybackParameters(c.podcasts.speed.value, 1f)
+        else PlaybackParameters(s.playbackSpeed, s.playbackPitch)
+    }
+
+    private fun onPodcastChanged(item: MediaItem?) {
+        // The one that just ended played to its end; one skipped keeps the place saved a moment ago.
+        podcastNow?.let { prev ->
+            if (player.currentMediaItem?.mediaId != prev.mediaId && player.playbackState != Player.STATE_IDLE) {
+                val saved = c.podcasts.progressOf(prev)
+                if (saved != null && saved.durationMs > 0 && saved.leftMs < 45_000) c.podcasts.setPlayed(prev, true)
+            }
+        }
+        podcastNow = com.sonora.player.data.Episode.fromMediaItem(item)
+            ?: item?.mediaId?.let { com.sonora.player.data.PodcastIds.key(it) }?.let { c.podcasts.episode(it) }
+        applySpeed()
+        val ep = podcastNow ?: return
+        // Back where you left off (unless it's finished, or the queue was restored there already).
+        val saved = c.podcasts.progressOf(ep) ?: return
+        if (!saved.done && saved.positionMs > 5_000 && player.currentPosition < 3_000) player.seekTo(saved.positionMs)
+    }
+
+    private fun podcastTick() {
+        if (podcastNow == null) return
+        if (++podcastTicks % 5 == 0) savePodcastProgress()
+    }
+
+    private fun savePodcastProgress() {
+        val ep = podcastNow ?: return
+        if (player.currentMediaItem?.mediaId != ep.mediaId) return
+        val pos = player.currentPosition
+        if (pos <= 0) return
+        c.podcasts.saveProgress(ep, pos, player.duration.takeIf { it > 0 } ?: ep.durationMs)
+    }
     /** Bumped each time a listen is closed, so a late insert result can tell it belongs to an earlier song. */
     private var historyGen = 0
 
@@ -724,7 +779,7 @@ class PlaybackService : MediaLibraryService() {
      * so the rest of its guesses make way for new ones grown from what you did listen to.
      */
     private fun onSessionListen(mediaId: String, artist: String?, skipped: Boolean) {
-        if (isRadio(mediaId)) return
+        if (isRadio(mediaId) || isPodcast(mediaId)) return
         if (!skipped) {
             sessionPlayed.remove(mediaId); sessionPlayed += mediaId
             artist?.let { sessionArtists[it] = (sessionArtists[it] ?: 0) + 1 }
@@ -769,13 +824,14 @@ class PlaybackService : MediaLibraryService() {
 
     private fun onTrackChanged(item: MediaItem?) {
         finishHistory()
-        // A radio station isn't a song: it stays out of play history, Recap and scrobbles.
-        historyItem = item?.takeUnless { isRadio(it.mediaId) }
+        // A radio station or a podcast isn't a song: it stays out of play history, Recap and scrobbles.
+        historyItem = item?.takeUnless { isRadio(it.mediaId) || isPodcast(it.mediaId) }
+        onPodcastChanged(item)
         if (item?.mediaId != radioCounted) radioCounted = null
         historyStartedAt = System.currentTimeMillis()
         startHistoryTicker()
         mixer.onTrackChanged()
-        item?.takeUnless { isRadio(it.mediaId) }?.mediaMetadata?.let { md ->
+        item?.takeUnless { isRadio(it.mediaId) || isPodcast(it.mediaId) }?.mediaMetadata?.let { md ->
             c.scope.launch { c.scrobbler.nowPlaying(md.title?.toString().orEmpty(), md.artist?.toString().orEmpty(), md.albumTitle?.toString()) }
         }
         val songId = item?.mediaId?.toLongOrNull()
@@ -1084,6 +1140,11 @@ class PlaybackService : MediaLibraryService() {
             val station = com.sonora.player.data.Station.fromMediaItem(item)
                 ?: com.sonora.player.data.RadioIds.uuid(id)?.let { c.radio.station(it) }
             return station?.toMediaItem() ?: item
+        }
+        if (isPodcast(id)) {
+            val ep = com.sonora.player.data.Episode.fromMediaItem(item)
+                ?: com.sonora.player.data.PodcastIds.key(id)?.let { c.podcasts.episode(it) }
+            return ep?.toMediaItem() ?: item
         }
         return item
     }

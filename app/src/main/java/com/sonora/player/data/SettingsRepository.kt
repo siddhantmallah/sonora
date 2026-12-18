@@ -67,6 +67,8 @@ data class AppSettings(
     val breathe: Boolean = true,
     /** The player's seek bar is a ruler you drag under a fixed line (its ticks rise with the bass), not the wave. */
     val rulerSeek: Boolean = false,
+    /** The yearly Recap card in Home's "Right now" (it stays in Settings and Insights either way). */
+    val recapOnHome: Boolean = true,
     /** The player is one flat colour from the cover (the cover a card on it), with big buttons to play and skip. */
     val songColourPlayer: Boolean = false,
     /** The record page in the player (the cover as a record you drag round to seek). */
@@ -153,6 +155,7 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
         val musicTint = booleanPreferencesKey("music_tint")
         val breathe = booleanPreferencesKey("breathe")
         val rulerSeek = booleanPreferencesKey("ruler_seek")
+        val recapOnHome = booleanPreferencesKey("recap_on_home")
         val songColourPlayer = booleanPreferencesKey("song_colour_player")
         val recordPage = booleanPreferencesKey("record_page")
         val homeMode = stringPreferencesKey("home_mode")
@@ -212,6 +215,7 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
             musicTint = p[Keys.musicTint] ?: d.musicTint,
             breathe = p[Keys.breathe] ?: d.breathe,
             rulerSeek = p[Keys.rulerSeek] ?: d.rulerSeek,
+            recapOnHome = p[Keys.recapOnHome] ?: d.recapOnHome,
             songColourPlayer = p[Keys.songColourPlayer] ?: d.songColourPlayer,
             recordPage = p[Keys.recordPage] ?: d.recordPage,
             homeMode = p[Keys.homeMode] ?: d.homeMode,

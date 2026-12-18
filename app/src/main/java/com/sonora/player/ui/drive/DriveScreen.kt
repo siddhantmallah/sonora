@@ -463,10 +463,10 @@ private fun PreciseLocationChip(onClick: () -> Unit) {
 }
 
 /** The four transport shapes, drawn solid (filled, softly rounded) rather than as outline icons. */
-private enum class Glyph { PLAY, PAUSE, NEXT, PREVIOUS }
+internal enum class Glyph { PLAY, PAUSE, NEXT, PREVIOUS }
 
 @Composable
-private fun GlyphShape(kind: Glyph, color: Color, modifier: Modifier) {
+internal fun GlyphShape(kind: Glyph, color: Color, modifier: Modifier) {
     androidx.compose.foundation.Canvas(modifier) {
         val w = size.width
         val h = size.height
@@ -507,7 +507,7 @@ private fun GlyphShape(kind: Glyph, color: Color, modifier: Modifier) {
 
 /** Tap feedback for the big controls: a quick springy shrink and a light tick, no ripple. */
 @Composable
-private fun Modifier.pressable(label: String, onClick: () -> Unit): Modifier {
+internal fun Modifier.pressable(label: String, onClick: () -> Unit): Modifier {
     val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val k by androidx.compose.animation.core.animateFloatAsState(
@@ -524,7 +524,7 @@ private fun Modifier.pressable(label: String, onClick: () -> Unit): Modifier {
 
 /** Previous / play-pause / next: solid shapes, the play button a white disc with a soft shadow. */
 @Composable
-private fun Transport(playing: Boolean, compact: Boolean, onPrevious: () -> Unit, onToggle: () -> Unit, onNext: () -> Unit, modifier: Modifier) {
+internal fun Transport(playing: Boolean, compact: Boolean, onPrevious: () -> Unit, onToggle: () -> Unit, onNext: () -> Unit, modifier: Modifier) {
     val disc = if (compact) 104.dp else 128.dp
     val side = if (compact) 40.dp else 48.dp
     Row(modifier, horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {

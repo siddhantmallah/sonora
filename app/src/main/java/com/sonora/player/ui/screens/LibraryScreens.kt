@@ -648,6 +648,7 @@ private fun FoldersTab(vm: MainViewModel, actions: UiActions) {
 @Composable
 private fun PlaylistsTab(vm: MainViewModel, actions: UiActions) {
     val playlists by vm.playlists.collectAsStateWithLifecycle()
+    val saved by vm.c.savedLists.lists.collectAsStateWithLifecycle()
     val feed by vm.feed.collectAsStateWithLifecycle()
     val signedIn by vm.ytSignedIn.collectAsStateWithLifecycle()
     val liked by vm.likedTracks.collectAsStateWithLifecycle()
@@ -669,6 +670,9 @@ private fun PlaylistsTab(vm: MainViewModel, actions: UiActions) {
                 else ShortcutItem("Radio", null, icon = L.drawable.lucide_ic_radio, sub = "Live stations, near and far") { actions.radio() },
                 ShortcutItem("Your Replay", null, replay = true, sub = "Your listening, looked back") { actions.replay() },
                 ShortcutItem("New playlist", null, icon = L.drawable.lucide_ic_plus, sub = if (playlists.isEmpty()) "Make your own mix" else "${playlists.size} so far") { creating = true },
+                ShortcutItem("Podcasts", null, icon = L.drawable.lucide_ic_podcast, sub = podcastSub(vm)) { actions.podcasts() },
+            ) + listOfNotNull(
+                if (com.sonora.player.BuildConfig.YOUTUBE) ShortcutItem("Radio", null, icon = L.drawable.lucide_ic_radio, sub = "Live stations, near and far") { actions.radio() } else null,
             )
             // The four cards are one liquid: they split out of Liked songs when Library opens, and a pressed card
             // swells and runs into its neighbours before springing back.
@@ -754,6 +758,28 @@ private fun PlaylistsTab(vm: MainViewModel, actions: UiActions) {
                                 SmartPlaylists.name(id), color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
                                 maxLines = 2, modifier = Modifier.align(Alignment.BottomStart).padding(14.dp),
                             )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Saved from online: playlists and albums you kept, and the DJ's mixes.
+        if (saved.isNotEmpty()) {
+            item { com.sonora.player.ui.components.SectionHeader("Saved") }
+            item {
+                androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(saved, key = { "sv-${it.id}" }) { l ->
+                        Column(Modifier.width(150.dp).clickable { actions.saved(l.id) }) {
+                            Box {
+                                Artwork(l.art?.let { com.sonora.player.youtube.hiResThumb(it, 360) ?: it }?.let(Uri::parse), Modifier.size(150.dp), RoundedCornerShape(12.dp), L.drawable.lucide_ic_list_music)
+                                if (l.fromDj) Box(
+                                    Modifier.align(Alignment.TopStart).padding(8.dp).clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 8.dp, vertical = 3.dp),
+                                ) { Text("DJ", color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold) }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text(l.title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(songCount(l.songs.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -1436,4 +1462,11 @@ private fun LikedPin(vm: MainViewModel, actions: UiActions) {
             contentAlignment = Alignment.Center,
         ) { LIcon(L.drawable.lucide_ic_play, null, tint = Color(0xFFE5243B), size = 20.dp) }
     }
+}
+
+/** "3 shows" once you follow some; otherwise what Podcasts is. */
+@Composable
+private fun podcastSub(vm: com.sonora.player.ui.MainViewModel): String {
+    val subs by vm.c.podcasts.subscriptions.collectAsStateWithLifecycle()
+    return if (subs.isEmpty()) "Shows, news and stories" else "${subs.size} show${if (subs.size == 1) "" else "s"}"
 }

@@ -525,6 +525,7 @@ fun SkyBanner(
     mode: HomeMode? = null,
     /** A mode was tapped: (mode, the sky's label, a search for the sky) — the last two for Sky mode. */
     onMode: (HomeMode, String, String) -> Unit = { _, _, _ -> },
+    onLeaveMode: (() -> Unit)? = null,
     /** What's playing, for a mode's photo and its player pill. */
     nowArt: Uri? = null,
     /** Opens the DJ decks (null: DJ mode is off). */
@@ -732,7 +733,7 @@ fun SkyBanner(
                 style = MaterialTheme.typography.labelLarge.copy(shadow = SkyTextShadow), fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(start = 20.dp, bottom = 8.dp).semantics { heading() },
             )
-            ModesRow(mode, { m -> onMode(m, skyLabel, skyQuery) }, onDj = onDj)
+            ModesRow(mode, { m -> onMode(m, skyLabel, skyQuery) }, onDj = onDj, onLeave = onLeaveMode)
         }
     }
 }

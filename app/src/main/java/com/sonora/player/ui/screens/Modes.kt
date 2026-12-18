@@ -98,9 +98,45 @@ enum class HomeMode(
     }
 }
 
+/** What to search YouTube Music's playlists for, per language, for a mode's music. */
+fun modePlaylistQueries(m: HomeMode, langs: List<String>): List<String> {
+    fun per(lang: String): String? = when (m) {
+        HomeMode.PARTY -> when (lang) {
+            "Hindi" -> "bollywood party hits"; "Punjabi" -> "punjabi party songs"; "English" -> "english pop party songs"
+            "Tamil" -> "tamil kuthu party songs"; "Telugu" -> "telugu mass party songs"; "Marathi" -> "marathi dj songs"
+            "Bengali" -> "bengali party songs"; "Urdu" -> "pakistani party songs"; "K-pop" -> "kpop party hits"
+            "J-pop" -> "jpop upbeat hits"; "Latin" -> "reggaeton party hits"; else -> "$lang party songs"
+        }
+        HomeMode.GYM -> when (lang) {
+            "Hindi" -> "bollywood workout"; "Punjabi" -> "punjabi gym songs"; "English" -> "english pop workout songs"
+            "K-pop" -> "kpop workout"; "Latin" -> "latin workout"; else -> "$lang workout songs"
+        }
+        HomeMode.TRAVEL -> when (lang) {
+            "Hindi" -> "bollywood road trip"; "Punjabi" -> "punjabi road trip songs"; "English" -> "english road trip songs"
+            else -> "$lang road trip songs"
+        }
+        HomeMode.CHILL -> when (lang) {
+            "Hindi" -> "bollywood chill"; "English" -> "english chill pop songs"; "Punjabi" -> "punjabi chill songs"
+            else -> "$lang chill songs"
+        }
+        HomeMode.LOVE -> when (lang) {
+            "Hindi" -> "bollywood romantic hits"; "Punjabi" -> "punjabi romantic songs"; "English" -> "love songs"
+            else -> "$lang romantic songs"
+        }
+        // Mostly without words: the same everywhere.
+        HomeMode.OFFICE, HomeMode.SLEEP, HomeMode.SKY -> null
+    }
+    val general = when (m) {
+        HomeMode.OFFICE -> listOf("deep focus", "lofi beats to study", "instrumental focus")
+        HomeMode.SLEEP -> listOf("sleep music", "calm piano for sleep", "ambient sleep")
+        else -> emptyList()
+    }
+    return (langs.mapNotNull(::per) + general).distinct().ifEmpty { listOf(m.query) }
+}
+
 /** The row of modes under the greeting: dark glass cards in each mode's colour, the one that's on ringed in white. */
 @Composable
-fun ModesRow(active: HomeMode?, onPick: (HomeMode) -> Unit, modifier: Modifier = Modifier, onDj: (() -> Unit)? = null) {
+fun ModesRow(active: HomeMode?, onPick: (HomeMode) -> Unit, modifier: Modifier = Modifier, onDj: (() -> Unit)? = null, onLeave: (() -> Unit)? = null) {
     LazyRow(modifier, contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         // DJ decks (when switched on in Settings): mix by hand.
         if (onDj != null) item(key = "dj") {
@@ -127,14 +163,16 @@ fun ModesRow(active: HomeMode?, onPick: (HomeMode) -> Unit, modifier: Modifier =
                 Modifier.width(104.dp).height(118.dp).clip(shape)
                     .background(Brush.linearGradient(listOf(m.colors[m.colors.size - 2], m.colors.first()), Offset.Zero, Offset(0f, Float.POSITIVE_INFINITY)))
                     .border(if (on) 2.dp else 1.dp, if (on) Color.White else Color.White.copy(alpha = 0.14f), shape)
-                    .bounceClick(if (on) "Leave ${m.label} mode" else "${m.label} mode", bounded = true, scaleDown = 0.95f, shape = shape) { onPick(m) }
+                    .bounceClick(if (on) "Open ${m.label} mode" else "${m.label} mode", bounded = true, scaleDown = 0.95f, shape = shape) { onPick(m) }
                     .semantics(mergeDescendants = true) { contentDescription = "${m.label} mode. ${m.line}"; selected = on }
                     .padding(12.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         Modifier.size(30.dp).clip(CircleShape).background(Color.White.copy(alpha = if (on) 0.95f else 0.12f))
-                            .border(1.dp, Color.White.copy(alpha = 0.2f), CircleShape),
+                            .border(1.dp, Color.White.copy(alpha = 0.2f), CircleShape)
+                            // The cross on the mode that's on ends it; the rest of the card opens its screen.
+                            .then(if (on && onLeave != null) Modifier.bounceClick("Leave ${m.label} mode", m.accent, onClick = onLeave) else Modifier),
                         contentAlignment = Alignment.Center,
                     ) { LIcon(if (on) L.drawable.lucide_ic_x else m.icon, null, tint = if (on) m.accent else Color.White, size = 15.dp) }
                     Spacer(Modifier.weight(1f))

@@ -199,4 +199,8 @@ dependencies {
 
     debugImplementation(libs.androidx.ui.tooling)
     testImplementation(libs.junit)
+    // A real XML pull parser for testing the podcast feed reader off the phone.
+    testImplementation("net.sf.kxml:kxml2:2.3.0")
+    // The real org.json for unit tests (Android's is a stub off the device).
+    testImplementation("org.json:json:20250517")
 }

@@ -61,6 +61,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import com.sonora.player.ui.components.carouselCard
+import com.sonora.player.ui.components.carouselParallax
+import com.sonora.player.ui.components.riseIn
+import androidx.compose.animation.core.animateFloat
+import com.sonora.player.ui.fluid.liquidPress
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
@@ -157,11 +162,18 @@ fun YourArtistsShelf(vm: MainViewModel, actions: UiActions) {
                 LIcon(L.drawable.lucide_ic_layers, null, size = 16.dp); Spacer(Modifier.width(6.dp)); Text("Deck")
             }
         }
-        LazyRow(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(cards.take(16), key = { "ya-" + it.name.lowercase() }) { a ->
+        val row = androidx.compose.foundation.lazy.rememberLazyListState()
+        // Who's playing now: their card gets moving bars and a slowly turning photo.
+        val now by vm.player.collectAsStateWithLifecycle()
+        val nowArtist = now.artist.lowercase()
+        LazyRow(state = row, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            itemsIndexed(cards.take(16), key = { _, it -> "ya-" + it.name.lowercase() }) { i, a ->
                 val c = rememberCardColours(a.art)
+                val key = "ya-" + a.name.lowercase()
+                val playingThem = now.isPlaying && a.name.length > 1 && nowArtist.contains(a.name.lowercase())
                 Box(
-                    Modifier.width(156.dp).height(196.dp).clip(RoundedCornerShape(12.dp)).background(c.bg)
+                    Modifier.riseIn(i).carouselCard(row, key).liquidPress(0.96f)
+                        .width(156.dp).height(196.dp).clip(RoundedCornerShape(12.dp)).background(c.bg)
                         .clickable(onClickLabel = "Open ${a.name}") { if (a.entity != null) actions.likedArtist(a.entity) else actions.artist(a.name) }
                         .semantics { contentDescription = a.name + if (a.liked) ", liked" else "" },
                 ) {
@@ -173,10 +185,17 @@ fun YourArtistsShelf(vm: MainViewModel, actions: UiActions) {
                         onTextLayout = { base.floatValue = it.getLineBaseline(0) },
                         modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp).bigCut(26f) { base.floatValue },
                     )
+                    val spin = if (playingThem) {
+                        val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "spin")
+                        t.animateFloat(0f, 360f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(9000, easing = androidx.compose.animation.core.LinearEasing)), label = "r")
+                    } else null
                     Artwork(
-                        a.art?.let(Uri::parse), Modifier.align(Alignment.BottomEnd).padding(10.dp).size(84.dp),
+                        a.art?.let(Uri::parse),
+                        Modifier.align(Alignment.BottomEnd).padding(10.dp).carouselParallax(row, key, 14f)
+                            .graphicsLayer { rotationZ = spin?.value ?: 0f }.size(84.dp),
                         CircleShape, L.drawable.lucide_ic_mic_vocal,
                     )
+                    if (playingThem) NowBars(c.ink, Modifier.align(Alignment.TopEnd).padding(12.dp))
                     Column(Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 12.dp)) {
                         if (a.liked) com.sonora.player.ui.components.SmallHeart(size = 16.dp)
                         a.minutes?.takeIf { it > 0 }?.let {
@@ -185,6 +204,20 @@ fun YourArtistsShelf(vm: MainViewModel, actions: UiActions) {
                     }
                 }
             }
+        }
+    }
+}
+
+/** Four little bars bouncing out of step: this artist is playing right now. */
+@Composable
+private fun NowBars(color: Color, modifier: Modifier = Modifier) {
+    val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "bars")
+    val p by t.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(900, easing = androidx.compose.animation.core.LinearEasing)), label = "p")
+    androidx.compose.foundation.Canvas(modifier.size(18.dp, 14.dp)) {
+        val w = size.width / 7f
+        for (i in 0 until 4) {
+            val h = size.height * (0.3f + 0.7f * kotlin.math.abs(kotlin.math.sin((p + i * 0.27f) * 2 * Math.PI)).toFloat())
+            drawRoundRect(color, Offset(i * w * 2f, size.height - h), Size(w, h), androidx.compose.ui.geometry.CornerRadius(w / 2))
         }
     }
 }
