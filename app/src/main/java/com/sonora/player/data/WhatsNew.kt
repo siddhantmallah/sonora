@@ -18,6 +18,21 @@ object WhatsNew {
 
     private val playReleases: List<Release> = listOf(
         Release(
+            "1.10.1", "30 Dec 2026", "New mode pages, and a crash fixed",
+            new = listOf(
+                Item("New pages for six modes", "Gym is a timer that fills the screen and drains as you work. Office shows when you'll finish, with your focus sessions and breaks. Party puts the cover and the next songs up large, and lets anyone add a song. Chill is only the picture. Love is the lyrics, line by line. Sleep is a dim clock and a line you drag to set when the music stops."),
+                Item("Album pages in the cover's colours", "A new page for albums, coloured from the cover, with numbered songs, the length, the quality and the release details."),
+                Item("Import playlists", "Library › Import playlist takes a Spotify or Apple Music link, or an M3U file, and finds the songs you have on your phone. Playlists can be saved as M3U too."),
+                Item("Edit tags", "Change the title, artist, album, year and cover of a song on your phone, or of a whole album, from its menu."),
+                Item("More places for lyrics", "When the first source has none, Radioly also looks in NetEase, KuGou and lyrics.ovh, and picks timed lyrics first."),
+                Item("Colourful headings", "Each word gets its own colour, and now and then a wave runs through the letters. You can turn it off in Settings."),
+            ),
+            fixed = listOf(
+                Item("Crashes", "A fault in how the app was packed could close it when a button was pressed or a screen redrew itself."),
+                Item("Small things", "Status bar icons stay readable after changing theme, and the Sleep page no longer lights up with a pop-up when you set its timer."),
+            ),
+        ),
+        Release(
             "1.10.0", "15 Dec 2026", "Mix it yourself",
             new = listOf(
                 Item("DJ decks", "Turn on Settings › DJ decks, then tap Decks in Modes. Deck A is the song playing and deck B the next one, or any song from Up next. Sync matches their tempo and lines up their bars, Start drops B on the beat, and you get HI/MID/LOW with kills, a filter, tempo, Echo out and a crossfader. Slide it over to B and B carries on as the song playing."),
@@ -86,6 +101,24 @@ object WhatsNew {
     )
 
     private val fullReleases: List<Release> = listOf(
+        Release(
+            "1.10.1", "30 Dec 2026", "New mode pages, and a crash fixed",
+            new = listOf(
+                Item("New pages for six modes", "Gym is a timer that fills the screen and drains as you work. Office shows when you'll finish, with your focus sessions and breaks. Party puts the cover and the next songs up large, and lets anyone add a song. Chill is only the picture. Love is the lyrics, line by line. Sleep is a dim clock and a line you drag to set when the music stops."),
+                Item("Album pages in the cover's colours", "A new page for albums and online playlists, coloured from the cover, with numbered songs, the length, the quality and the release details."),
+                Item("Import playlists", "Library › Import playlist takes a Spotify, Apple Music or YouTube Music link, or an M3U file. Songs that can't be found are listed. Playlists of songs on your phone can be saved as M3U too."),
+                Item("Edit tags", "Change the title, artist, album, year and cover of a song on your phone, or of a whole album, from its menu."),
+                Item("More places for lyrics", "When the first source has none, Radioly also looks in NetEase, KuGou and lyrics.ovh, and picks timed lyrics first."),
+                Item("Download buttons and new charts", "Download a song straight from its row or from the player. Home also shows what's on top on Apple Music and Spotify."),
+                Item("Colourful headings", "Each word gets its own colour, and now and then a wave runs through the letters. You can turn it off in Settings."),
+                Item("Your name on Home", "The big greeting now says hello to you when you're signed in."),
+            ),
+            fixed = listOf(
+                Item("Crashes", "A fault in how the app was packed could close it when a button was pressed or a screen redrew itself."),
+                Item("Downloads", "They run at full speed, and ones that fail can be tried again from the Downloads page."),
+                Item("Small things", "Status bar icons stay readable after changing theme, music video covers lose their black bars, and the DJ card on Home is easier to read."),
+            ),
+        ),
         Release(
             "1.10.0", "15 Dec 2026", "Mix it yourself",
             new = listOf(
