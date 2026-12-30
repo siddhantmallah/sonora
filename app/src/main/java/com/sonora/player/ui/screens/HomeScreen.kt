@@ -24,6 +24,7 @@ import androidx.compose.animation.togetherWith
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.Box
@@ -120,11 +121,14 @@ private fun HomeBody(vm: MainViewModel, actions: UiActions, mode: HomeMode?) {
     val signedIn by vm.ytSignedIn.collectAsStateWithLifecycle()
     val online by vm.online.collectAsStateWithLifecycle()
     val downloaded by vm.downloadedTracks.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { vm.loadFeed(); vm.refreshWeather(); vm.loadTrending(); vm.loadAppleCharts() }
+    LaunchedEffect(Unit) { vm.loadFeed(); vm.refreshWeather(); vm.loadTrending(); vm.loadCharts() }
     val weather by vm.weather.collectAsStateWithLifecycle()
     val trending by vm.trending.collectAsStateWithLifecycle()
-    val appleSongs by vm.appleSongs.collectAsStateWithLifecycle()
-    val appleAlbums by vm.appleAlbums.collectAsStateWithLifecycle()
+    val chartSongs by vm.chartSongs.collectAsStateWithLifecycle()
+    // The other services' charts are found through YouTube Music: once its own chart has come in, it's reachable,
+    // so this is the moment to try them again if they failed before (it does nothing when they're already loaded).
+    LaunchedEffect(trending.isNotEmpty()) { if (trending.isNotEmpty()) vm.loadCharts() }
+    val chartAlbums by vm.chartAlbums.collectAsStateWithLifecycle()
     val context = androidx.compose.ui.platform.LocalContext.current
     var hasLocation by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(vm.c.ambient.hasPermission()) }
     var locationNote by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -389,23 +393,14 @@ private fun HomeBody(vm: MainViewModel, actions: UiActions, mode: HomeMode?) {
             // ---- Fit my trip: a mix that ends when you arrive
             if (online && !profile.isEmpty) flowItem(list, jelly, key = "trip") { FitTripCard(vm) }
 
-            // ---- Top songs today (YouTube Music charts)
-            if (online && trending.isNotEmpty()) {
-                flowItem(list, jelly, key = "trending") { TrendingSection("Top songs", trending, listOf("IN" to "India", "ZZ" to "Global"), vm) }
-            }
-
-            // ---- What Apple Music's listeners are playing, found here to play
-            if (online && appleSongs.isNotEmpty()) {
-                flowItem(list, jelly, key = "apple-songs") { TrendingSection("Top on Apple Music", mapOf("A" to appleSongs), listOf("A" to "Apple Music"), vm) }
-            }
-            if (online && appleAlbums.isNotEmpty()) {
-                flowItem(list, jelly, key = "apple-albums-header", contentType = "header") { HomeHeader("Apple Music albums") }
-                flowItem(list, jelly, key = "apple-albums") {
-                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(appleAlbums, key = { it.browseId }) { a -> com.sonora.player.ui.youtube.YtCard(a, vm, actions) }
-                    }
+            // ---- Top songs: YouTube Music's charts, and Apple Music's and Spotify's found here to play
+            val songCharts = trending + chartSongs
+            if (online && songCharts.isNotEmpty()) {
+                flowItem(list, jelly, key = "trending") {
+                    TrendingSection("Top songs", songCharts, listOf("IN" to "India", "ZZ" to "Global", "apple" to "Apple Music", "spotify" to "Spotify"), vm)
                 }
             }
+            if (online && chartAlbums.isNotEmpty()) flowItem(list, jelly, key = "top-albums") { TopAlbumsSection(chartAlbums, vm, actions) }
 
             // ---- Made for you
             val made = if (feed.dailyMixes.size <= 4) emptyList() else feed.dailyMixes.drop(3)
@@ -747,7 +742,8 @@ fun TrackCard(track: Track, onClick: () -> Unit) {
         else Artwork(track.art, Modifier.size(140.dp), RoundedCornerShape(12.dp))
         Spacer(Modifier.height(6.dp))
         Text(
-            track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge,
+            // Two lines, and always the height of two, so a row of cards keeps its artist lines level.
+            track.title, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge,
             color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
         )
         Text(track.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -783,28 +779,55 @@ fun AlbumCard(album: Album, modifier: Modifier = Modifier, onClick: () -> Unit) 
     }
 }
 
+/** The switch between charts: one pill each, the chosen one filled. */
+@Composable
+private fun ChartChips(options: List<Pair<String, String>>, selected: String, modifier: Modifier = Modifier, onSelect: (String) -> Unit) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        options.forEach { (code, label) ->
+            val sel = selected == code
+            Text(
+                label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                color = if (sel) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.clip(RoundedCornerShape(50))
+                    .background(if (sel) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                    .clickable(onClickLabel = "Show $label") { onSelect(code) }
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+            )
+        }
+    }
+}
+
+/** The albums most played on Apple Music and Spotify, as cards that open the album. */
+@Composable
+private fun TopAlbumsSection(charts: Map<String, List<com.sonora.player.youtube.YtCollection>>, vm: MainViewModel, actions: UiActions) {
+    val options = listOf("apple" to "Apple Music", "spotify" to "Spotify").filter { !charts[it.first].isNullOrEmpty() }
+    if (options.isEmpty()) return
+    var picked by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(options.first().first) }
+    val source = if (options.any { it.first == picked }) picked else options.first().first
+    Column {
+        if (options.size > 1) HomeHeader("Top albums") { ChartChips(options, source, Modifier.padding(end = 8.dp)) { picked = it } }
+        else HomeHeader("Top albums on ${options.first().second}")
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(charts[source].orEmpty(), key = { "$source-${it.browseId}" }) { a -> com.sonora.player.ui.youtube.YtCard(a, vm, actions) }
+        }
+    }
+}
+
 /** A top-songs chart as a swipeable numbered list; with more than one chart in [charts], [labels] become a switch. */
 @Composable
 private fun TrendingSection(title: String, charts: Map<String, List<com.sonora.player.youtube.YtSong>>, labels: List<Pair<String, String>>, vm: MainViewModel) {
-    var region by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(labels.firstOrNull { !charts[it.first].isNullOrEmpty() }?.first ?: labels.first().first) }
+    var picked by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(labels.first().first) }
+    // The first chart that has loaded stands in until the picked one has.
+    val region = if (!charts[picked].isNullOrEmpty()) picked else labels.firstOrNull { !charts[it.first].isNullOrEmpty() }?.first ?: picked
     val list = charts[region].orEmpty()
     val nowPlaying = LocalNowPlayingId.current
     Column {
-        HomeHeader(title) {
-            val options = labels.filter { !charts[it.first].isNullOrEmpty() }
-            if (options.size > 1) Row(Modifier.padding(end = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                options.forEach { (code, label) ->
-                    val sel = region == code
-                    Text(
-                        label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
-                        color = if (sel) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.clip(RoundedCornerShape(50))
-                            .background(if (sel) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-                            .clickable(onClickLabel = "Top songs in $label") { region = code }
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                    )
-                }
-            }
+        val options = labels.filter { !charts[it.first].isNullOrEmpty() }
+        // Two fit beside the heading; more get a row of their own under it.
+        if (options.size == 2) HomeHeader(title) { ChartChips(options, region, Modifier.padding(end = 8.dp)) { picked = it } }
+        else {
+            HomeHeader(title)
+            if (options.size > 2) ChartChips(options, region, Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) { picked = it }
         }
         androidx.compose.animation.AnimatedContent(
             list, label = "trending",
@@ -855,7 +878,6 @@ private fun TrendingSection(title: String, charts: Map<String, List<com.sonora.p
 private fun FitTripCard(vm: MainViewModel) {
     // A flat colour tile in the hero's voice: the question in big type, the lengths as white pills.
     val bg = Color(0xFF1F6F6B)
-    val base = remember { androidx.compose.runtime.mutableFloatStateOf(-1f) }
     Column(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 28.dp).clip(RoundedCornerShape(16.dp))
             .background(bg).padding(16.dp),
@@ -865,8 +887,7 @@ private fun FitTripCard(vm: MainViewModel) {
                 Text(
                     "Fit my trip", color = Color.White,
                     style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Black, fontSize = 34.sp, lineHeight = 34.sp, letterSpacing = (-1.2).sp),
-                    onTextLayout = { base.floatValue = it.getLineBaseline(0) },
-                    modifier = Modifier.bigCut(34f) { base.floatValue }.semantics { heading() },
+                    modifier = Modifier.semantics { heading() },
                 )
                 Spacer(Modifier.height(4.dp))
                 Text("Your music, ending right as you arrive", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodyMedium)

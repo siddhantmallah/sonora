@@ -42,7 +42,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -55,6 +58,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -248,11 +252,14 @@ fun AlbumHero(
     onDownload: (() -> Unit)? = null,
     canPlay: Boolean = true,
     fallback: Int = L.drawable.lucide_ic_disc_3,
+    /** The cover and title jump out of place in short bursts (see [glitch]). */
+    glitch: Boolean = false,
     /** Round buttons at the top right (radio, add to playlist…). */
     topActions: @Composable RowScope.() -> Unit = {},
 ) {
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bleed = tone.bleed && cover != null
+    val burst = rememberGlitch(glitch && cover != null)
     Box(Modifier.fillMaxWidth()) {
         if (bleed) {
             Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to tone.top, 0.6f to tone.top, 1f to tone.bg)))
@@ -263,7 +270,8 @@ fun AlbumHero(
                     .drawWithContent {
                         drawContent()
                         drawRect(Brush.verticalGradient(0f to Color.Black, 0.62f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
-                    },
+                    }
+                    .glitch { burst.intValue },
                 RectangleShape, fallback,
             )
         }
@@ -272,7 +280,7 @@ fun AlbumHero(
                 // The words start a little before the cover ends, in the part that has already dissolved.
                 Spacer(Modifier.fillMaxWidth().aspectRatio(1.07f))
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                    HeroWords(tone, title, artist, meta, onArtist, TextAlign.Start)
+                    HeroWords(tone, title, artist, meta, onArtist, TextAlign.Start) { burst.intValue }
                     Spacer(Modifier.height(22.dp))
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (like != null) LikeCircle(like, title, tone)
@@ -289,12 +297,13 @@ fun AlbumHero(
                 Artwork(
                     cover,
                     Modifier.padding(horizontal = 28.dp).fillMaxWidth().aspectRatio(1f).sharedCover(coverKey)
-                        .graphicsLayer { shadowElevation = 22.dp.toPx(); shape = RoundedCornerShape(16.dp); clip = true },
+                        .graphicsLayer { shadowElevation = 22.dp.toPx(); shape = RoundedCornerShape(16.dp); clip = true }
+                        .glitch { burst.intValue },
                     RoundedCornerShape(16.dp), fallback,
                 )
                 Spacer(Modifier.height(22.dp))
                 Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    HeroWords(tone, title, artist, meta, onArtist, TextAlign.Center)
+                    HeroWords(tone, title, artist, meta, onArtist, TextAlign.Center) { burst.intValue }
                     Spacer(Modifier.height(20.dp))
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         if (canPlay) {
@@ -342,10 +351,10 @@ private fun LikeCircle(like: Pair<Boolean, () -> Unit>, title: String, tone: Ton
 }
 
 @Composable
-private fun HeroWords(tone: Tone, title: String, artist: String, meta: String, onArtist: (() -> Unit)?, align: TextAlign) {
+private fun HeroWords(tone: Tone, title: String, artist: String, meta: String, onArtist: (() -> Unit)?, align: TextAlign, burst: () -> Int = { 0 }) {
     Text(
         title, color = tone.ink, textAlign = align, maxLines = 3, overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.semantics { heading() },
+        modifier = Modifier.glitch(0.5f, burst).semantics { heading() },
         style = MaterialTheme.typography.headlineMedium.copy(
             fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp,
             fontSize = if (title.length > 28) 24.sp else 30.sp, lineHeight = if (title.length > 28) 29.sp else 35.sp,
@@ -381,9 +390,64 @@ fun TrackNumber(number: Int, current: Boolean) {
     }
 }
 
+/**
+ * The clock for [glitch]: 0 while everything sits still, and for a short burst every few seconds a new number each
+ * frame or two (the seed that burst's slices are cut from). Stays 0 when [enabled] is off or the phone has
+ * animations turned off.
+ */
+@Composable
+fun rememberGlitch(enabled: Boolean): androidx.compose.runtime.MutableIntState {
+    val seed = remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(enabled) {
+        seed.intValue = 0
+        val moves = android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
+        if (!enabled || !moves) return@LaunchedEffect
+        val rnd = kotlin.random.Random(System.nanoTime())
+        delay(1100)
+        while (true) {
+            repeat(rnd.nextInt(4, 9)) { seed.intValue = rnd.nextInt(1, Int.MAX_VALUE); delay(rnd.nextLong(45, 95)) }
+            seed.intValue = 0
+            delay(rnd.nextLong(2800, 6400))
+        }
+    }
+    return seed
+}
+
+/**
+ * A signal glitch over whatever this draws: while [seed] isn't 0, a few thin bands of it are redrawn knocked
+ * sideways, each trailing a red and a cyan ghost. Read only while drawing, so a burst never recomposes the page.
+ */
+fun Modifier.glitch(strength: Float = 1f, seed: () -> Int): Modifier = drawWithContent {
+    drawContent()
+    val s = seed()
+    if (s == 0) return@drawWithContent
+    val rnd = kotlin.random.Random(s)
+    val content = this
+    repeat(rnd.nextInt(2, 6)) {
+        val h = size.height * (0.025f + rnd.nextFloat() * 0.10f)
+        val y = rnd.nextFloat() * (size.height - h)
+        val dx = (rnd.nextFloat() - 0.5f) * size.width * 0.18f * strength
+        val split = 5.dp.toPx() * strength * if (dx < 0) -1f else 1f
+        clipRect(0f, y, size.width, y + h) {
+            translate(dx, 0f) { content.drawContent() }
+            for ((tint, off) in listOf(Color(0xFFFF1744) to dx + split, Color(0xFF00E5FF) to dx - split)) {
+                val paint = androidx.compose.ui.graphics.Paint().apply {
+                    colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(tint, BlendMode.Modulate)
+                    blendMode = BlendMode.Screen
+                    alpha = 0.34f
+                }
+                drawContext.canvas.saveLayer(androidx.compose.ui.geometry.Rect(0f, y, size.width, y + h), paint)
+                translate(off, 0f) { content.drawContent() }
+                drawContext.canvas.restore()
+            }
+        }
+    }
+}
+
 /** The sleeve's small print under an album's songs: how much music, its quality, the release date, who owns it. */
 @Composable
-fun AlbumFooter(songs: Int, durationMs: Long, quality: String?, released: String?, copyright: String?) {
+fun AlbumFooter(songs: Int, durationMs: Long, quality: String?, released: String?, copyright: String?, barcode: String? = null) {
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             Text(if (songs == 1) "1 song" else "$songs songs", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Normal)
@@ -401,7 +465,60 @@ fun AlbumFooter(songs: Int, durationMs: Long, quality: String?, released: String
         }
         if (released != null) { Spacer(Modifier.height(8.dp)); Text(released, style = small, color = soft) }
         if (copyright != null) { Spacer(Modifier.height(4.dp)); Text(copyright, style = small, color = soft) }
+        if (barcode != null) { Spacer(Modifier.height(18.dp)); Barcode(barcode, soft) }
     }
+}
+
+/** The album's barcode from MusicBrainz, once found; null until then, and when there's none. */
+@Composable
+fun rememberBarcode(vm: com.sonora.player.ui.MainViewModel, title: String, artist: String): String? {
+    val code by androidx.compose.runtime.produceState<String?>(null, title, artist) {
+        value = if (title.isBlank()) null else runCatching { vm.c.facts.barcode(title, artist) }.getOrNull()
+    }
+    return code
+}
+
+/** A UPC / EAN-13 barcode drawn as the bars it would have on the sleeve, its digits under it. */
+@Composable
+private fun Barcode(code: String, color: Color) {
+    val bars = remember(code) { ean13Bars(code) } ?: return
+    Column(Modifier.semantics { contentDescription = "Barcode ${code.toList().joinToString(" ")}" }) {
+        Box(
+            Modifier.width(152.dp).height(34.dp).drawBehind {
+                val w = size.width / bars.size
+                var i = 0
+                // Runs of dark modules as one rectangle each, so there are no hairline seams between them.
+                while (i < bars.size) {
+                    if (!bars[i]) { i++; continue }
+                    var j = i
+                    while (j < bars.size && bars[j]) j++
+                    drawRect(color, androidx.compose.ui.geometry.Offset(i * w, 0f), androidx.compose.ui.geometry.Size((j - i) * w, size.height))
+                    i = j
+                }
+            },
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(code, style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 2.4.sp), color = color)
+    }
+}
+
+private val EAN_L = listOf("0001101", "0011001", "0010011", "0111101", "0100011", "0110001", "0101111", "0111011", "0110111", "0001011")
+private val EAN_PARITY = listOf("LLLLLL", "LLGLGG", "LLGGLG", "LLGGGL", "LGLLGG", "LGGLLG", "LGGGLL", "LGLGLG", "LGLGGL", "LGGLGL")
+
+/** The 95 modules of an EAN-13 barcode (true = dark); a 12-digit UPC is the same code with a leading zero. Null if [code] isn't one. */
+internal fun ean13Bars(code: String): BooleanArray? {
+    val digits = (if (code.length == 12) "0$code" else code).takeIf { it.length == 13 && it.all(Char::isDigit) }?.map { it - '0' } ?: return null
+    val out = StringBuilder("101")
+    val parity = EAN_PARITY[digits[0]]
+    for (i in 1..6) {
+        val l = EAN_L[digits[i]]
+        // The "G" set is the right-hand set read backwards; the right-hand set is "L" with its bars and gaps swapped.
+        out.append(if (parity[i - 1] == 'L') l else l.map { if (it == '0') '1' else '0' }.joinToString("").reversed())
+    }
+    out.append("01010")
+    for (i in 7..12) out.append(EAN_L[digits[i]].map { if (it == '0') '1' else '0' }.joinToString(""))
+    out.append("101")
+    return BooleanArray(out.length) { out[it] == '1' }
 }
 
 /**

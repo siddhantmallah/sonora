@@ -37,9 +37,42 @@ data class MusicFacts(
  */
 class MusicFactsRepository(private val http: OkHttpClient) {
     private val cache = ConcurrentHashMap<String, MusicFacts>()
+    private val barcodes = ConcurrentHashMap<String, String>()
 
     suspend fun album(title: String, artist: String): MusicFacts? = find("album", title, artist)
     suspend fun song(title: String, artist: String): MusicFacts? = find("song", title, artist)
+
+    /**
+     * The album's barcode (UPC or EAN, 12 or 13 digits) from MusicBrainz, the open music encyclopedia, or null.
+     * Sends the album's title and artist; no key.
+     */
+    suspend fun barcode(title: String, artist: String): String? {
+        val t = clean(title)
+        val a = firstArtist(artist)
+        if (norm(t).length < 2 || a.isEmpty()) return null
+        val key = "${norm(t)}|${norm(a)}"
+        barcodes[key]?.let { return it.ifEmpty { null } }
+        return withContext(Dispatchers.IO) {
+            val url = "https://musicbrainz.org/ws/2/release/".toHttpUrlOrNull()!!.newBuilder()
+                .addQueryParameter("query", "release:\"${t.replace("\"", "")}\" AND artist:\"${a.replace("\"", "")}\"")
+                .addQueryParameter("fmt", "json").addQueryParameter("limit", "12").build().toString()
+            // MusicBrainz is a volunteer-run service that often answers "busy": a few spaced tries, then leave it
+            // for the next time the album is opened.
+            repeat(4) { attempt ->
+                if (attempt > 0) kotlinx.coroutines.delay(1_600L * attempt)
+                try {
+                    val found = pickBarcode(get(url, "Radioly/${com.sonora.player.BuildConfig.VERSION_NAME} (https://radioly.in)"), t)
+                    barcodes[key] = found.orEmpty()
+                    return@withContext found
+                } catch (e: IOException) {
+                    // busy or offline: try again
+                } catch (e: org.json.JSONException) {
+                    return@withContext null
+                }
+            }
+            null
+        }
+    }
 
     private suspend fun find(kind: String, title: String, artist: String): MusicFacts? {
         val t = clean(title)
@@ -92,8 +125,8 @@ class MusicFactsRepository(private val http: OkHttpClient) {
         )
     }
 
-    private fun get(url: String): String? =
-        http.newCall(Request.Builder().url(url).build()).execute().use { r ->
+    private fun get(url: String, agent: String? = null): String? =
+        http.newCall(Request.Builder().url(url).apply { if (agent != null) header("User-Agent", agent) }.build()).execute().use { r ->
             if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
             r.body.string()
         }
@@ -107,6 +140,16 @@ class MusicFactsRepository(private val http: OkHttpClient) {
         private val VIDEO_TAIL = Regex("""\s*[|｜].*$""")
         private val NOT_WORD = Regex("""[^\p{L}\p{N}]+""")
         private val ARTIST_SPLIT = Regex("""\s*(?:,|&|;|/|\bfeat\.?\s|\bft\.?\s|\bx\s)\s*""", RegexOption.IGNORE_CASE)
+
+        /** The first official release with this title that has a barcode, from a MusicBrainz release search. */
+        fun pickBarcode(body: String?, title: String): String? {
+            val releases = JSONObject(body ?: return null).optJSONArray("releases") ?: return null
+            val want = norm(clean(title))
+            val all = (0 until releases.length()).mapNotNull { releases.optJSONObject(it) }.filter { r ->
+                norm(clean(r.optString("title"))) == want && r.optString("barcode").let { b -> (b.length == 12 || b.length == 13) && b.all(Char::isDigit) }
+            }
+            return (all.firstOrNull { it.optString("status") == "Official" } ?: all.firstOrNull())?.optString("barcode")
+        }
 
         /** "lovely (with Khalid) - Single" -> "lovely" */
         fun clean(title: String): String =

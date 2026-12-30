@@ -684,7 +684,7 @@ fun SkyBanner(
                         style = MaterialTheme.typography.displaySmall.copy(
                             fontWeight = FontWeight.Black, fontSize = 40.sp, lineHeight = 38.sp, letterSpacing = (-1.2).sp, shadow = SkyTextShadow,
                         ),
-                        maxLines = 2, modifier = Modifier.skyCut(38.sp),
+                        maxLines = 2,
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
@@ -737,21 +737,6 @@ fun SkyBanner(
         }
     }
 }
-
-/** A thin slanted cut through big type, so the sky shows through it (the Library title's cut, on Home). */
-private fun Modifier.skyCut(lineHeight: androidx.compose.ui.unit.TextUnit): Modifier = this
-    .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
-    .drawWithContent {
-        drawContent()
-        // Through the middle of the first line's letters (as on the artist deck's names).
-        val y = lineHeight.toPx() * 0.5f
-        rotate(-3f) {
-            drawRect(
-                Color.Black, androidx.compose.ui.geometry.Offset(-12f, y), androidx.compose.ui.geometry.Size(size.width + 24f, 3.dp.toPx()),
-                blendMode = androidx.compose.ui.graphics.BlendMode.DstOut,
-            )
-        }
-    }
 
 
 

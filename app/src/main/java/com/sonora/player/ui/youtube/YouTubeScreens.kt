@@ -415,6 +415,7 @@ fun YtBrowseScreen(vm: MainViewModel, browseId: String, actions: UiActions) {
         val bits = remember(page.subtitle) { page.subtitle.orEmpty().split(" • ").map { it.trim() }.filter { it.isNotEmpty() } }
         val albumArtist = if (isAlbum) bits.firstOrNull { it.lowercase() !in ALBUM_KINDS && !it.first().isDigit() }.orEmpty() else ""
         val albumYear = bits.firstOrNull { it.length == 4 && it.all(Char::isDigit) }
+        val barcode = com.sonora.player.ui.screens.rememberBarcode(vm, if (isAlbum) pageTitle else "", albumArtist)
         val facts by androidx.compose.runtime.produceState<com.sonora.player.data.MusicFacts?>(null, browseId, pageTitle) {
             if (isAlbum) value = vm.c.facts.album(pageTitle, albumArtist)
         }
@@ -435,6 +436,7 @@ fun YtBrowseScreen(vm: MainViewModel, browseId: String, actions: UiActions) {
                         if (isAlbum) listOfNotNull(facts?.genre, albumYear ?: facts?.year?.toString()).joinToString(" · ")
                         else page.subtitle ?: if (songs.size == 1) "1 song" else "${songs.size} songs",
                         onBack = { actions.back() }, onPlay = { vm.playYt(songs) }, onShuffle = { vm.smartShuffle(tracks) },
+                        glitch = isAlbum && vm.settings.collectAsStateWithLifecycle().value.glitchCovers,
                         onArtist = songs.firstNotNullOfOrNull { s -> s.artists.firstOrNull { it.name.equals(albumArtist, ignoreCase = true) }?.browseId }?.let { id -> { actions.yt(id) } },
                         like = if (songs.isNotEmpty()) savedHere to { vm.toggleSaveYt(browseId, pageTitle, page.subtitle.orEmpty(), page.thumbnail, songs) } else null,
                         onDownload = if (songs.isEmpty()) null else ({ vm.downloads.download(songs) }),
@@ -524,7 +526,7 @@ fun YtBrowseScreen(vm: MainViewModel, browseId: String, actions: UiActions) {
                             ) { vm.playYt(shelf.songs, i) }
                         }
                         item(key = "footer") {
-                            com.sonora.player.ui.screens.AlbumFooter(shelf.songs.size, shelf.songs.sumOf { it.durationSec } * 1000L, null, facts?.releasedText, facts?.copyright)
+                            com.sonora.player.ui.screens.AlbumFooter(shelf.songs.size, shelf.songs.sumOf { it.durationSec } * 1000L, null, facts?.releasedText, facts?.copyright, barcode)
                         }
                     }
                     shelves(page.shelves.filterIndexed { i, _ -> i != first }, vm, actions, homeStyle = false)

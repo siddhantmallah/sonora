@@ -73,6 +73,8 @@ data class AppSettings(
     val songColourPlayer: Boolean = false,
     /** The record page in the player (the cover as a record you drag round to seek). */
     val recordPage: Boolean = true,
+    /** Album pages: the cover and title glitch in short bursts. */
+    val glitchCovers: Boolean = true,
     /** The Home mode that's on, as "GYM@<when picked>" (see HomeMode); empty: none. */
     val homeMode: String = "",
     /** Languages for suggestions, comma-separated; empty: automatic (see Languages). */
@@ -158,6 +160,7 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
         val recapOnHome = booleanPreferencesKey("recap_on_home")
         val songColourPlayer = booleanPreferencesKey("song_colour_player")
         val recordPage = booleanPreferencesKey("record_page")
+        val glitchCovers = booleanPreferencesKey("glitch_covers")
         val homeMode = stringPreferencesKey("home_mode")
         val musicLanguages = stringPreferencesKey("music_languages")
         val djMode = booleanPreferencesKey("dj_mode")
@@ -218,6 +221,7 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
             recapOnHome = p[Keys.recapOnHome] ?: d.recapOnHome,
             songColourPlayer = p[Keys.songColourPlayer] ?: d.songColourPlayer,
             recordPage = p[Keys.recordPage] ?: d.recordPage,
+            glitchCovers = p[Keys.glitchCovers] ?: d.glitchCovers,
             homeMode = p[Keys.homeMode] ?: d.homeMode,
             musicLanguages = p[Keys.musicLanguages] ?: d.musicLanguages,
             djMode = p[Keys.djMode] ?: d.djMode,

@@ -923,6 +923,7 @@ fun AlbumScreen(vm: MainViewModel, albumId: Long, actions: UiActions) {
     // the theme's colours first.
     val tone = rememberSettledTone(album.artUri) ?: return
     val facts by androidx.compose.runtime.produceState<com.sonora.player.data.MusicFacts?>(null, album.id) { value = vm.c.facts.album(album.title, album.artist) }
+    val barcode = rememberBarcode(vm, album.title, album.artist)
     val lossless = remember(album) { album.songs.isNotEmpty() && album.songs.all { it.extension in LOSSLESS_FILES } }
     val quality = if (lossless) "Lossless" else null
     // Tags often list several ("Alternative;Indie Rock;Dance"): the first is the one the record is filed under.
@@ -935,7 +936,7 @@ fun AlbumScreen(vm: MainViewModel, albumId: Long, actions: UiActions) {
                     tone, album.artUri, "album:${album.id}", album.title, album.artist,
                     listOfNotNull(genre, year?.toString(), quality).joinToString(" · "),
                     onBack = { actions.back() }, onPlay = { vm.play(album.songs) }, onShuffle = { vm.shuffle(album.songs) },
-                    onArtist = { actions.artist(album.artist) },
+                    onArtist = { actions.artist(album.artist) }, glitch = vm.settings.collectAsStateWithLifecycle().value.glitchCovers,
                     topActions = { ToneCircle(L.drawable.lucide_ic_list_plus, "Add to playlist", tone, size = 42.dp, over = tone.bleed) { actions.addToPlaylist(album.songs) } },
                 )
             }
@@ -947,7 +948,7 @@ fun AlbumScreen(vm: MainViewModel, albumId: Long, actions: UiActions) {
                     leading = { TrackNumber(if (song.trackNumber % 1000 > 0) song.trackNumber % 1000 else i + 1, nowId == song.id) },
                 )
             }
-            item(key = "footer") { AlbumFooter(album.songs.size, album.durationMs, quality, facts?.releasedText, facts?.copyright) }
+            item(key = "footer") { AlbumFooter(album.songs.size, album.durationMs, quality, facts?.releasedText, facts?.copyright, barcode) }
             if (more.isNotEmpty()) {
                 item {
                     com.sonora.player.ui.components.SectionHeader("More by ${album.artist}") {

@@ -365,12 +365,13 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
     val weather: StateFlow<com.sonora.player.data.Weather?> = _weather
     private val _trending = MutableStateFlow<Map<String, List<YtSong>>>(emptyMap())
     val trending: StateFlow<Map<String, List<YtSong>>> = _trending
-    private val _appleSongs = MutableStateFlow<List<YtSong>>(emptyList())
-    val appleSongs: StateFlow<List<YtSong>> = _appleSongs
-    private val _appleAlbums = MutableStateFlow<List<com.sonora.player.youtube.YtCollection>>(emptyList())
-    val appleAlbums: StateFlow<List<com.sonora.player.youtube.YtCollection>> = _appleAlbums
-    private var appleJob: kotlinx.coroutines.Job? = null
-    private var appleAt = 0L
+    /** Other services' charts, found here to play: songs and albums by service ("apple", "spotify"). */
+    private val _chartSongs = MutableStateFlow<Map<String, List<YtSong>>>(emptyMap())
+    val chartSongs: StateFlow<Map<String, List<YtSong>>> = _chartSongs
+    private val _chartAlbums = MutableStateFlow<Map<String, List<com.sonora.player.youtube.YtCollection>>>(emptyMap())
+    val chartAlbums: StateFlow<Map<String, List<com.sonora.player.youtube.YtCollection>>> = _chartAlbums
+    private var chartsJob: kotlinx.coroutines.Job? = null
+    private var chartsAt = 0L
 
     fun refreshWeather(force: Boolean = false) = viewModelScope.launch {
         c.ambient.weather(force)?.let { _weather.value = it }
@@ -754,16 +755,16 @@ val queries = if (langs.isEmpty()) listOf(query) else langs.map { "$query $it" }
     }
 
     /**
-     * Apple Music's most played songs and albums, each found in YouTube Music so it can play here. Ones that can't
-     * be found for certain are left out; the rest keep their chart order.
+     * Apple Music's and Spotify's most played songs and albums, each found in YouTube Music so it can play here.
+     * Ones that can't be found for certain are left out; the rest keep their chart order.
      */
-    fun loadAppleCharts() {
-        if (!com.sonora.player.BuildConfig.YOUTUBE || appleJob?.isActive == true) return
-        if (_appleSongs.value.isNotEmpty() && System.currentTimeMillis() - appleAt < 6 * 3_600_000L) return
-        appleJob = viewModelScope.launch {
+    fun loadCharts() {
+        if (!com.sonora.player.BuildConfig.YOUTUBE || chartsJob?.isActive == true) return
+        if (_chartSongs.value.isNotEmpty() && System.currentTimeMillis() - chartsAt < 6 * 3_600_000L) return
+        chartsJob = viewModelScope.launch {
             val gate = kotlinx.coroutines.sync.Semaphore(4)
-            val songs = async {
-                runCatching { c.appleCharts.songs() }.getOrDefault(emptyList()).map { e ->
+            suspend fun songs(entries: List<com.sonora.player.data.ChartEntry>) = kotlinx.coroutines.coroutineScope {
+                entries.map { e ->
                     async {
                         gate.withPermit {
                             runCatching { com.sonora.player.data.AppleCharts.match(e, yt.search("${e.title} ${e.artist}", com.sonora.player.youtube.YtSearchFilter.SONGS).allSongs) }.getOrNull()
@@ -771,8 +772,8 @@ val queries = if (langs.isEmpty()) listOf(query) else langs.map { "$query $it" }
                     }
                 }.mapNotNull { it.await() }.distinctBy { it.videoId }
             }
-            val albums = async {
-                runCatching { c.appleCharts.albums() }.getOrDefault(emptyList()).map { e ->
+            suspend fun albums(entries: List<com.sonora.player.data.ChartEntry>) = kotlinx.coroutines.coroutineScope {
+                entries.map { e ->
                     async {
                         gate.withPermit {
                             runCatching {
@@ -784,8 +785,15 @@ val queries = if (langs.isEmpty()) listOf(query) else langs.map { "$query $it" }
                     }
                 }.mapNotNull { it.await() }.distinctBy { it.browseId }
             }
-            songs.await().takeIf { it.size >= 4 }?.let { _appleSongs.value = it; appleAt = System.currentTimeMillis() }
-            albums.await().takeIf { it.size >= 3 }?.let { _appleAlbums.value = it }
+            // Each service on its own, so one being slow or down doesn't hold the other's shelf back.
+            launch {
+                songs(runCatching { c.appleCharts.songs() }.getOrDefault(emptyList())).takeIf { it.size >= 4 }?.let { list -> _chartSongs.update { it + ("apple" to list) }; chartsAt = System.currentTimeMillis() }
+                albums(runCatching { c.appleCharts.albums() }.getOrDefault(emptyList())).takeIf { it.size >= 3 }?.let { list -> _chartAlbums.update { it + ("apple" to list) } }
+            }
+            launch {
+                songs(runCatching { c.spotifyCharts.songs() }.getOrDefault(emptyList())).takeIf { it.size >= 4 }?.let { list -> _chartSongs.update { it + ("spotify" to list) }; chartsAt = System.currentTimeMillis() }
+                albums(runCatching { c.spotifyCharts.albums() }.getOrDefault(emptyList())).takeIf { it.size >= 3 }?.let { list -> _chartAlbums.update { it + ("spotify" to list) } }
+            }
         }
     }
 
@@ -1010,6 +1018,7 @@ val queries = if (langs.isEmpty()) listOf(query) else langs.map { "$query $it" }
                 val f = _feed.value
                 if (f.offline || f.ytHome == null || f.dailyMixes.isEmpty()) loadFeed(force = true)
                 if (trending.value.isEmpty()) loadTrending()
+                loadCharts()
                 if (weather.value == null) refreshWeather(force = true)
             }
         }

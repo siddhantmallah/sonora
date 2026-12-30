@@ -127,20 +127,6 @@ internal fun rememberCardColours(art: String?): CardColours {
     }
 }
 
-/** A thin slanted cut through big type, like the Library title: a real gap, so what's behind shows through. */
-private fun Modifier.typeCut(lineHeight: androidx.compose.ui.unit.TextUnit): Modifier = this
-    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-    .drawWithContent {
-        drawContent()
-        rotate(-3f) {
-            drawRect(
-                // Through the first line, just under the middle of its letters.
-                Color.Black, Offset(-12f, lineHeight.toPx() * 0.5f), Size(size.width + 24f, 3.dp.toPx()),
-                blendMode = BlendMode.DstOut,
-            )
-        }
-    }
-
 /**
  * Home's "Your artists" shelf: the artists you've played most lately as small colour cards; tap one to open the
  * deck there. Hidden until there are three of them.
@@ -177,13 +163,10 @@ fun YourArtistsShelf(vm: MainViewModel, actions: UiActions) {
                         .clickable(onClickLabel = "Open ${a.name}") { if (a.entity != null) actions.likedArtist(a.entity) else actions.artist(a.name) }
                         .semantics { contentDescription = a.name + if (a.liked) ", liked" else "" },
                 ) {
-                    // The cut through the first line, from its real baseline, like every other big title.
-                    val base = remember { androidx.compose.runtime.mutableFloatStateOf(-1f) }
                     Text(
                         a.name, color = c.ink, fontWeight = FontWeight.Black, fontSize = 26.sp, lineHeight = 25.sp,
                         letterSpacing = (-0.8).sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
-                        onTextLayout = { base.floatValue = it.getLineBaseline(0) },
-                        modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp).bigCut(26f) { base.floatValue },
+                        modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp),
                     )
                     val spin = if (playingThem) {
                         val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "spin")
@@ -363,7 +346,6 @@ private fun DeckCard(
                 .split('\n').joinToString("\n") { line -> line.split(' ').joinToString(" ") { w -> w.replaceFirstChar { ch -> ch.uppercase() } } },
             color = c.ink, fontWeight = FontWeight.Black, fontSize = 44.sp, lineHeight = 44.sp, letterSpacing = (-1.4).sp,
             maxLines = 2, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.typeCut(44.sp),
         )
         if (!front) return@Column
         Spacer(Modifier.height(14.dp))

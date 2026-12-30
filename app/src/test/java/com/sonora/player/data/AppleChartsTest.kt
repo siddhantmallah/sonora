@@ -36,3 +36,17 @@ class AppleChartsTest {
         assertNull(AppleCharts.match(entry, listOf(song("1", "Ashke", "Karan Aujla", video = true))))
     }
 }
+
+class SpotifyChartsTest {
+    @Test
+    fun `reads the song and album charts and mends names sent encoded twice`() {
+        val body = """{"chartEntryViewResponses":[
+            {"entries":[{"trackMetadata":{"trackName":"Last Christmas","displayImageUri":"https://x.test/a","artists":[{"name":"Wham!"}]}}]},
+            {"entries":[{"albumMetadata":{"albumName":"Christmas","displayImageUri":"","artists":[{"name":"Michael Bubl\u00c3\u00a9"}]}}]},
+            {"entries":[{"artistMetadata":{"artistName":"Someone"}}]}]}"""
+        val charts = SpotifyCharts.parse(body)
+        assertEquals(listOf(ChartEntry("Last Christmas", "Wham!", "https://x.test/a")), charts["songs"])
+        assertEquals(listOf(ChartEntry("Christmas", "Michael Bubl\u00e9", null)), charts["albums"])
+        assertEquals("Beyonc\u00e9", SpotifyCharts.fix("Beyonc\u00e9"))
+    }
+}

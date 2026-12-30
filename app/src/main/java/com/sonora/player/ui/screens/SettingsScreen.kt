@@ -252,6 +252,11 @@ fun SettingsScreen(vm: MainViewModel, actions: UiActions) {
                     set.set(Keys.recordPage, it)
                 }
             }
+            row {
+                IosToggleRow("Glitch on album pages", L.drawable.lucide_ic_zap, IosColors.Orange, s.glitchCovers, subtitle = "The cover and title flicker out of place for a moment, every few seconds") {
+                    set.set(Keys.glitchCovers, it)
+                }
+            }
         }
 
         IosGroup(

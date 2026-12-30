@@ -9,13 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.heading
@@ -59,18 +53,6 @@ fun BigTabTitle(titles: List<String>, pager: PagerState, modifier: Modifier = Mo
                             .graphicsLayer {
                                 val d = abs(pager.currentPage + pager.currentPageOffsetFraction - i).coerceAtMost(1f)
                                 alpha = 1f - 0.86f * d
-                                // Drawn on its own layer so the cut below can punch through to what's behind.
-                                compositingStrategy = CompositingStrategy.Offscreen
-                            }
-                            .drawWithContent {
-                                drawContent()
-                                rotate(-2f) {
-                                    drawRect(
-                                        Color.Black, Offset(-12f, size.height * 0.46f),
-                                        Size(size.width + 24f, (size.height * 0.065f).coerceAtLeast(3.dp.toPx())),
-                                        blendMode = BlendMode.DstOut,
-                                    )
-                                }
                             }
                             .then(if (i == pager.currentPage) Modifier.semantics { heading() } else Modifier)
                             .clickable(interactionSource = null, indication = null, onClickLabel = "Open $t") { onSelect(i) },
@@ -98,35 +80,16 @@ fun BigTabTitle(titles: List<String>, pager: PagerState, modifier: Modifier = Mo
 }
 
 /**
- * One title in big display type with the same thin slanted cut through it (a real gap, so what's behind shows):
- * for pages that aren't tabbed, like Search, Up next and an artist's page. [size] is the font size in sp.
+ * One title in big display type, for pages that aren't tabbed, like Search, Up next and an artist's page. [size] is the font size in sp.
  */
 @Composable
 fun BigTitle(text: String, modifier: Modifier = Modifier, size: Float = 56f, color: Color = MaterialTheme.colorScheme.onBackground, maxLines: Int = 1) {
-    // Where the first line's letters sit, once laid out: the cut goes through the middle of their lower-case height.
-    val baseline = remember { androidx.compose.runtime.mutableFloatStateOf(-1f) }
     Text(
         text, color = color, maxLines = maxLines, softWrap = maxLines > 1,
         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         style = MaterialTheme.typography.displayLarge.copy(
             fontSize = size.sp, fontWeight = FontWeight.Black, letterSpacing = (-0.035f * size).sp, lineHeight = (0.98f * size).sp,
         ),
-        onTextLayout = { baseline.floatValue = it.getLineBaseline(0) },
-        modifier = modifier.bigCut(size) { baseline.floatValue }.semantics { heading() },
+        modifier = modifier.semantics { heading() },
     )
 }
-
-/** The slanted cut big titles carry, through the middle of the first line's lower-case letters (from [baseline]). */
-fun Modifier.bigCut(sizeSp: Float, baseline: () -> Float): Modifier = this
-    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-    .drawWithContent {
-        drawContent()
-        val b = baseline()
-        if (b <= 0f) return@drawWithContent
-        val font = sizeSp.sp.toPx()
-        // Thin on small titles (a slice, not a strike-through), a little bolder on big ones.
-        val thick = (font * 0.045f).coerceIn(1.5.dp.toPx(), 4.dp.toPx())
-        rotate(-2f) {
-            drawRect(Color.Black, Offset(-12f, b - font * 0.27f - thick / 2f), Size(size.width + 24f, thick), blendMode = BlendMode.DstOut)
-        }
-    }
