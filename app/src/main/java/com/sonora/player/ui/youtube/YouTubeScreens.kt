@@ -104,7 +104,7 @@ fun YouTubeScreen(vm: MainViewModel, actions: UiActions) {
         item {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("YouTube Music", style = MaterialTheme.typography.headlineMedium)
+                    com.sonora.player.ui.components.LiveHeading("YouTube Music", MaterialTheme.typography.headlineMedium, rest = 5f)
                     Text(
                         if (signedIn) "Signed in as ${account?.name ?: "your account"}" else "Browsing without an account",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

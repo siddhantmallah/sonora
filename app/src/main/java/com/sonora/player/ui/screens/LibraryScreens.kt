@@ -288,7 +288,7 @@ private fun AlbumsTab(vm: MainViewModel, actions: UiActions) {
         item(key = "hero", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) { AlbumsHero(vm, albums) }
         item(key = "all-h", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
             Row(Modifier.padding(top = 12.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("All albums", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                Box(Modifier.weight(1f)) { com.sonora.player.ui.components.LiveHeading("All albums", MaterialTheme.typography.titleLarge) }
                 WallGridSwitch(wall = false, setWall)
             }
         }
@@ -398,7 +398,7 @@ private fun AlbumWall(
         item(key = "hero") { hero() }
         item(key = "all-h") {
             Row(Modifier.padding(top = 12.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("All albums", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                Box(Modifier.weight(1f)) { com.sonora.player.ui.components.LiveHeading("All albums", MaterialTheme.typography.titleLarge) }
                 WallGridSwitch(wall = true, setWall)
             }
         }
@@ -495,11 +495,11 @@ private fun ArtistsTab(vm: MainViewModel, actions: UiActions) {
             )
         }
         if (liked.isNotEmpty()) {
-            item(key = "liked-h", span = gridFull) { Text("Artists you like", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp)) }
+            item(key = "liked-h", span = gridFull) { com.sonora.player.ui.components.LiveHeading("Artists you like", MaterialTheme.typography.titleLarge, Modifier.padding(top = 8.dp)) }
             item(key = "liked", span = gridFull) { LikedArtistsRow(vm, actions, PaddingValues(0.dp)) }
         }
         if (top.size >= 3) {
-            item(key = "top-h", span = gridFull) { Text("Most on your phone", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp)) }
+            item(key = "top-h", span = gridFull) { com.sonora.player.ui.components.LiveHeading("Most on your phone", MaterialTheme.typography.titleLarge, Modifier.padding(top = 8.dp)) }
             item(key = "top", span = gridFull) {
                 androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     items(top.size, key = { "t-" + top[it].name }) { i ->
@@ -514,7 +514,7 @@ private fun ArtistsTab(vm: MainViewModel, actions: UiActions) {
                 }
             }
         }
-        item(key = "all-h", span = gridFull) { Text("All artists", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp)) }
+        item(key = "all-h", span = gridFull) { com.sonora.player.ui.components.LiveHeading("All artists", MaterialTheme.typography.titleLarge, Modifier.padding(top = 8.dp)) }
         items(artists, key = { it.name }) { a ->
             Column(Modifier.clickable { actions.artist(a.name) }, horizontalAlignment = Alignment.CenterHorizontally) {
                 Artwork(a.artUri, Modifier.fillMaxWidth().aspectRatio(1f), CircleShape, L.drawable.lucide_ic_mic_vocal)
@@ -558,7 +558,7 @@ private fun GenresTab(vm: MainViewModel, actions: UiActions) {
                 inset = 0.dp,
             )
         }
-        item(key = "all-h", span = gridFull) { Text("All genres", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp)) }
+        item(key = "all-h", span = gridFull) { com.sonora.player.ui.components.LiveHeading("All genres", MaterialTheme.typography.titleLarge, Modifier.padding(top = 8.dp)) }
         items(sorted, key = { it.name }) { g ->
             // A colour tile per genre with its album art tucked in the corner, like Search's mood cards.
             Box(
@@ -602,7 +602,7 @@ private fun FoldersTab(vm: MainViewModel, actions: UiActions) {
                 inset = 0.dp,
             )
         }
-        item(key = "all-h", span = gridFull) { Text("All folders", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp)) }
+        item(key = "all-h", span = gridFull) { com.sonora.player.ui.components.LiveHeading("All folders", MaterialTheme.typography.titleLarge, Modifier.padding(top = 8.dp)) }
         items(sorted, key = { it.path }) { f ->
             Column(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainer)

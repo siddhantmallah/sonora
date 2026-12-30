@@ -134,7 +134,7 @@ fun AmbientHeader(
             aboveTitle?.invoke()
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = if (onBack != null) 4.dp else 14.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (titleContent != null) titleContent()
-                else Text(title, style = MaterialTheme.typography.headlineLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                else Box(Modifier.weight(1f)) { com.sonora.player.ui.components.LiveHeading(title, MaterialTheme.typography.headlineLarge, rest = 5f) }
                 if (onBack == null) Box(
                     Modifier.size(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f)).clickable(onClick = actions::settings),
                     contentAlignment = Alignment.Center,

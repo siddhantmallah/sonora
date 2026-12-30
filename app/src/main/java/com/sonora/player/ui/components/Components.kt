@@ -376,7 +376,7 @@ fun SectionHeader(
         modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 24.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(end = 8.dp))
+        Box(Modifier.weight(1f).padding(end = 8.dp)) { LiveHeading(title, MaterialTheme.typography.titleLarge, maxLines = 2) }
         action?.invoke()
     }
 }

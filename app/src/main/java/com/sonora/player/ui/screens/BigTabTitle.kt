@@ -25,15 +25,16 @@ import kotlin.math.roundToInt
 
 /**
  * A tabbed screen's title in big display type: every tab's name sits in one strip, the current one in full ink and
- * the next ones faint beside it, and the strip slides with the pager under your finger. Each name has a thin slanted
- * cut through it (a real gap: the header's sky shows through). Tap a faint name to go to that tab.
+ * the next ones faint beside it, and the strip slides with the pager under your finger. The current name is colourful
+ * and moves (see LiveHeading). Tap a faint name to go to that tab.
  *
  * Sized so the longest name fits the width (capped at 64 sp), in the app's chosen font at its heaviest. Only the
  * strip's placement and the names' fade read the pager, so swiping never recomposes it.
  */
 @Composable
 fun BigTabTitle(titles: List<String>, pager: PagerState, modifier: Modifier = Modifier, onSelect: (Int) -> Unit) {
-    val base = MaterialTheme.typography.displayLarge
+    // Measured in the cut the moving names are drawn in, which is heavier than the app's text goes.
+    val base = MaterialTheme.typography.displayLarge.copy(fontFamily = com.sonora.player.ui.theme.LocalHeadingFontFamily.current)
     val ink = MaterialTheme.colorScheme.onBackground
     val measurer = rememberTextMeasurer()
     BoxWithConstraints(modifier.clipToBounds()) {
@@ -47,14 +48,13 @@ fun BigTabTitle(titles: List<String>, pager: PagerState, modifier: Modifier = Mo
         Layout(
             content = {
                 titles.forEachIndexed { i, t ->
-                    Text(
-                        t, style = style, color = ink, maxLines = 1, softWrap = false,
+                    com.sonora.player.ui.components.LiveHeading(
+                        t, style.copy(color = ink), weight = 900f, rest = 5f, active = { i == pager.currentPage },
                         modifier = Modifier
                             .graphicsLayer {
                                 val d = abs(pager.currentPage + pager.currentPageOffsetFraction - i).coerceAtMost(1f)
                                 alpha = 1f - 0.86f * d
                             }
-                            .then(if (i == pager.currentPage) Modifier.semantics { heading() } else Modifier)
                             .clickable(interactionSource = null, indication = null, onClickLabel = "Open $t") { onSelect(i) },
                     )
                 }
@@ -84,7 +84,11 @@ fun BigTabTitle(titles: List<String>, pager: PagerState, modifier: Modifier = Mo
  */
 @Composable
 fun BigTitle(text: String, modifier: Modifier = Modifier, size: Float = 56f, color: Color = MaterialTheme.colorScheme.onBackground, maxLines: Int = 1) {
-    Text(
+    // Over a picture the page picks the colour, and it stays plain.
+    if (color == MaterialTheme.colorScheme.onBackground) com.sonora.player.ui.components.LiveHeading(
+        text, MaterialTheme.typography.displayLarge.copy(fontSize = size.sp, fontWeight = FontWeight.Black, letterSpacing = (-0.035f * size).sp, lineHeight = (1.1f * size).sp),
+        modifier, maxLines = maxLines, weight = 900f, rest = 5f,
+    ) else Text(
         text, color = color, maxLines = maxLines, softWrap = maxLines > 1,
         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         style = MaterialTheme.typography.displayLarge.copy(

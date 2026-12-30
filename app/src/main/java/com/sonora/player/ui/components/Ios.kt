@@ -154,7 +154,7 @@ fun IosToggleRow(title: String, @DrawableRes icon: Int, color: Color, checked: B
 @Composable
 fun LargeTitle(text: String, modifier: Modifier = Modifier, trailing: (@Composable () -> Unit)? = null) {
     Row(modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(text, style = MaterialTheme.typography.headlineLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Box(Modifier.weight(1f)) { LiveHeading(text, MaterialTheme.typography.headlineLarge, rest = 5f) }
         trailing?.invoke()
     }
 }

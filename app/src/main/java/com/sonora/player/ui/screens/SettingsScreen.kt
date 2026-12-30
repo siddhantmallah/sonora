@@ -257,6 +257,11 @@ fun SettingsScreen(vm: MainViewModel, actions: UiActions) {
                     set.set(Keys.glitchCovers, it)
                 }
             }
+            row {
+                IosToggleRow("Colourful headings", L.drawable.lucide_ic_palette, IosColors.Purple, s.liveHeadings, subtitle = "Bright words with a wave through their letters now and then. Off makes them plain") {
+                    set.set(Keys.liveHeadings, it)
+                }
+            }
         }
 
         IosGroup(

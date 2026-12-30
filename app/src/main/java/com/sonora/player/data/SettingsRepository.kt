@@ -75,6 +75,8 @@ data class AppSettings(
     val recordPage: Boolean = true,
     /** Album pages: the cover and title glitch in short bursts. */
     val glitchCovers: Boolean = true,
+    /** Headings in changing bright colours, with a wave through their letters now and then. */
+    val liveHeadings: Boolean = true,
     /** The Home mode that's on, as "GYM@<when picked>" (see HomeMode); empty: none. */
     val homeMode: String = "",
     /** Languages for suggestions, comma-separated; empty: automatic (see Languages). */
@@ -161,6 +163,7 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
         val songColourPlayer = booleanPreferencesKey("song_colour_player")
         val recordPage = booleanPreferencesKey("record_page")
         val glitchCovers = booleanPreferencesKey("glitch_covers")
+        val liveHeadings = booleanPreferencesKey("live_headings")
         val homeMode = stringPreferencesKey("home_mode")
         val musicLanguages = stringPreferencesKey("music_languages")
         val djMode = booleanPreferencesKey("dj_mode")
@@ -222,6 +225,7 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
             songColourPlayer = p[Keys.songColourPlayer] ?: d.songColourPlayer,
             recordPage = p[Keys.recordPage] ?: d.recordPage,
             glitchCovers = p[Keys.glitchCovers] ?: d.glitchCovers,
+            liveHeadings = p[Keys.liveHeadings] ?: d.liveHeadings,
             homeMode = p[Keys.homeMode] ?: d.homeMode,
             musicLanguages = p[Keys.musicLanguages] ?: d.musicLanguages,
             djMode = p[Keys.djMode] ?: d.djMode,

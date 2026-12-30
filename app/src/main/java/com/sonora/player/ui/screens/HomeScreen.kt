@@ -1007,13 +1007,15 @@ internal fun HomeHeader(title: String, modifier: Modifier = Modifier, action: (@
         // Long titles ("Because you listened to …") step down a size and wrap to a second line instead of being cut
         // off mid-word.
         val long = title.length > 20
-        Text(
-            title, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(end = 8.dp).semantics { heading() },
-            style = MaterialTheme.typography.headlineSmall.copy(
-                fontWeight = FontWeight.Black, fontSize = if (long) 22.sp else 26.sp, lineHeight = if (long) 25.sp else 28.sp,
-                letterSpacing = if (long) (-0.5).sp else (-0.8).sp,
-            ),
-        )
+        Box(Modifier.weight(1f).padding(end = 8.dp)) {
+            com.sonora.player.ui.components.LiveHeading(
+                title, maxLines = 2, weight = 900f,
+                style = MaterialTheme.typography.headlineSmall.copy(
+                    fontWeight = FontWeight.Black, fontSize = if (long) 22.sp else 26.sp, lineHeight = if (long) 26.sp else 30.sp,
+                    letterSpacing = if (long) (-0.5).sp else (-0.8).sp,
+                ),
+            )
+        }
         action?.invoke()
     }
 }

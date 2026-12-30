@@ -669,7 +669,7 @@ fun SkyBanner(
             ),
         )
         Column(Modifier.fillMaxSize().padding(top = topInset + 14.dp, bottom = if (wide) 14.dp else 18.dp)) {
-            // ---- The greeting (or the mode that's on) in big type with a thin cut through it; your name, the time,
+            // ---- The greeting (or the mode that's on) in big colourful type; your name, the time,
             // the date, and the weather in one line under it.
             Row(Modifier.padding(start = 20.dp, end = 16.dp), verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f)) {
@@ -679,10 +679,10 @@ fun SkyBanner(
                             fontFamily = com.sonora.player.ui.theme.EditorialSerif, fontWeight = FontWeight.Normal,
                             fontSize = 50.sp, lineHeight = 52.sp, letterSpacing = (-0.5).sp, shadow = SkyTextShadow,
                         ),
-                    ) else Text(
-                        phase.greeting.replace(' ', '\n'), color = Color.White,
+                    ) else com.sonora.player.ui.components.LiveHeading(
+                        phase.greeting.replace(' ', '\n'), colors = com.sonora.player.ui.components.SkyHeadingColors, weight = 900f, rest = 5f,
                         style = MaterialTheme.typography.displaySmall.copy(
-                            fontWeight = FontWeight.Black, fontSize = 40.sp, lineHeight = 38.sp, letterSpacing = (-1.2).sp, shadow = SkyTextShadow,
+                            color = Color.White, fontWeight = FontWeight.Black, fontSize = 40.sp, lineHeight = 38.sp, letterSpacing = (-1.2).sp, shadow = SkyTextShadow,
                         ),
                         maxLines = 2,
                     )

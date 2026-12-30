@@ -125,6 +125,20 @@ fun appFontFamily(name: String): androidx.compose.ui.text.font.FontFamily {
     return androidx.compose.ui.text.font.FontFamily(weights.map { androidx.compose.ui.text.googlefonts.Font(font, googleFonts, it) })
 }
 
+/** [name] in the light and heavy cuts headings are blended from (see LiveHeading). */
+fun headingFontFamily(name: String): androidx.compose.ui.text.font.FontFamily {
+    if (name == "system" || name == "DM Serif Display") return appFontFamily(name)
+    val font = androidx.compose.ui.text.googlefonts.GoogleFont(name)
+    return androidx.compose.ui.text.font.FontFamily(
+        listOf(200, 400, 700, 900).map { androidx.compose.ui.text.googlefonts.Font(font, googleFonts, FontWeight(it)) },
+    )
+}
+
+/** The app's font for headings that move. */
+val LocalHeadingFontFamily = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.ui.text.font.FontFamily> {
+    androidx.compose.ui.text.font.FontFamily.Default
+}
+
 /** A tall editorial serif for big display lines (mode titles, the DJ deck), as in a magazine. */
 val EditorialSerif: androidx.compose.ui.text.font.FontFamily by lazy {
     androidx.compose.ui.text.font.FontFamily(
@@ -220,7 +234,11 @@ fun SonoraTheme(settings: AppSettings, accent: Color? = null, content: @Composab
     val typography = androidx.compose.runtime.remember(family) {
         if (settings.fontStyle == "system") AppTypography else AppTypography.withFont(family)
     }
-    androidx.compose.runtime.CompositionLocalProvider(LocalAppFontFamily provides family) {
+    val headings = androidx.compose.runtime.remember(settings.fontStyle) { headingFontFamily(settings.fontStyle) }
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalAppFontFamily provides family, LocalHeadingFontFamily provides headings,
+        com.sonora.player.ui.components.LocalLiveHeadings provides settings.liveHeadings,
+    ) {
         MaterialTheme(colorScheme = scheme, typography = typography, content = content)
     }
 }

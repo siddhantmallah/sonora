@@ -196,7 +196,11 @@ fun TonedPage(tone: Tone, accentTitles: Boolean = false, content: @Composable Bo
         // An album's track titles in the cover's accent (the playing one stays in plain ink), when the accent is a
         // colour of its own and not just the ink again.
         val titles = if (accentTitles && tone.accent != tone.ink && !tone.plain) accent else Color.Unspecified
-        CompositionLocalProvider(LocalContentColor provides ink, com.sonora.player.ui.components.LocalTrackTitleColor provides titles) {
+        CompositionLocalProvider(
+            LocalContentColor provides ink, com.sonora.player.ui.components.LocalTrackTitleColor provides titles,
+            // Headings keep to the cover too: its accent and the ink, turn about.
+            com.sonora.player.ui.components.LocalHeadingColors provides (if (tone.plain) null else listOf(ink, accent)),
+        ) {
             Box(Modifier.fillMaxSize().background(bg), content = content)
         }
     }
