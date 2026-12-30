@@ -146,6 +146,27 @@ kotlin {
     }
 }
 
+// Room finds its generated database class by name at run time, so a build without it still compiles, and R8 then strips
+// nearly the whole app. The code generator has once "succeeded" with no output, which the build cache then reused. This
+// check has no outputs of its own, so it runs in every build, cached or not.
+androidComponents {
+    onVariants { variant ->
+        val name = variant.name.replaceFirstChar { it.uppercase() }
+        val generated = layout.buildDirectory.dir("generated/ksp/${variant.name}/kotlin")
+        val check = tasks.register("check${name}Database") {
+            dependsOn("ksp${name}Kotlin")
+            val dir = generated
+            doLast {
+                val file = dir.get().file("com/sonora/player/data/db/SonoraDatabase_Impl.kt").asFile
+                if (!file.exists()) throw GradleException(
+                    "Room's database code is missing for this build. Run: gradlew ksp${name}Kotlin --rerun --no-build-cache"
+                )
+            }
+        }
+        tasks.matching { it.name == "compile${name}Kotlin" }.configureEach { dependsOn(check) }
+    }
+}
+
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
