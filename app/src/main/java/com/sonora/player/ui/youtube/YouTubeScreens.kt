@@ -228,11 +228,40 @@ fun YtCard(item: YtItem, vm: MainViewModel, actions: UiActions, modifier: Modifi
     }
 }
 
+/**
+ * One song's download, as a button: an arrow to save it for offline, a turning ring while it's on its way (tap to
+ * cancel), a tick once it's on the phone. The tick does nothing when tapped: removing a download stays in the song's
+ * menu, where a stray thumb can't do it. Draws nothing in builds without YouTube.
+ */
+@Composable
+fun DownloadButton(song: YtSong, vm: MainViewModel, modifier: Modifier = Modifier, size: androidx.compose.ui.unit.Dp = 36.dp, tint: Color = MaterialTheme.colorScheme.onSurfaceVariant, done: Color = MaterialTheme.colorScheme.primary) {
+    if (!com.sonora.player.BuildConfig.YOUTUBE) return
+    val states by vm.downloadStates.collectAsStateWithLifecycle()
+    val icon = size * 0.52f
+    when (states[song.videoId]) {
+        com.sonora.player.playback.DlState.DONE -> Box(modifier.size(size), contentAlignment = Alignment.Center) {
+            LIcon(L.drawable.lucide_ic_circle_check, "Downloaded", tint = done, size = icon)
+        }
+        com.sonora.player.playback.DlState.QUEUED, com.sonora.player.playback.DlState.DOWNLOADING ->
+            Box(modifier.size(size).clip(CircleShape).clickable(onClickLabel = "Cancel download") { vm.downloads.cancel(song.videoId) }, contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(Modifier.size(icon), color = done, strokeWidth = 2.dp)
+                Box(Modifier.size(icon * 0.3f).background(done, RoundedCornerShape(1.5.dp)))
+            }
+        else -> Box(modifier.size(size).clip(CircleShape).clickable(onClickLabel = "Download") { vm.downloads.download(listOf(song)) }, contentAlignment = Alignment.Center) {
+            LIcon(L.drawable.lucide_ic_arrow_down_to_line, "Download", tint = tint, size = icon)
+        }
+    }
+}
+
 @Composable
 fun YtSongRow(
     song: YtSong, vm: MainViewModel, actions: UiActions, modifier: Modifier = Modifier,
     /** Shown in big pale type instead of the cover (an artist's top songs); red while it plays. */
     number: Int? = null,
+    /** Shown instead of the cover (an album's track numbers). */
+    leading: (@Composable () -> Unit)? = null,
+    /** The second line, instead of "artist • album"; blank for none. */
+    subtitle: String? = null,
     onClick: () -> Unit,
 ) {
     val favorites = com.sonora.player.ui.components.LocalFavorites.current
@@ -247,7 +276,8 @@ fun YtSongRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val art = hiResThumb(song.thumbnail, 226)?.let(Uri::parse)
-        if (number != null) Text(
+        if (leading != null) leading()
+        else if (number != null) Text(
             "$number", maxLines = 1, softWrap = false, modifier = Modifier.width(48.dp),
             color = if (isCurrent) Color(0xFFE5243B) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f),
             style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Black, fontSize = 38.sp, lineHeight = 38.sp, letterSpacing = (-1.5).sp),
@@ -261,20 +291,15 @@ fun YtSongRow(
                 fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
                 color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (dlState != null) {
-                    LIcon(
-                        if (downloaded) L.drawable.lucide_ic_circle_arrow_down else L.drawable.lucide_ic_loader_circle, if (downloaded) "Downloaded" else "Downloading",
-                        tint = MaterialTheme.colorScheme.primary, size = 12.dp,
-                    )
-                    Spacer(Modifier.width(4.dp))
-                }
-                if (com.sonora.player.youtube.YtIds.statsId(song.mediaId) in favorites) {
+            val second = subtitle ?: ((if (song.isVideo) "Video • " else "") + song.subtitle)
+            val hearted = com.sonora.player.youtube.YtIds.statsId(song.mediaId) in favorites
+            if (second.isNotBlank() || hearted) Row(verticalAlignment = Alignment.CenterVertically) {
+                if (hearted) {
                     com.sonora.player.ui.components.SmallHeart()
                     Spacer(Modifier.width(4.dp))
                 }
                 Text(
-                    (if (song.isVideo) "Video • " else "") + song.subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    second, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -283,6 +308,8 @@ fun YtSongRow(
             Spacer(Modifier.width(10.dp))
             Text(formatDuration(song.durationSec * 1000L), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        Spacer(Modifier.width(4.dp))
+        DownloadButton(song, vm)
         Box {
             IconButton(onClick = { menu = true }) { LIcon(L.drawable.lucide_ic_ellipsis_vertical, "More", size = 20.dp) }
             com.sonora.player.ui.components.AppMenu(menu, { menu = false }) {
@@ -377,8 +404,22 @@ fun YtBrowseScreen(vm: MainViewModel, browseId: String, actions: UiActions) {
         val savedHere = savedLists.any { it.id == "yt:$browseId" }
         // Liked from the phone's own page or before: keep their channel and picture for the liked-artists row.
         LaunchedEffect(liked, browseId) { if (liked) vm.fillInLikedArtist(artistName, browseId, cover?.toString()) }
-        com.sonora.player.ui.screens.HeroStatusBar(list)
-        Box(Modifier.fillMaxSize()) {
+        // Albums and playlists take their cover's colours, page and all; artists and library lists keep the theme.
+        val toned = !isArtist && !browseId.startsWith("FE") && cover != null
+        val isAlbum = browseId.startsWith("MPRE")
+        // A small copy of the cover is plenty to read colours from, and arrives sooner.
+        val tone = if (toned) (com.sonora.player.ui.screens.rememberSettledTone(hiResThumb(page.thumbnail, 226)?.let(Uri::parse)) ?: return)
+        else com.sonora.player.ui.screens.themeTone()
+        val pageTitle = page.title ?: titleFor(browseId)
+        // An album's header reads "Artist • Album • 2018 • 12 songs • 40 minutes".
+        val bits = remember(page.subtitle) { page.subtitle.orEmpty().split(" • ").map { it.trim() }.filter { it.isNotEmpty() } }
+        val albumArtist = if (isAlbum) bits.firstOrNull { it.lowercase() !in ALBUM_KINDS && !it.first().isDigit() }.orEmpty() else ""
+        val albumYear = bits.firstOrNull { it.length == 4 && it.all(Char::isDigit) }
+        val facts by androidx.compose.runtime.produceState<com.sonora.player.data.MusicFacts?>(null, browseId, pageTitle) {
+            if (isAlbum) value = vm.c.facts.album(pageTitle, albumArtist)
+        }
+        if (!toned) com.sonora.player.ui.screens.HeroStatusBar(list)
+        com.sonora.player.ui.screens.TonedPage(tone) {
             LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = com.sonora.player.ui.components.bottomBarSpace())) {
                 if (isArtist) item(key = "hero") {
                     ArtistHero(
@@ -388,10 +429,25 @@ fun YtBrowseScreen(vm: MainViewModel, browseId: String, actions: UiActions) {
                         onShuffle = if (songs.isEmpty()) null else ({ vm.smartShuffle(tracks) }),
                         onRadio = if (songs.isEmpty()) null else ({ vm.startRadio(songs.first()) }),
                     )
+                } else if (toned) item(key = "hero") {
+                    com.sonora.player.ui.screens.AlbumHero(
+                        tone, cover, "yt:$browseId", pageTitle, albumArtist,
+                        if (isAlbum) listOfNotNull(facts?.genre, albumYear ?: facts?.year?.toString()).joinToString(" · ")
+                        else page.subtitle ?: if (songs.size == 1) "1 song" else "${songs.size} songs",
+                        onBack = { actions.back() }, onPlay = { vm.playYt(songs) }, onShuffle = { vm.smartShuffle(tracks) },
+                        onArtist = songs.firstNotNullOfOrNull { s -> s.artists.firstOrNull { it.name.equals(albumArtist, ignoreCase = true) }?.browseId }?.let { id -> { actions.yt(id) } },
+                        like = if (songs.isNotEmpty()) savedHere to { vm.toggleSaveYt(browseId, pageTitle, page.subtitle.orEmpty(), page.thumbnail, songs) } else null,
+                        onDownload = if (songs.isEmpty()) null else ({ vm.downloads.download(songs) }),
+                        canPlay = songs.isNotEmpty(),
+                        fallback = L.drawable.lucide_ic_list_music,
+                        topActions = {
+                            if (songs.isNotEmpty()) com.sonora.player.ui.screens.ToneCircle(L.drawable.lucide_ic_radio, "Start radio", tone, size = 42.dp, over = tone.bleed) { vm.startRadio(songs.first()) }
+                        },
+                    )
                 } else item(key = "hero") {
                     com.sonora.player.ui.screens.CollectionHero(
-                        tracks, page.title ?: titleFor(browseId),
-                        page.subtitle ?: if (isArtist) "Artist" else if (songs.isNotEmpty()) "${songs.size} songs" else {
+                        tracks, pageTitle,
+                        page.subtitle ?: if (songs.isNotEmpty()) "${songs.size} songs" else {
                             val n = page.shelves.sumOf { it.items.size }
                             when (browseId) {
                                 YtBrowse.LIBRARY_ARTISTS -> "$n artists"
@@ -404,16 +460,10 @@ fun YtBrowseScreen(vm: MainViewModel, browseId: String, actions: UiActions) {
                         badge = { LIcon(L.drawable.lucide_ic_list_music, null, tint = Color.White, size = 22.dp) },
                         cover = cover,
                         coverKey = "yt:$browseId",
-                        coverShape = if (isArtist) CircleShape else RoundedCornerShape(14.dp),
                         topActions = if (songs.isEmpty()) null else ({
                             com.sonora.player.ui.screens.HeroCircle(L.drawable.lucide_ic_radio, "Start radio") { vm.startRadio(songs.first()) }
-                            if (!isArtist) com.sonora.player.ui.screens.HeroCircle(L.drawable.lucide_ic_download, "Download all") { vm.downloads.download(songs) }
+                            com.sonora.player.ui.screens.HeroCircle(L.drawable.lucide_ic_download, "Download all") { vm.downloads.download(songs) }
                         }),
-                        // Artists get a heart (like); playlists and albums get one that saves them to Library.
-                        like = if (isArtist) liked to { vm.toggleArtistLike(artistName, browseId, cover?.toString()) }
-                        else if (songs.isNotEmpty() && !browseId.startsWith("FE")) savedHere to {
-                            vm.toggleSaveYt(browseId, page.title ?: titleFor(browseId), page.subtitle.orEmpty(), page.thumbnail, songs)
-                        } else null,
                         onPlay = { vm.playYt(songs) }, onShuffle = { vm.smartShuffle(tracks) },
                     )
                 }
@@ -423,16 +473,16 @@ fun YtBrowseScreen(vm: MainViewModel, browseId: String, actions: UiActions) {
                         Text(
                             d, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = if (expanded) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp).clickable { expanded = !expanded },
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).clickable { expanded = !expanded },
                         )
                     }
                 }
-                if (!isArtist && songs.size >= 6) {
+                if (!isArtist && !isAlbum && songs.size >= 6) {
                     item { com.sonora.player.ui.components.SectionHeader("Artists in here") }
                     item { com.sonora.player.ui.screens.ArtistsRow(tracks, { if (it == 1) "1 song" else "$it songs" }) { t -> vm.playTracks(t) } }
                 }
                 // The header already says how many tracks; this list may still be loading more.
-                if (!isArtist && songs.isNotEmpty()) item { com.sonora.player.ui.components.SectionHeader("Songs") }
+                if (!isArtist && !isAlbum && songs.isNotEmpty()) item { com.sonora.player.ui.components.SectionHeader("Songs") }
                 if (browseId.startsWith("FE")) {
                     page.shelves.forEachIndexed { si, shelf ->
                         if (shelf.title.isNotBlank()) item(key = "lh$si") { com.sonora.player.ui.components.SectionHeader(shelf.title) }
@@ -461,6 +511,23 @@ fun YtBrowseScreen(vm: MainViewModel, browseId: String, actions: UiActions) {
                         itemsIndexed(shelf.songs, key = { i, x -> "top-$i-${x.videoId}" }) { i, x -> YtSongRow(x, vm, actions, number = i + 1) { vm.playYt(shelf.songs, i) } }
                     }
                     shelves(page.shelves.filterIndexed { i, _ -> i != top }, vm, actions, homeStyle = false)
+                } else if (isAlbum && toned) {
+                    // The record itself: numbered songs with no covers (they'd all be the same one), then its small
+                    // print; whatever else the page offers (other versions, more by them) follows as usual.
+                    val first = page.shelves.indexOfFirst { it.isSongList }
+                    page.shelves.getOrNull(first)?.let { shelf ->
+                        itemsIndexed(shelf.songs, key = { i, x -> "al-$i-${x.videoId}" }) { i, x ->
+                            YtSongRow(
+                                x, vm, actions,
+                                leading = { com.sonora.player.ui.screens.TrackNumber(i + 1, com.sonora.player.ui.components.LocalNowPlayingId.current == x.mediaId) },
+                                subtitle = x.artistNames.takeIf { !it.equals(albumArtist, ignoreCase = true) && it != "YouTube Music" }.orEmpty(),
+                            ) { vm.playYt(shelf.songs, i) }
+                        }
+                        item(key = "footer") {
+                            com.sonora.player.ui.screens.AlbumFooter(shelf.songs.size, shelf.songs.sumOf { it.durationSec } * 1000L, null, facts?.releasedText, facts?.copyright)
+                        }
+                    }
+                    shelves(page.shelves.filterIndexed { i, _ -> i != first }, vm, actions, homeStyle = false)
                 } else {
                     shelves(page.shelves, vm, actions, homeStyle = false)
                 }
@@ -545,6 +612,9 @@ fun YtBrowseScreen(vm: MainViewModel, browseId: String, actions: UiActions) {
         }
     }
 }
+
+/** The words YouTube Music puts in an album's header that aren't its artist. */
+private val ALBUM_KINDS = setOf("album", "ep", "single", "playlist", "audiobook", "explicit")
 
 private fun titleFor(id: String) = when (id) {
     YtBrowse.LIKED_SONGS -> "Liked songs"

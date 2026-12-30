@@ -917,37 +917,37 @@ fun AlbumScreen(vm: MainViewModel, albumId: Long, actions: UiActions) {
     val nowId = com.sonora.player.ui.components.LocalNowPlayingId.current?.toLongOrNull()
     val album = albums.firstOrNull { it.id == albumId }
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
-    HeroStatusBar(list)
     if (album == null) { MissingPage("This album isn't on your phone", "It may have been deleted or moved.", actions); return }
-    val tracks = remember(album) { album.songs.map { com.sonora.player.data.Track.Local(it) } }
     val more = remember(album, artists) { artists.firstOrNull { it.name == album.artist }?.albums.orEmpty().filter { it.id != album.id } }
-    Box(Modifier.fillMaxSize()) {
+    // The whole page takes the cover's colours; nothing shows until they're known (a moment), so it never flashes
+    // the theme's colours first.
+    val tone = rememberSettledTone(album.artUri) ?: return
+    val facts by androidx.compose.runtime.produceState<com.sonora.player.data.MusicFacts?>(null, album.id) { value = vm.c.facts.album(album.title, album.artist) }
+    val lossless = remember(album) { album.songs.isNotEmpty() && album.songs.all { it.extension in LOSSLESS_FILES } }
+    val quality = if (lossless) "Lossless" else null
+    // Tags often list several ("Alternative;Indie Rock;Dance"): the first is the one the record is filed under.
+    val genre = remember(album) { album.songs.firstNotNullOfOrNull { it.genre?.split(';', '/', ',', '|')?.firstOrNull()?.trim()?.takeIf(String::isNotBlank) } } ?: facts?.genre
+    val year = album.year.takeIf { it > 0 } ?: facts?.year
+    TonedPage(tone) {
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = com.sonora.player.ui.components.bottomBarSpace())) {
             item(key = "hero") {
-                CollectionHero(
-                    tracks, album.title,
-                    listOfNotNull(album.artist, album.year.takeIf { it > 0 }?.toString(), meta(album.songs)).joinToString(" · "),
-                    heroColors(album.artUri, listOf(Color(0xFF3B2F8F), Color(0xFF0E7C86))), actions,
-                    badge = {}, cover = album.artUri, coverKey = "album:${album.id}", shuffleLabel = "Shuffle",
-                    topActions = { HeroCircle(L.drawable.lucide_ic_list_plus, "Add to playlist") { actions.addToPlaylist(album.songs) } },
-                    onPlay = { vm.play(album.songs) }, onShuffle = { vm.shuffle(album.songs) },
+                AlbumHero(
+                    tone, album.artUri, "album:${album.id}", album.title, album.artist,
+                    listOfNotNull(genre, year?.toString(), quality).joinToString(" · "),
+                    onBack = { actions.back() }, onPlay = { vm.play(album.songs) }, onShuffle = { vm.shuffle(album.songs) },
+                    onArtist = { actions.artist(album.artist) },
+                    topActions = { ToneCircle(L.drawable.lucide_ic_list_plus, "Add to playlist", tone, size = 42.dp, over = tone.bleed) { actions.addToPlaylist(album.songs) } },
                 )
             }
-            item { com.sonora.player.ui.components.SectionHeader("Songs") }
             itemsIndexed(album.songs, key = { _, s -> s.id }) { i, song ->
                 SongRow(
                     song, { vm.play(album.songs, i) }, actions.song, isCurrent = nowId == song.id,
-                    subtitle = song.artist,
-                    leading = {
-                        Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
-                            Text(
-                                (song.trackNumber % 1000).takeIf { it > 0 }?.toString() ?: "–",
-                                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    },
+                    // Only the songs someone else is on say so: the album's own artist is already in the header.
+                    subtitle = song.artist.takeIf { !it.equals(album.artist, ignoreCase = true) && it != "<unknown>" }.orEmpty(),
+                    leading = { TrackNumber(if (song.trackNumber % 1000 > 0) song.trackNumber % 1000 else i + 1, nowId == song.id) },
                 )
             }
+            item(key = "footer") { AlbumFooter(album.songs.size, album.durationMs, quality, facts?.releasedText, facts?.copyright) }
             if (more.isNotEmpty()) {
                 item {
                     com.sonora.player.ui.components.SectionHeader("More by ${album.artist}") {
@@ -961,6 +961,8 @@ fun AlbumScreen(vm: MainViewModel, albumId: Long, actions: UiActions) {
         StatusBarScrim(scrolled)
     }
 }
+
+private val LOSSLESS_FILES = setOf("FLAC", "WAV", "ALAC", "AIFF", "AIF", "APE", "WV")
 
 @Composable
 fun ArtistScreen(vm: MainViewModel, name: String, actions: UiActions) {

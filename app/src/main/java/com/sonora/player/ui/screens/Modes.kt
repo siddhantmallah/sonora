@@ -142,7 +142,7 @@ fun ModesRow(active: HomeMode?, onPick: (HomeMode) -> Unit, modifier: Modifier =
         if (onDj != null) item(key = "dj") {
             val shape = RoundedCornerShape(18.dp)
             Column(
-                Modifier.width(104.dp).height(118.dp).clip(shape)
+                Modifier.width(132.dp).height(128.dp).clip(shape)
                     .background(Brush.linearGradient(listOf(Color(0xFF1F4BFF), Color(0xFF0B1240)), Offset.Zero, Offset(0f, Float.POSITIVE_INFINITY)))
                     .border(1.dp, Color.White.copy(alpha = 0.2f), shape)
                     .bounceClick("Open the DJ decks", bounded = true, scaleDown = 0.95f, shape = shape, onClick = onDj)
@@ -153,14 +153,14 @@ fun ModesRow(active: HomeMode?, onPick: (HomeMode) -> Unit, modifier: Modifier =
                 }
                 Spacer(Modifier.weight(1f))
                 Text("Decks", color = Color.White, maxLines = 1, style = MaterialTheme.typography.titleLarge.copy(fontFamily = com.sonora.player.ui.theme.EditorialSerif, fontWeight = FontWeight.Normal, fontSize = 28.sp, lineHeight = 28.sp))
-                Text("Mix by hand", color = Color.White.copy(alpha = 0.6f), maxLines = 1, style = MaterialTheme.typography.labelSmall)
+                Text("Mix by hand", color = Color.White.copy(alpha = 0.6f), maxLines = 2, minLines = 2, style = MaterialTheme.typography.labelSmall)
             }
         }
         items(HomeMode.entries, key = { it.name }) { m ->
             val on = m == active
             val shape = RoundedCornerShape(18.dp)
             Column(
-                Modifier.width(104.dp).height(118.dp).clip(shape)
+                Modifier.width(132.dp).height(128.dp).clip(shape)
                     .background(Brush.linearGradient(listOf(m.colors[m.colors.size - 2], m.colors.first()), Offset.Zero, Offset(0f, Float.POSITIVE_INFINITY)))
                     .border(if (on) 2.dp else 1.dp, if (on) Color.White else Color.White.copy(alpha = 0.14f), shape)
                     .bounceClick(if (on) "Open ${m.label} mode" else "${m.label} mode", bounded = true, scaleDown = 0.95f, shape = shape) { onPick(m) }
@@ -183,7 +183,7 @@ fun ModesRow(active: HomeMode?, onPick: (HomeMode) -> Unit, modifier: Modifier =
                     m.label, color = Color.White, maxLines = 1, softWrap = false,
                     style = MaterialTheme.typography.titleLarge.copy(fontFamily = com.sonora.player.ui.theme.EditorialSerif, fontWeight = FontWeight.Normal, fontSize = 28.sp, lineHeight = 28.sp),
                 )
-                Text(m.line, color = Color.White.copy(alpha = 0.6f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                Text(m.line, color = Color.White.copy(alpha = 0.6f), maxLines = 2, minLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
             }
         }
     }

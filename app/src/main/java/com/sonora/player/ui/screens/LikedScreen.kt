@@ -216,7 +216,7 @@ fun CollectionHero(
         )
 
         Column(Modifier.fillMaxSize().padding(top = topInset)) {
-            Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 16.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier.size(38.dp).clip(CircleShape).background(glass).clickable { actions.back() },
                     contentAlignment = Alignment.Center,
@@ -235,7 +235,8 @@ fun CollectionHero(
                 }
             }
             Spacer(Modifier.weight(1f))
-            Column(Modifier.padding(horizontal = 20.dp)) {
+            // The same left edge as the rows and headers under it.
+            Column(Modifier.padding(horizontal = 16.dp)) {
                 if (cover != null) {
                     Artwork(
                         cover,

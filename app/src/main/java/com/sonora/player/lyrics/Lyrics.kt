@@ -72,6 +72,8 @@ data class LyricsCandidate(
     val synced: String?,
     val plain: String?,
     val instrumental: Boolean = false,
+    /** Where it came from: "LRCLIB", "NetEase" or "KuGou". */
+    val source: String = "LRCLIB",
 ) {
     val best: String? get() = synced?.takeIf { it.isNotBlank() } ?: plain?.takeIf { it.isNotBlank() }
 }
@@ -194,7 +196,8 @@ object LrcParser {
 
 /**
  * Finds lyrics for a song, in order: saved/edited lyrics, lyrics embedded in the file's tags, a sidecar .lrc next to
- * the audio file, LRCLIB (free, synced, no API key), then YouTube Music's lyrics tab (builds with YouTube only).
+ * the audio file, LRCLIB (free, synced, no API key), NetEase and KuGou (synced; see [LyricSources]), YouTube Music's
+ * lyrics tab (builds with YouTube only), then lyrics.ovh. Timed lyrics from any of them beat untimed ones.
  *
  * Online lookups are cached both ways: a match is saved with the song, and "nothing found" is remembered for a few
  * days so a song without lyrics doesn't hit the network every time it plays. A failed request (offline, timeout, a
@@ -211,6 +214,7 @@ class LyricsRepository(
     // The app's shared client (one connection pool), with a deadline per request so a stalled server can't keep
     // the lyrics spinner going.
     private val client = http.newBuilder().callTimeout(12, TimeUnit.SECONDS).build()
+    private val more = LyricSources(client)
 
     private val embedded = ConcurrentHashMap<Long, String>()
     private val _version = MutableStateFlow(0)
@@ -244,11 +248,18 @@ class LyricsRepository(
 
     /** Looks online and saves what it finds (or that there was nothing). Throws when the network fails. */
     private suspend fun lookUpOnline(song: Song): String? {
-        val lrclib = fetchBestMatch(song)
-        if (lrclib != null) {
-            dao.upsert(LyricsEntity(song.id, lrclib, if (lrclib == LrcParser.INSTRUMENTAL) "Instrumental" else "LRCLIB"))
-            return lrclib
+        suspend fun keep(text: String, source: String): String {
+            dao.upsert(LyricsEntity(song.id, text, source))
+            return text
         }
+        val lrclib = fetchBestMatch(song)
+        if (lrclib == LrcParser.INSTRUMENTAL) return keep(lrclib, "Instrumental")
+        if (lrclib != null && LrcParser.isSynced(lrclib)) return keep(lrclib, "LRCLIB")
+        // LRCLIB has it untimed, or not at all: NetEase and KuGou often have it line by line.
+        val other = fetchElsewhere(song)
+        if (other != null && LrcParser.isSynced(other.first)) return keep(other.first, other.second)
+        if (lrclib != null) return keep(lrclib, "LRCLIB")
+        if (other != null) return keep(other.first, other.second)
         val yt = youtube?.let { find ->
             try { find(song.title, song.artist, (song.durationMs / 1000).toInt()) }
             catch (e: IOException) { throw e } // offline: try again next time
@@ -259,6 +270,12 @@ class LyricsRepository(
             dao.upsert(LyricsEntity(song.id, yt, "YouTube Music"))
             return yt
         }
+        val ovh = artistVariants(song.artist).firstOrNull()?.let { artist ->
+            try { more.ovh(titleVariants(song.title, song.artist).last(), artist) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { null }
+        }
+        if (!ovh.isNullOrBlank()) return keep(ovh, "lyrics.ovh")
         // Only a confident "nothing": the length was known (matching needs it) and every request got an answer.
         if (song.durationMs > 0) misses.edit().putLong(missKey(song), System.currentTimeMillis()).apply()
         return null
@@ -300,11 +317,37 @@ class LyricsRepository(
         _version.update { it + 1 }
     }
 
-    /** Manual search for the "match lyrics" dialog. */
+    /**
+     * The best match on NetEase or KuGou and where it's from, or null. Both are asked at once; neither failing (they
+     * can be slow or unreachable from some networks) stops the other, or the sources tried after them.
+     */
+    private suspend fun fetchElsewhere(song: Song): Pair<String, String>? = coroutineScope {
+        val durationSec = song.durationMs / 1000.0
+        val titles = titleVariants(song.title, song.artist)
+        val artists = artistVariants(song.artist)
+        if (artists.isEmpty()) return@coroutineScope null
+        val query = "${titles.last()} ${artists.first()}"
+        val asked = listOf<(String, Int) -> List<LyricsCandidate>>(more::netease, more::kugou).map { ask ->
+            async { runCatching { ask(query, 3) }.getOrDefault(emptyList()) }
+        }
+        val found = asked.awaitAll().mapNotNull { pool ->
+            pick(pool, titles, artists, durationSec, remix = false)?.takeIf { it != LrcParser.INSTRUMENTAL }?.let { it to pool.first().source }
+        }
+        found.firstOrNull { LrcParser.isSynced(it.first) } ?: found.firstOrNull()
+    }
+
+    /** Manual search for the "match lyrics" dialog: LRCLIB's matches, then NetEase's and KuGou's. */
     suspend fun search(title: String, artist: String): List<LyricsCandidate> = withContext(Dispatchers.IO) {
-        val url = "$BASE/api/search?track_name=${enc(title)}" + if (artist.isNotBlank()) "&artist_name=${enc(artist)}" else ""
-        // Offline, or a 200 that isn't JSON (a Wi-Fi login page, say): just no results.
-        runCatching { httpGet(url)?.let { parseArray(JSONArray(it)) }.orEmpty() }.getOrDefault(emptyList())
+        coroutineScope {
+            val url = "$BASE/api/search?track_name=${enc(title)}" + if (artist.isNotBlank()) "&artist_name=${enc(artist)}" else ""
+            val query = "$title $artist".trim()
+            // Offline, or a 200 that isn't JSON (a Wi-Fi login page, say): just no results from that one.
+            val lrclib = async { runCatching { httpGet(url)?.let { parseArray(JSONArray(it)) }.orEmpty() }.getOrDefault(emptyList()) }
+            val netease = async { runCatching { more.netease(query, 3) }.getOrDefault(emptyList()) }
+            val kugou = async { runCatching { more.kugou(query, 3) }.getOrDefault(emptyList()) }
+            // The sheet lists twelve: room for each source, LRCLIB first.
+            lrclib.await().take(6) + netease.await() + kugou.await()
+        }
     }
 
     private fun readSidecar(song: Song): String? {

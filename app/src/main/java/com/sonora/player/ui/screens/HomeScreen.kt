@@ -120,9 +120,11 @@ private fun HomeBody(vm: MainViewModel, actions: UiActions, mode: HomeMode?) {
     val signedIn by vm.ytSignedIn.collectAsStateWithLifecycle()
     val online by vm.online.collectAsStateWithLifecycle()
     val downloaded by vm.downloadedTracks.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { vm.loadFeed(); vm.refreshWeather(); vm.loadTrending() }
+    LaunchedEffect(Unit) { vm.loadFeed(); vm.refreshWeather(); vm.loadTrending(); vm.loadAppleCharts() }
     val weather by vm.weather.collectAsStateWithLifecycle()
     val trending by vm.trending.collectAsStateWithLifecycle()
+    val appleSongs by vm.appleSongs.collectAsStateWithLifecycle()
+    val appleAlbums by vm.appleAlbums.collectAsStateWithLifecycle()
     val context = androidx.compose.ui.platform.LocalContext.current
     var hasLocation by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(vm.c.ambient.hasPermission()) }
     var locationNote by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -389,7 +391,20 @@ private fun HomeBody(vm: MainViewModel, actions: UiActions, mode: HomeMode?) {
 
             // ---- Top songs today (YouTube Music charts)
             if (online && trending.isNotEmpty()) {
-                flowItem(list, jelly, key = "trending") { TrendingSection(trending, vm) }
+                flowItem(list, jelly, key = "trending") { TrendingSection("Top songs", trending, listOf("IN" to "India", "ZZ" to "Global"), vm) }
+            }
+
+            // ---- What Apple Music's listeners are playing, found here to play
+            if (online && appleSongs.isNotEmpty()) {
+                flowItem(list, jelly, key = "apple-songs") { TrendingSection("Top on Apple Music", mapOf("A" to appleSongs), listOf("A" to "Apple Music"), vm) }
+            }
+            if (online && appleAlbums.isNotEmpty()) {
+                flowItem(list, jelly, key = "apple-albums-header", contentType = "header") { HomeHeader("Apple Music albums") }
+                flowItem(list, jelly, key = "apple-albums") {
+                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(appleAlbums, key = { it.browseId }) { a -> com.sonora.player.ui.youtube.YtCard(a, vm, actions) }
+                    }
+                }
             }
 
             // ---- Made for you
@@ -768,15 +783,15 @@ fun AlbumCard(album: Album, modifier: Modifier = Modifier, onClick: () -> Unit) 
     }
 }
 
-/** Today's top songs (YouTube Music charts) as a swipeable numbered chart, India or global. */
+/** A top-songs chart as a swipeable numbered list; with more than one chart in [charts], [labels] become a switch. */
 @Composable
-private fun TrendingSection(charts: Map<String, List<com.sonora.player.youtube.YtSong>>, vm: MainViewModel) {
-    var region by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(if (charts["IN"].isNullOrEmpty()) "ZZ" else "IN") }
+private fun TrendingSection(title: String, charts: Map<String, List<com.sonora.player.youtube.YtSong>>, labels: List<Pair<String, String>>, vm: MainViewModel) {
+    var region by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(labels.firstOrNull { !charts[it.first].isNullOrEmpty() }?.first ?: labels.first().first) }
     val list = charts[region].orEmpty()
     val nowPlaying = LocalNowPlayingId.current
     Column {
-        HomeHeader("Top songs") {
-            val options = listOf("IN" to "India", "ZZ" to "Global").filter { !charts[it.first].isNullOrEmpty() }
+        HomeHeader(title) {
+            val options = labels.filter { !charts[it.first].isNullOrEmpty() }
             if (options.size > 1) Row(Modifier.padding(end = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 options.forEach { (code, label) ->
                     val sel = region == code
@@ -825,7 +840,8 @@ private fun TrendingSection(charts: Map<String, List<com.sonora.player.youtube.Y
                             )
                             Text(s.artistNames, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Spacer(Modifier.width(10.dp))
+                        com.sonora.player.ui.youtube.DownloadButton(s, vm)
+                        Spacer(Modifier.width(6.dp))
                         Artwork(com.sonora.player.youtube.hiResThumb(s.thumbnail, 160)?.let(Uri::parse), Modifier.size(48.dp), RoundedCornerShape(8.dp))
                     }
                 }
@@ -967,9 +983,15 @@ internal fun HomeHeader(title: String, modifier: Modifier = Modifier, action: (@
         modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 28.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // Long titles ("Because you listened to …") step down a size and wrap to a second line instead of being cut
+        // off mid-word.
+        val long = title.length > 20
         Text(
-            title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).semantics { heading() },
-            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Black, fontSize = 26.sp, lineHeight = 28.sp, letterSpacing = (-0.8).sp),
+            title, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(end = 8.dp).semantics { heading() },
+            style = MaterialTheme.typography.headlineSmall.copy(
+                fontWeight = FontWeight.Black, fontSize = if (long) 22.sp else 26.sp, lineHeight = if (long) 25.sp else 28.sp,
+                letterSpacing = if (long) (-0.5).sp else (-0.8).sp,
+            ),
         )
         action?.invoke()
     }

@@ -302,7 +302,7 @@ fun SongRow(
                 fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
                 color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            if (fav || subtitle.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
                 if (fav) {
                     SmallHeart()
                     Spacer(Modifier.width(4.dp))
@@ -360,7 +360,7 @@ fun SectionHeader(
         modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 24.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(end = 8.dp))
         action?.invoke()
     }
 }

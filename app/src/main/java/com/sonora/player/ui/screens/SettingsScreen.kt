@@ -505,7 +505,7 @@ fun SettingsScreen(vm: MainViewModel, actions: UiActions) {
             }
         }
 
-        IosGroup("Lyrics & scrobbling", largeTitle = true, footer = "Online lyrics come from LRCLIB and send only title, artist, album and length.") {
+        IosGroup("Lyrics & scrobbling", largeTitle = true, footer = "Online lyrics come from LRCLIB, then NetEase, KuGou and lyrics.ovh for songs it lacks. Only the title, artist, album and length are sent.") {
             row { IosToggleRow("Find lyrics online", L.drawable.lucide_ic_mic_vocal, IosColors.Pink, s.onlineLyrics) { set.set(Keys.onlineLyrics, it) } }
             row { ListenBrainzRow(vm) }
         }

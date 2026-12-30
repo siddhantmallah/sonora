@@ -78,6 +78,9 @@ class AppContainer(val app: Application) {
     val radio = com.sonora.player.data.RadioRepository(app, http, scope)
     /** Podcasts: Apple's directory to find shows, each show's own RSS feed for its episodes (both builds). */
     val podcasts = com.sonora.player.data.PodcastRepository(app, http, scope)
+    /** Genre, release date and © line for albums and songs, from Apple's public catalogue search. */
+    val facts = com.sonora.player.data.MusicFactsRepository(http)
+    val appleCharts = com.sonora.player.data.AppleCharts(http)
     /** Online playlists and albums you saved, and the DJ's mixes you kept. */
     val savedLists = com.sonora.player.data.SavedLists(app, youtube, scope)
     /** Playlists from Radioly's DJ (a language model behind radioly.in). */

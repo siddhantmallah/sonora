@@ -299,14 +299,8 @@ fun NowPlayingScreen(
         }
     }
 
-    // Background tone: the album's darkest colour, deepened so white text always reads.
-    val baseTarget = remember(colors, songColour) {
-        if (songColour) songFlatColour(colors)
-        else {
-            val darkest = colors.minBy { it.luminance() }
-            androidx.compose.ui.graphics.lerp(darkest, Color.Black, 0.55f)
-        }
-    }
+    // Background tone: the cover's most colourful shade, kept rich and only as dark as white text needs.
+    val baseTarget = remember(colors, songColour) { if (songColour) songFlatColour(colors) else songDeepColour(colors) }
     // Kept as State and only read while drawing: the 700 ms fade on a track change then just redraws, instead of
     // recomposing the whole player every frame.
     val base = androidx.compose.animation.animateColorAsState(baseTarget, androidx.compose.animation.core.tween(700), label = "base")
@@ -557,6 +551,7 @@ fun NowPlayingScreen(
                             },
                         )
                     }
+                    if (ytSong != null) com.sonora.player.ui.youtube.DownloadButton(ytSong, vm, size = 44.dp, tint = White.copy(alpha = 0.85f), done = White)
                     val favorites by vm.favorites.collectAsStateWithLifecycle()
                     val liked = com.sonora.player.youtube.YtIds.statsId(state.mediaId) in favorites
                     IconButton(onClick = { vm.toggleFavoriteMedia(state.mediaId) }) {
@@ -591,6 +586,8 @@ fun NowPlayingScreen(
                         QualityChip(state) { sheet = Sheet.AUDIO }
                     }
                 }
+
+                NowFactsLine(vm, state)
 
                 // ---- Transport
                 if (songColour) Row(
@@ -1049,6 +1046,23 @@ private fun songFlatColour(colors: List<Color>): Color {
     return c
 }
 
+/**
+ * The player's background behind the live cover: the cover's most colourful shade with its hue and saturation kept
+ * (a red cover gives a deep red player, not a brownish black), darkened just until white text reads; black-and-white
+ * covers get their darkest grey.
+ */
+private fun songDeepColour(colors: List<Color>): Color {
+    fun chroma(c: Color) = maxOf(c.red, c.green, c.blue) - minOf(c.red, c.green, c.blue)
+    val best = colors.maxByOrNull(::chroma)
+    if (best == null || chroma(best) < 0.12f) return androidx.compose.ui.graphics.lerp(colors.minBy { it.luminance() }, Color.Black, 0.55f)
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(best.toArgb(), hsv)
+    hsv[1] = (hsv[1] * 1.15f).coerceAtMost(0.9f)
+    var i = 0
+    while (Color.hsv(hsv[0], hsv[1], hsv[2]).luminance() > 0.085f && i++ < 40) hsv[2] *= 0.94f
+    return Color.hsv(hsv[0], hsv[1], hsv[2])
+}
+
 private fun smooth01(v: Float): Float {
     val t = v.coerceIn(0f, 1f)
     return t * t * (3f - 2f * t)
@@ -1189,7 +1203,7 @@ private fun LyricsPanel(vm: MainViewModel, song: Song, positionState: androidx.c
             Text(if (instrumental) "Instrumental" else "No lyrics for this song yet", style = MaterialTheme.typography.titleMedium, color = White)
             Spacer(Modifier.height(4.dp))
             Text(
-                if (instrumental) "No words in this one. If that's wrong, search for its lyrics." else "Search LRCLIB with a different title, or add an .lrc file.",
+                if (instrumental) "No words in this one. If that's wrong, search for its lyrics." else "Search with a different title, or add an .lrc file.",
                 style = MaterialTheme.typography.bodySmall, color = White.copy(alpha = 0.6f),
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
@@ -1676,7 +1690,7 @@ private fun androidx.compose.foundation.layout.BoxScope.LyricsSearchSheet(
         Box(
             Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(50)).background(White).clickable { search() },
             contentAlignment = Alignment.Center,
-        ) { Text("Search LRCLIB", color = Color.Black, style = MaterialTheme.typography.labelLarge) }
+        ) { Text("Search", color = Color.Black, style = MaterialTheme.typography.labelLarge) }
         Spacer(Modifier.height(14.dp))
         val list = results?.filter { it.best != null }.orEmpty()
         when {
@@ -1691,7 +1705,7 @@ private fun androidx.compose.foundation.layout.BoxScope.LyricsSearchSheet(
                     Column(
                         Modifier.fillMaxWidth().clickable {
                             scope.launch {
-                                vm.c.lyrics.save(song.id, c.best!!, "LRCLIB")
+                                vm.c.lyrics.save(song.id, c.best!!, c.source)
                                 onDone()
                             }
                         }.padding(horizontal = 14.dp, vertical = 11.dp),
@@ -1705,7 +1719,7 @@ private fun androidx.compose.foundation.layout.BoxScope.LyricsSearchSheet(
                             }
                         }
                         Text(
-                            listOf(c.artist, formatDuration((c.durationSec * 1000).toLong()) + if (diff <= 2) " · same length" else "")
+                            listOf(c.source, c.artist, formatDuration((c.durationSec * 1000).toLong()) + (if (diff <= 2) " · same length" else ""))
                                 .filter { it.isNotBlank() }.joinToString(" · "),
                             style = MaterialTheme.typography.bodySmall, color = White.copy(alpha = 0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
@@ -2192,7 +2206,7 @@ private fun androidx.compose.foundation.layout.BoxScope.AudioSheet(vm: MainViewM
     GlassSheet(haze, onDismiss) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Audio quality", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                Text("Song info", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                 if (state.audio.isHiRes) {
                     Surface(shape = CircleShape, color = com.sonora.player.ui.theme.Brand.Gold) {
                         Text("Hi-Res", color = Color.Black, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
@@ -2208,10 +2222,80 @@ private fun androidx.compose.foundation.layout.BoxScope.AudioSheet(vm: MainViewM
                 )
                 Spacer(Modifier.height(12.dp))
             }
+            SongAbout(vm, state)
             LosslessNote(vm, state)
             OutputCard(output, state.audio)
         }
     }
+}
+
+/** Genre, release date and sleeve notes for what's playing: the file's own tags first, Apple's catalogue for the rest. */
+@Composable
+private fun rememberNowFacts(vm: MainViewModel, state: PlayerState): com.sonora.player.data.MusicFacts? {
+    val music = !com.sonora.player.data.RadioIds.isRadio(state.mediaId) && !com.sonora.player.data.PodcastIds.isPodcast(state.mediaId)
+    val found by produceState<com.sonora.player.data.MusicFacts?>(null, state.mediaId, state.title) {
+        value = null
+        if (music && state.title.isNotBlank()) value = vm.c.facts.song(state.title, state.artist)
+    }
+    val song = vm.song(state.songId)
+    if (!music) return null
+    val tagYear = song?.year?.takeIf { it > 0 }
+    return com.sonora.player.data.MusicFacts(
+        genre = song?.genre?.split(';', '/', ',', '|')?.firstOrNull()?.trim()?.takeIf { it.isNotBlank() } ?: found?.genre,
+        // The file's year wins over the catalogue's date when they disagree (a remaster, a different pressing).
+        released = found?.released?.takeIf { tagYear == null || it.year == tagYear } ?: tagYear?.let { java.time.LocalDate.of(it, 1, 1) },
+        copyright = found?.copyright,
+        album = state.album.takeIf { it.isNotBlank() } ?: found?.album,
+    ).takeIf { it.genre != null || it.released != null || it.copyright != null }
+}
+
+/** "Alternative · 2018" in small type under the quality badge. */
+@Composable
+private fun NowFactsLine(vm: MainViewModel, state: PlayerState) {
+    val facts = rememberNowFacts(vm, state) ?: return
+    val line = listOfNotNull(facts.genre, facts.year?.toString()).joinToString(" · ")
+    if (line.isBlank()) return
+    Text(
+        line, color = White.copy(alpha = 0.55f), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+    )
+}
+
+/** The song's details as a short table: album, genre, release date, format, where it's playing from, who owns it. */
+@Composable
+private fun SongAbout(vm: MainViewModel, state: PlayerState) {
+    val facts = rememberNowFacts(vm, state)
+    val song = vm.song(state.songId)
+    val source = when {
+        com.sonora.player.data.RadioIds.isRadio(state.mediaId) -> "Internet radio"
+        com.sonora.player.data.PodcastIds.isPodcast(state.mediaId) -> "Podcast"
+        com.sonora.player.youtube.YtIds.videoId(state.mediaId) != null ->
+            if (vm.downloadStates.collectAsStateWithLifecycle().value[com.sonora.player.youtube.YtIds.videoId(state.mediaId)] == com.sonora.player.playback.DlState.DONE) "Downloaded from YouTube Music" else "YouTube Music stream"
+        song != null -> "File on this phone"
+        else -> null
+    }
+    // A date made from a tag's bare year has no day worth showing.
+    val released = facts?.released?.let { if (it.dayOfYear == 1 && song?.year == it.year) it.year.toString() else facts.releasedText }
+    val rows = listOfNotNull(
+        (facts?.album ?: state.album.takeIf { it.isNotBlank() })?.let { "Album" to it },
+        facts?.genre?.let { "Genre" to it },
+        released?.let { "Released" to it },
+        state.audio.summary?.let { "Format" to it },
+        source?.let { "Source" to it },
+        facts?.copyright?.let { "Rights" to it },
+    )
+    if (rows.isEmpty()) return
+    Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+            rows.forEach { (label, value) ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
+                    Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(84.dp))
+                    Text(value, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    }
+    Spacer(Modifier.height(12.dp))
 }
 
 /**

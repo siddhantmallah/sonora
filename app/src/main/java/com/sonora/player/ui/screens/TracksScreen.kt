@@ -72,6 +72,8 @@ fun TrackRow(track: Track, vm: MainViewModel, onRemoveDownload: (() -> Unit)? = 
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        // On the Downloads page every row is downloaded already; its menu removes them.
+        if (track is Track.Online && onRemoveDownload == null) com.sonora.player.ui.youtube.DownloadButton(track.song, vm)
         Box {
             IconButton(onClick = { menu = true }) { LIcon(L.drawable.lucide_ic_ellipsis_vertical, "More", size = 20.dp) }
             com.sonora.player.ui.components.AppMenu(menu, { menu = false }) {
