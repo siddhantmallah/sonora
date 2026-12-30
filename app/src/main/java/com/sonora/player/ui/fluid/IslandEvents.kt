@@ -56,7 +56,7 @@ fun IslandEvents(vm: MainViewModel) {
         val ends = if (player.sleepEndOfTrack) Long.MAX_VALUE else player.sleepEndsAt
         val before = lastSleep[0]
         lastSleep[0] = ends
-        if (before < 0 || ends == before) return@LaunchedEffect
+        if (before < 0 || ends == before || IslandHush.sleepPage) return@LaunchedEffect
         when {
             player.sleepEndOfTrack -> Island.show("Sleep after this song", L.drawable.lucide_ic_moon)
             // A new end time: set from nothing, switched from "after this song", or extended.
@@ -66,4 +66,9 @@ fun IslandEvents(vm: MainViewModel) {
             }
         }
     }
+}
+
+/** What the island keeps quiet about: the Sleep page shows its own timer, in light that suits a dark room. */
+internal object IslandHush {
+    @Volatile var sleepPage = false
 }

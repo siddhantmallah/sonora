@@ -1,659 +1,705 @@
 package com.sonora.player.ui.screens
 
 import android.app.Activity
+import android.text.format.DateFormat
 import android.view.WindowManager
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.StartOffset
+import androidx.compose.animation.core.StartOffsetType
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
 import com.composables.icons.lucide.R as L
+import com.sonora.player.lyrics.LrcParser
+import com.sonora.player.lyrics.Lyrics
+import com.sonora.player.playback.toMediaItem
 import com.sonora.player.ui.MainViewModel
 import com.sonora.player.ui.components.Artwork
 import com.sonora.player.ui.components.LIcon
-import com.sonora.player.ui.drive.Glyph
-import com.sonora.player.ui.drive.GlyphShape
-import com.sonora.player.ui.drive.Transport
+import com.sonora.player.ui.components.withoutBars
 import com.sonora.player.ui.drive.pressable
-import com.sonora.player.ui.player.LiveAudio
-import com.sonora.player.ui.player.rememberArtPalette
+import com.sonora.player.ui.fluid.IslandHush
+import com.sonora.player.youtube.YtSearchFilter
+import com.sonora.player.youtube.toMediaItem
 import kotlinx.coroutines.delay
-import java.text.DateFormat
-import java.util.Calendar
 import java.util.Date
-import kotlin.math.PI
-import kotlin.math.atan2
-import kotlin.math.cos
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
-// ================================================================== Gym: the interval clock on the wall
+internal fun Modifier.describedAs(label: String) = semantics { contentDescription = label }
 
-private val WORK = Color(0xFFFF3B30)
-private val REST = Color(0xFF30D158)
-private val READY = Color(0xFFFFB020)
-
-/** Work and rest in seconds, and how many rounds (0 = until you stop); null is a plain stopwatch. */
-private data class Plan(val name: String, val work: Int, val rest: Int, val rounds: Int)
-
-private val PLANS = listOf<Plan?>(
-    null,
-    Plan("30/30", 30, 30, 0),
-    Plan("40/20", 40, 20, 0),
-    Plan("45/15", 45, 15, 0),
-    Plan("Tabata", 20, 10, 8),
-)
-
-private const val GET_READY = 5
+/** The time as the phone shows it, without "AM" and "PM" so it can be set large. */
+@Composable
+private fun rememberTimeText(): (Long) -> String {
+    val context = LocalContext.current
+    val is24 = remember { DateFormat.is24HourFormat(context) }
+    return { ms -> DateFormat.format(if (is24) "HH:mm" else "h:mm", Date(ms)).toString() }
+}
 
 /**
- * Gym mode as the segment display every gym has on the wall: a stopwatch, or work and rest intervals with a short
- * count-in, rounds ticked off underneath. The tempo strip shows the song's beat, bar by bar, to lift or step to.
+ * One line of text as large as the space takes, its size worked out on zeros so it doesn't change as digits do.
+ * [ticking]: it changes every second, so its digits are all as wide as each other and stay put.
  */
 @Composable
-internal fun GymScreen(vm: MainViewModel, live: LiveAudio, scene: SceneState, time: Float, onClose: () -> Unit, onEnd: () -> Unit) {
+private fun BigNumber(text: String, color: Color, weight: FontWeight, modifier: Modifier = Modifier, align: Alignment = Alignment.CenterStart, ticking: Boolean = false) {
+    val measurer = rememberTextMeasurer()
+    val style = LocalTextStyle.current.copy(fontWeight = weight, letterSpacing = (-0.055).em, fontFeatureSettings = if (ticking) "tnum" else null, lineHeight = 1.em, fontSize = 100.sp)
+    BoxWithConstraints(modifier, contentAlignment = align) {
+        val pattern = text.map { if (it.isDigit()) '0' else it }.joinToString("")
+        val w = constraints.maxWidth
+        val h = constraints.maxHeight
+        val size = remember(pattern, w, h, style) {
+            val m = measurer.measure(pattern, style, softWrap = false, maxLines = 1).size
+            100f * minOf(w * 0.97f / m.width.coerceAtLeast(1), if (h < Int.MAX_VALUE) h.toFloat() / m.height.coerceAtLeast(1) else Float.MAX_VALUE)
+        }
+        Text(text, color = color, style = style.copy(fontSize = size.sp), maxLines = 1, softWrap = false, overflow = TextOverflow.Visible)
+    }
+}
+
+// ================================================================== Gym: the whole screen is the timer
+
+private val LIME = Color(0xFFE6FF00)
+private val CHALK = Color(0xFFF1F3F5)
+private val PITCH = Color(0xFF0B0C08)
+
+/**
+ * The screen fills with colour when a set starts and drains as it runs out: lime to work, white to rest. The number
+ * is as big as the screen allows, to read from across the room. Tap it to pause.
+ */
+@Composable
+internal fun GymScreen(vm: MainViewModel, onClose: () -> Unit, onEnd: () -> Unit, onBright: (Boolean) -> Unit) {
+    val haptic = LocalHapticFeedback.current
+    val clock = ModeClocks.gym
+    LaunchedEffect(Unit) { clock.open(System.currentTimeMillis(), 3 * 3_600_000L) }
+    val plan = GymPlan.all[ModeClocks.gymPlan]
+    val now by rememberNow(50)
+    val at = GymPlan.moment(plan, clock.elapsed(now))
+    val counting = plan != null && at.phase != GymPhase.DONE
+    // A buzz on every change, and on each of the last three seconds.
+    LaunchedEffect(at.phase, at.round) { if (plan != null) haptic.performHapticFeedback(HapticFeedbackType.LongPress) }
+    LaunchedEffect(at.seconds) { if (counting && at.seconds in 1..3) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+
+    // The fill moves every frame, but only drawing reads it.
+    val frame = remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(clock.running) {
+        frame.longValue = System.currentTimeMillis()
+        while (clock.running) withFrameNanos { frame.longValue = System.currentTimeMillis() }
+    }
+    val field by animateColorAsState(if (at.phase == GymPhase.REST || at.phase == GymPhase.READY) CHALK else LIME, tween(250), label = "gymField")
+    val fill = { GymPlan.moment(plan, clock.elapsed(frame.longValue)).let { if (it.phase == GymPhase.DONE) 1f else it.fraction } }
+    val covered by remember(plan) { derivedStateOf { fill() > 0.97f } }
+    LaunchedEffect(covered) { onBright(covered) }
+
+    Box(Modifier.fillMaxSize().background(PITCH)) {
+        // The page twice, dark on the fill and coloured off it, so the edge can run straight through the number.
+        GymPage(vm, plan, at, clock, field, Modifier.clearAndSetSemantics {}, onClose, onEnd)
+        GymPage(
+            vm, plan, at, clock, PITCH,
+            Modifier.drawWithContent {
+                clipRect(top = size.height * (1f - fill())) {
+                    drawRect(field)
+                    this@drawWithContent.drawContent()
+                }
+            },
+            onClose, onEnd,
+        )
+    }
+}
+
+@Composable
+private fun GymPage(vm: MainViewModel, plan: GymPlan?, at: GymMoment, clock: ModeClock, ink: Color, modifier: Modifier, onClose: () -> Unit, onEnd: () -> Unit) {
+    val state by vm.player.collectAsStateWithLifecycle()
+    val elapsedSec = (clock.elapsed(System.currentTimeMillis()) / 1000).toInt()
+    Column(modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp)) {
+        ModeBar(HomeMode.GYM, ink, onClose, onEnd)
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+            val name = when (at.phase) {
+                GymPhase.TIME -> "Time"; GymPhase.READY -> "Get ready"; GymPhase.WORK -> "Work"; GymPhase.REST -> "Rest"; GymPhase.DONE -> "Done"
+            }
+            Text(name, Modifier.weight(1f), color = ink, fontSize = 34.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-1).sp)
+            if (plan != null) Text(
+                if (plan.rounds > 0) "${at.round} of ${plan.rounds}" else "Set ${at.round}",
+                color = ink, fontSize = 34.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-1).sp,
+            )
+        }
+        val number = when (at.phase) {
+            GymPhase.TIME -> clockText(elapsedSec)
+            GymPhase.DONE -> clockText((plan!!.work + plan.rest) * plan.rounds - plan.rest)
+            else -> "%02d".format(at.seconds)
+        }
+        BigNumber(
+            number, ink, FontWeight.ExtraBold,
+            Modifier.weight(1f).fillMaxWidth().pressable(if (clock.running) "Pause the timer" else "Carry on") { clock.toggle(System.currentTimeMillis()) },
+            Alignment.Center, ticking = true,
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                when {
+                    !clock.running -> "Paused. Tap the number to carry on"
+                    at.phase == GymPhase.TIME -> "Tap the number to pause"
+                    at.phase == GymPhase.DONE -> "That was all ${plan!!.rounds} sets"
+                    at.phase == GymPhase.WORK && at.round == plan!!.rounds -> "Last set"
+                    at.phase == GymPhase.WORK -> "Then rest for ${plan!!.rest} seconds"
+                    else -> "Then work for ${plan!!.work} seconds"
+                },
+                Modifier.weight(1f), color = ink, fontSize = 19.sp, fontWeight = FontWeight.Bold,
+            )
+            Text(
+                "Restart", color = ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.offset(x = 12.dp).pressable("Restart the timer") { clock.restart(System.currentTimeMillis()) }.padding(horizontal = 12.dp, vertical = 12.dp),
+            )
+        }
+        // The timers to pick from, as plain words: the one that's on is at full strength.
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 22.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            GymPlan.all.forEachIndexed { i, p ->
+                val on = i == ModeClocks.gymPlan
+                Text(
+                    p?.name ?: "Clock", color = ink.copy(alpha = if (on) 1f else 0.5f), fontSize = 17.sp, fontWeight = if (on) FontWeight.ExtraBold else FontWeight.SemiBold,
+                    modifier = Modifier.pressable("Use this timer") { ModeClocks.gymPlan = i; clock.restart(System.currentTimeMillis()) }
+                        .semantics { stateDescription = if (on) "On" else "Off" }.padding(vertical = 12.dp),
+                )
+            }
+        }
+        ModeSong(state, vm.c.playerConnection, HomeMode.GYM, ink)
+    }
+}
+
+// ================================================================== Office: when you'll be done
+
+/** When this stretch of work ends, large, and the day's stretches and breaks in a list under it. Follows the theme. */
+@Composable
+internal fun OfficeScreen(vm: MainViewModel, onClose: () -> Unit, onEnd: () -> Unit, onBright: (Boolean) -> Unit) {
+    val state by vm.player.collectAsStateWithLifecycle()
+    val haptic = LocalHapticFeedback.current
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    LaunchedEffect(dark) { onBright(!dark) }
+    val page = if (dark) Color(0xFF0E1013) else Color(0xFFEEF0F3)
+    val ink = if (dark) Color(0xFFF2F4F7) else Color(0xFF0D0F12)
+    val quiet = if (dark) Color(0xFF9AA3AF) else Color(0xFF5B626D)
+    val rule = if (dark) Color(0xFF2A2F36) else Color(0xFFCFD4DB)
+    val blue = if (dark) Color(0xFF7FA2FF) else Color(0xFF1557FF)
+    val clock = ModeClocks.office
+    val starts = ModeClocks.officeStarts
+    remember { if (clock.open(System.currentTimeMillis(), 12 * 3_600_000L)) starts.clear(); true }
+    val now by rememberNow(500)
+    val time = rememberTimeText()
+    val spent = clock.elapsed(now)
+    val block = FocusBlock.at(spent)
+    val left = block.offsetMs + block.lengthMs - spent
+    LaunchedEffect(block.index) { starts[block.index] = starts[block.index] ?: (now - (spent - block.offsetMs)) }
+    LaunchedEffect(block.index) { if (spent > 1500) haptic.performHapticFeedback(HapticFeedbackType.LongPress) }
+
+    Column(Modifier.fillMaxSize().background(page).statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp)) {
+        ModeBar(HomeMode.OFFICE, ink, onClose, onEnd)
+        Text(
+            if (!clock.running) "Paused, with" else if (block.focus) "Focus until" else "Break until",
+            color = quiet, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 10.dp),
+        )
+        BigNumber(if (clock.running) time(now + left) else "${minutesLeft(left)} min", ink, FontWeight.Bold, Modifier.fillMaxWidth(0.86f).height(132.dp))
+        Text(
+            when {
+                !clock.running -> if (block.focus) "of this focus session left" else "of this break left"
+                block.focus -> "${minutesText(minutesLeft(left))}, then a 5 minute break"
+                else -> "${minutesText(minutesLeft(left))}, then back to it"
+            },
+            color = quiet, fontSize = 19.sp, fontWeight = FontWeight.SemiBold,
+        )
+        Row(Modifier.padding(top = 6.dp)) {
+            OfficeAction(if (clock.running) "Pause" else "Carry on", blue) { clock.toggle(System.currentTimeMillis()) }
+            Spacer(Modifier.width(28.dp))
+            OfficeAction(if (block.focus) "Take the break now" else "Skip the break", blue) { clock.skip(left) }
+        }
+        // Up to two blocks behind you, this one, and as many after it as fit.
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(top = 18.dp, bottom = 14.dp).clipToBounds()) {
+            val rows = (maxHeight / 58.dp).toInt().coerceIn(1, 7)
+            val first = (block.index - minOf(2, rows - 1)).coerceAtLeast(0)
+            Column {
+                repeat(rows) { i ->
+                    val b = FocusBlock(first + i)
+                    val current = b.index == block.index
+                    val past = b.index < block.index
+                    Box(
+                        Modifier.fillMaxWidth().height(58.dp).drawBehind {
+                            drawRect(rule, size = Size(size.width, 1.dp.toPx()))
+                            if (current) drawRect(blue, size = Size(size.width * ((spent - b.offsetMs).toFloat() / b.lengthMs).coerceIn(0f, 1f), 3.dp.toPx()))
+                        },
+                    ) {
+                        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                            val c = if (past) quiet else ink
+                            Text(time(starts[b.index]?.takeIf { b.index <= block.index } ?: (now + b.offsetMs - spent)), Modifier.width(92.dp), color = if (current) blue else c, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                            Text(if (b.focus) "Focus" else "Break", Modifier.weight(1f), color = c, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                            val whole = (b.lengthMs / 60_000).toInt()
+                            Text(if (past) "Done" else if (current) "${((spent - b.offsetMs) / 60_000)} of $whole min" else "$whole min", color = c, fontSize = 17.sp)
+                        }
+                    }
+                }
+            }
+        }
+        ModeSong(state, vm.c.playerConnection, HomeMode.OFFICE, ink)
+    }
+}
+
+@Composable
+private fun OfficeAction(text: String, color: Color, onClick: () -> Unit) =
+    Text(text, color = color, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.pressable(text, onClick).padding(vertical = 12.dp))
+
+// ================================================================== Party: the cover, and what's next
+
+private val NIGHT = Color(0xFF05060C)
+
+/** The cover across the screen, the song's name large, the next songs' covers to jump to, and a way to add one. */
+@Composable
+internal fun PartyScreen(vm: MainViewModel, onClose: () -> Unit, onEnd: () -> Unit) {
+    val state by vm.player.collectAsStateWithLifecycle()
+    val conn = vm.c.playerConnection
+    val upNext = remember(state.queue, state.currentIndex) { if (state.currentIndex < 0) emptyList() else state.queue.drop(state.currentIndex + 1).take(30) }
+    var adding by rememberSaveable { mutableStateOf(false) }
+
+    Box(Modifier.fillMaxSize().background(NIGHT)) {
+        Crossfade(bigCover(state.artUri), Modifier.fillMaxWidth().fillMaxHeight(0.66f), tween(600), label = "partyCover") { uri ->
+            Cover(uri, Modifier.fillMaxSize())
+        }
+        // Dark enough at the top for the bar, and into the page at the bottom for the words.
+        Box(
+            Modifier.fillMaxWidth().fillMaxHeight(0.662f).background(
+                Brush.verticalGradient(0f to NIGHT.copy(alpha = 0.55f), 0.2f to Color.Transparent, 0.45f to Color.Transparent, 0.8f to NIGHT.copy(alpha = 0.75f), 1f to NIGHT),
+            ),
+        )
+        Column(Modifier.fillMaxSize().then(if (adding) Modifier.clearAndSetSemantics {} else Modifier).statusBarsPadding().navigationBarsPadding()) {
+            Box(Modifier.padding(horizontal = 24.dp)) { ModeBar(HomeMode.PARTY, Color.White, onClose, onEnd) }
+            Spacer(Modifier.weight(1f))
+            val title = modeTitle(state, HomeMode.PARTY)
+            val size = when { title.length <= 14 -> 62; title.length <= 26 -> 50; title.length <= 44 -> 38; else -> 30 }
+            Text(
+                title, Modifier.padding(horizontal = 24.dp), color = Color.White, fontSize = size.sp, lineHeight = (size * 0.98f).sp, letterSpacing = (-0.045).em,
+                fontWeight = FontWeight.ExtraBold, maxLines = 3, overflow = TextOverflow.Ellipsis,
+            )
+            Text(state.artist, Modifier.padding(horizontal = 24.dp).padding(top = 10.dp), color = Color.White.copy(alpha = 0.8f), fontSize = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            LazyRow(
+                Modifier.fillMaxWidth().padding(top = 26.dp).height(92.dp), contentPadding = PaddingValues(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(upNext, key = { "${it.index}-${it.mediaId}" }) { e ->
+                    Artwork(e.artUri, Modifier.size(92.dp).pressable("Play now") { conn.skipTo(e.index) }.describedAs("${e.title} by ${e.artist}"), RoundedCornerShape(10.dp))
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 20.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.pressable("Add a song") { adding = true }.clip(RoundedCornerShape(14.dp)).background(Color.White).padding(horizontal = 20.dp, vertical = 15.dp)) {
+                    Text("Add a song", color = NIGHT, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.weight(1f))
+                ModeButtons(state.isPlaying, conn, Color.White)
+            }
+        }
+        AnimatedVisibility(adding, enter = slideInVertically { it / 3 } + fadeIn(), exit = slideOutVertically { it / 3 } + fadeOut()) {
+            BackHandler { adding = false }
+            AddSong(vm) { adding = false }
+        }
+    }
+}
+
+/** A cover filling its space; with none, the page shows through. */
+@Composable
+private fun Cover(uri: android.net.Uri?, modifier: Modifier) {
+    if (uri == null) return
+    // A video's still is small, with black bars; most have a large one without, but not all.
+    var noLarge by remember(uri) { mutableStateOf(false) }
+    val large = remember(uri) { largeStill(uri.toString()) }
+    AsyncImage(if (large != null && !noLarge) large else uri, null,
+        if (large != null && !noLarge) modifier else modifier.clipToBounds().withoutBars(uri), contentScale = ContentScale.Crop, onError = { if (large != null) noLarge = true })
+}
+
+private class Found(val key: String, val title: String, val artist: String, val art: android.net.Uri?, val item: androidx.media3.common.MediaItem)
+
+/** Find a song and put it next, after any others added this way. Your own songs first, then YouTube Music's. */
+@Composable
+private fun AddSong(vm: MainViewModel, onDone: () -> Unit) {
+    val state by vm.player.collectAsStateWithLifecycle()
+    val conn = vm.c.playerConnection
+    val songs by vm.songs.collectAsStateWithLifecycle()
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    var query by rememberSaveable { mutableStateOf("") }
+    var added by remember { mutableStateOf(emptyList<String>()) }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    val mine = remember(query, songs) {
+        val words = query.lowercase().split(' ').filter { it.isNotBlank() }
+        if (words.isEmpty()) emptyList() else songs.filter { s -> val t = "${s.title} ${s.artist}".lowercase(); words.all { it in t } }.take(8)
+            .map { Found(it.id.toString(), it.title, it.artist, it.artUri, it.toMediaItem()) }
+    }
+    var failed by remember { mutableStateOf(false) }
+    // Null while it's still looking.
+    val online by produceState<List<Found>?>(emptyList(), query) {
+        if (query.isBlank() || !com.sonora.player.BuildConfig.YOUTUBE) { value = emptyList(); return@produceState }
+        value = null
+        failed = false
+        delay(350)
+        value = try { vm.yt.search(query.trim(), YtSearchFilter.SONGS).allSongs.take(25).map { Found(it.mediaId, it.title, it.artistNames, it.thumbnail?.let(android.net.Uri::parse), it.toMediaItem()) } }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { android.util.Log.w("Radioly", "Party search failed", e); failed = true; emptyList() }
+    }
+    val results = remember(mine, online) { (mine + online.orEmpty()).distinctBy { it.key } }
+
+    Column(Modifier.fillMaxSize().background(NIGHT).pointerInput(Unit) { awaitEachGesture { awaitFirstDown() } }.statusBarsPadding().imePadding().navigationBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 14.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            val style = LocalTextStyle.current.copy(color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp)
+            BasicTextField(
+                query, { query = it }, Modifier.weight(1f).focusRequester(focus), textStyle = style, singleLine = true, cursorBrush = SolidColor(LIME),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+                decorationBox = { field -> Box { if (query.isEmpty()) Text("Song or artist", style = style.copy(color = Color.White.copy(alpha = 0.45f))); field() } },
+            )
+            Text("Done", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.offset(x = 12.dp).pressable("Close", onDone).padding(12.dp))
+        }
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 24.dp)) {
+            if (query.isNotBlank() && results.isEmpty()) item {
+                Text(if (online == null) "Looking…" else if (failed) "Couldn't search online just now. Try again in a moment." else "Nothing found. Try another spelling.", Modifier.padding(24.dp), color = Color.White.copy(alpha = 0.65f), fontSize = 17.sp)
+            }
+            items(results, key = { it.key }) { f ->
+                val done = f.key in added
+                Row(
+                    Modifier.fillMaxWidth().clickable(enabled = !done, onClickLabel = "Play next") {
+                        // After the ones already added and still waiting, so guests' songs play in the order they asked.
+                        val last = state.queue.filter { it.index > state.currentIndex && it.mediaId in added }.maxOfOrNull { it.index }
+                        if (last != null) conn.insertItems(last + 1, listOf(f.item)) else conn.playNextItems(listOf(f.item))
+                        added = added + f.key
+                    }.padding(horizontal = 24.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Artwork(f.art, Modifier.size(52.dp), RoundedCornerShape(8.dp))
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(f.title, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(if (done) "Plays next" else f.artist, color = if (done) LIME else Color.White.copy(alpha = 0.65f), fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    LIcon(if (done) L.drawable.lucide_ic_check else L.drawable.lucide_ic_plus, null, tint = if (done) LIME else Color.White, size = 22.dp)
+                }
+            }
+        }
+    }
+}
+
+// ================================================================== Chill: only the picture
+
+/** The cover over the whole screen, drifting slowly across so all of it is seen. Touch for the controls. */
+@Composable
+internal fun ChillScreen(vm: MainViewModel, onClose: () -> Unit, onEnd: () -> Unit) {
+    val state by vm.player.collectAsStateWithLifecycle()
+    var touchedAt by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val now by rememberNow(500)
+    val context = LocalContext.current
+    // Someone using a screen reader can't touch to find hidden buttons, so theirs stay.
+    val reader = remember { (context.getSystemService(android.content.Context.ACCESSIBILITY_SERVICE) as? android.view.accessibility.AccessibilityManager)?.isTouchExplorationEnabled == true }
+    val shown = reader || !state.isPlaying || now - touchedAt < 4_000
+    val drift = rememberInfiniteTransition(label = "chill")
+    // From the middle, where a cover's subject usually is, out to each side and back.
+    val x = drift.animateFloat(-1f, 1f, infiniteRepeatable(tween(120_000, easing = CubicBezierEasing(0.37f, 0f, 0.63f, 1f)), RepeatMode.Reverse, StartOffset(60_000, StartOffsetType.FastForward)), label = "chillDrift")
+
+    BoxWithConstraints(
+        Modifier.fillMaxSize().background(Color(0xFF12161B)).clipToBounds().pointerInput(Unit) {
+            awaitEachGesture { awaitFirstDown(requireUnconsumed = false); touchedAt = System.currentTimeMillis() }
+        },
+    ) {
+        val w = constraints.maxWidth
+        val side = maxOf(maxWidth, maxHeight)
+        Crossfade(bigCover(state.artUri), Modifier.fillMaxSize(), tween(1800), label = "chillCover") { uri ->
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Cover(uri, Modifier.requiredSize(side).graphicsLayer { translationX = x.value * (size.width - w).coerceAtLeast(0f) / 2f })
+            }
+        }
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.4f), 0.09f to Color.Transparent, 0.68f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.6f))))
+        AnimatedVisibility(shown, enter = fadeIn(tween(200)), exit = fadeOut(tween(900))) {
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.5f), 0.22f to Color.Transparent))) {
+                Box(Modifier.statusBarsPadding().padding(horizontal = 24.dp)) { ModeBar(HomeMode.CHILL, Color.White, onClose, onEnd) }
+            }
+        }
+        Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp).padding(bottom = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(modeTitle(state, HomeMode.CHILL), color = Color.White, fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(state.artist, color = Color.White.copy(alpha = 0.8f), fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            // Their space is kept while they're hidden, so the title doesn't move.
+            Box(Modifier.size(162.dp, 54.dp)) {
+                // The row's own visibility scope isn't wanted here: they only fade.
+                androidx.compose.animation.AnimatedVisibility(shown, enter = fadeIn(tween(200)), exit = fadeOut(tween(900))) { ModeButtons(state.isPlaying, vm.c.playerConnection, Color.White, previous = true) }
+            }
+        }
+    }
+}
+
+// ================================================================== Love: the words
+
+private val WINE = Color(0xFF4A0F1F)
+private val BLUSH = Color(0xFFFFDFE0)
+
+/** The song's lyrics, large, moving line by line. A song without any shows its cover instead. */
+@Composable
+internal fun LoveScreen(vm: MainViewModel, onClose: () -> Unit, onEnd: () -> Unit) {
+    val state by vm.player.collectAsStateWithLifecycle()
+    val conn = vm.c.playerConnection
+    val version by vm.c.lyrics.version.collectAsStateWithLifecycle()
+    val song = remember(state.mediaId, state.durationMs) { vm.song(state.songId) ?: vm.nowPlayingAsSong() }
+    // Which song the answer is for, whether it's in, and the lyrics.
+    val found by produceState(Triple<Long?, Boolean, Lyrics?>(null, false, null), song?.id, version, (song?.durationMs ?: 0) > 0) {
+        val s = song ?: return@produceState
+        if (value.first != s.id) value = Triple(s.id, false, null)
+        val l = vm.c.lyrics.load(s)
+        // Untimed words get estimated timings, so the page can still follow along.
+        val timed = if (l != null && !l.synced && s.durationMs > 0) LrcParser.estimate(l, s.durationMs) else l
+        value = Triple(s.id, true, timed?.copy(lines = timed.lines.filter { it.text.isNotBlank() }))
+    }
+    val lyrics = found.third?.takeIf { found.first == song?.id && it.lines.isNotEmpty() }
+
+    Column(Modifier.fillMaxSize().background(WINE).statusBarsPadding().navigationBarsPadding()) {
+        Box(Modifier.padding(horizontal = 24.dp)) { ModeBar(HomeMode.LOVE, BLUSH, onClose, onEnd) }
+        Crossfade(if (found.second || lyrics != null) lyrics else null, Modifier.weight(1f).fillMaxWidth(), tween(500), label = "love") { l ->
+            if (l != null) LoveLines(l, conn, state.isPlaying)
+            else BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {
+                val side = Modifier.size(minOf(maxWidth, maxHeight * 0.9f))
+                if (state.artUri == null) Artwork(null, side, RoundedCornerShape(14.dp)) else Cover(bigCover(state.artUri), side.clip(RoundedCornerShape(14.dp)))
+            }
+        }
+        Box(Modifier.padding(horizontal = 24.dp).padding(top = 14.dp)) { ModeSong(state, conn, HomeMode.LOVE, BLUSH, cover = lyrics != null) }
+    }
+}
+
+@Composable
+private fun LoveLines(lyrics: Lyrics, conn: com.sonora.player.playback.PlayerConnection, playing: Boolean) {
+    val current by produceState(lyrics.indexAt(conn.positionMs), lyrics, playing) {
+        while (true) { value = lyrics.indexAt(conn.positionMs + 150); delay(if (playing) 120 else 500) }
+    }
+    val list = rememberLazyListState()
+    val dragged by list.interactionSource.collectIsDraggedAsState()
+    // Follows the song, but leaves the page alone for a few seconds after you move it yourself.
+    var movedAt by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(dragged) { if (dragged) movedAt = Long.MAX_VALUE else if (movedAt != 0L) movedAt = System.currentTimeMillis() }
+    LaunchedEffect(current, movedAt) {
+        if (movedAt == Long.MAX_VALUE) return@LaunchedEffect
+        delay((movedAt + 4_000 - System.currentTimeMillis()).coerceAtLeast(0))
+        list.animateScrollToItem(current.coerceAtLeast(0))
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        LazyColumn(
+            Modifier.fillMaxSize().clipToBounds(), list,
+            contentPadding = PaddingValues(start = 24.dp, end = 20.dp, top = maxHeight * 0.26f, bottom = maxHeight * 0.6f),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
+        ) {
+            itemsIndexed(lyrics.lines) { i, line ->
+                val color by animateColorAsState(
+                    if (i == current) Color.White else BLUSH.copy(alpha = if (i == current + 1) 0.55f else 0.32f), tween(350), label = "loveLine",
+                )
+                Text(
+                    line.text, color = color, fontSize = 38.sp, lineHeight = 44.sp, letterSpacing = (-0.03).em, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.fillMaxWidth().clickable(null, null, enabled = lyrics.synced && !lyrics.estimated, onClickLabel = "Play from here") {
+                        conn.seekTo((line.timeMs - lyrics.offsetMs).coerceAtLeast(0)); movedAt = 0L
+                    },
+                )
+            }
+        }
+    }
+}
+
+// ================================================================== Sleep: a clock and a line
+
+private val EMBER = Color(0xFFC9793F)
+private val EMBER_LOW = Color(0xFF1D0F06)
+
+/**
+ * The time on black, and one line: drag it up to choose when the music stops, and it sinks as the time runs out.
+ * The screen dims itself after a few seconds; touch it to see.
+ */
+@Composable
+internal fun SleepScreen(vm: MainViewModel, onClose: () -> Unit, onEnd: () -> Unit) {
     val state by vm.player.collectAsStateWithLifecycle()
     val conn = vm.c.playerConnection
     val haptic = LocalHapticFeedback.current
-    var started by rememberSaveable { mutableLongStateOf(System.currentTimeMillis()) }
-    var planIx by rememberSaveable { mutableIntStateOf(2) }
-    val plan = PLANS[planIx]
-    val now by produceState(System.currentTimeMillis()) { while (true) { delay(100); value = System.currentTimeMillis() } }
-    val elapsed = ((now - started) / 1000).toInt().coerceAtLeast(0)
-
-    // Where the workout is.
-    val phase: String
-    val shown: Int
-    val total: Int
-    val round: Int
-    val done: Boolean
-    if (plan == null) {
-        phase = "Time"; shown = elapsed; total = 0; round = 0; done = false
-    } else if (elapsed < GET_READY) {
-        phase = "Get ready"; shown = GET_READY - elapsed; total = GET_READY; round = 1; done = false
-    } else {
-        val t = elapsed - GET_READY
-        val cycle = plan.work + plan.rest
-        val r = t / cycle
-        done = plan.rounds > 0 && r >= plan.rounds
-        round = if (done) plan.rounds else r + 1
-        val inCycle = t % cycle
-        val working = inCycle < plan.work
-        phase = when { done -> "Done"; working -> "Work"; else -> "Rest" }
-        shown = when { done -> 0; working -> plan.work - inCycle; else -> cycle - inCycle }
-        total = if (working) plan.work else plan.rest
-    }
-    val tone = when (phase) { "Work" -> WORK; "Rest" -> REST; "Get ready" -> READY; "Done" -> REST; else -> WORK }
-    val toneAnim by animateColorAsState(tone, tween(350), label = "gymTone")
-    // A buzz on every change, and on each of the last three seconds.
-    LaunchedEffect(phase, round) { if (plan != null) haptic.performHapticFeedback(HapticFeedbackType.LongPress) }
-    LaunchedEffect(shown) { if (plan != null && shown in 1..3 && phase != "Done") haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
-    val songs = remember { mutableStateOf(setOf<String>()) }
-    LaunchedEffect(state.mediaId) { state.mediaId?.let { songs.value = songs.value + it } }
-
-    Box(Modifier.fillMaxSize().background(Color(0xFF0A0A0B))) {
-        // The room: dark, washed faintly in the phase's colour, which pulses in the last seconds of a phase.
-        Canvas(Modifier.fillMaxSize()) {
-            live.frame.longValue
-            scene.step(live, time)
-            val urgent = plan != null && shown in 1..3 && phase != "Done"
-            val pulse = if (urgent) (1f - (now % 1000) / 1000f) else 0f
-            drawRect(Brush.verticalGradient(listOf(toneAnim.copy(alpha = 0.16f + 0.18f * pulse), Color.Transparent), 0f, size.height * 0.6f))
-        }
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp)) {
-            StageBar("Gym", plan?.let { if (it.rounds > 0) "${it.name} · ${it.rounds} rounds" else "${it.name} intervals" } ?: "Stopwatch", onClose, onEnd)
-            Spacer(Modifier.height(20.dp))
-            // The phase and the round, then the big digits.
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(10.dp).clip(CircleShape).background(toneAnim))
-                Spacer(Modifier.width(10.dp))
-                Text(phase.uppercase(), color = toneAnim, fontSize = 15.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
-                Spacer(Modifier.weight(1f))
-                if (plan != null && phase != "Get ready") Text(
-                    if (plan.rounds > 0) "ROUND $round / ${plan.rounds}" else "ROUND $round",
-                    color = Color.White.copy(alpha = 0.6f), fontSize = 15.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp,
-                )
-            }
-            Spacer(Modifier.height(12.dp))
-            SegmentClock(shown, toneAnim, Modifier.fillMaxWidth().aspectRatio(2.25f))
-            Spacer(Modifier.height(14.dp))
-            // How far through this phase.
-            if (plan != null && total > 0) {
-                val f by animateFloatAsState(if (phase == "Done") 1f else 1f - (shown - 1).coerceAtLeast(0) / total.toFloat(), tween(900), label = "phaseBar")
-                Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = 0.08f))) {
-                    Box(Modifier.fillMaxWidth(f).fillMaxHeight().background(toneAnim))
-                }
-                Spacer(Modifier.height(12.dp))
-                // Rounds done.
-                val count = if (plan.rounds > 0) plan.rounds else (round + 3).coerceAtLeast(8).coerceAtMost(16)
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
-                    repeat(count) { i ->
-                        val past = i < round - 1 || phase == "Done"
-                        val current = i == round - 1 && phase != "Done" && phase != "Get ready"
-                        Box(
-                            Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(2.dp))
-                                .background(if (past) Color.White.copy(alpha = 0.75f) else if (current) toneAnim else Color.White.copy(alpha = 0.1f)),
-                        )
-                    }
-                }
-            } else {
-                Text(
-                    "${clock(elapsed)} in · ${songs.value.size} ${if (songs.value.size == 1) "song" else "songs"}",
-                    color = Color.White.copy(alpha = 0.55f), fontSize = 15.sp,
-                )
-            }
-            Spacer(Modifier.height(22.dp))
-            TempoStrip(scene, live, toneAnim)
-            Spacer(Modifier.height(18.dp))
-            // The plans, as one segmented control.
-            Row(
-                Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.07f)).padding(4.dp),
-            ) {
-                PLANS.forEachIndexed { i, p ->
-                    val sel = i == planIx
-                    Box(
-                        Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(50))
-                            .background(if (sel) Color.White else Color.Transparent)
-                            .clickable { planIx = i; started = System.currentTimeMillis() },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(p?.name ?: "Clock", color = if (sel) Color.Black else Color.White.copy(alpha = 0.75f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            Text(
-                "Restart", color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.align(Alignment.CenterHorizontally).clip(RoundedCornerShape(50))
-                    .clickable { started = System.currentTimeMillis() }.padding(horizontal = 14.dp, vertical = 8.dp),
-            )
-            Spacer(Modifier.weight(1f))
-            NowLine(state.artUri, state.title, state.artist, "Starting gym music…")
-            Transport(state.isPlaying, compact = true, onPrevious = { conn.previous() }, onToggle = { conn.togglePlay() }, onNext = { conn.next() }, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
-        }
-    }
-}
-
-/** The scene's numbers, read a few times a second (they change every frame, and text needn't). */
-@Composable
-private fun rememberReadout(scene: SceneState): State<Pair<Int, Int>> =
-    produceState(0 to 0, scene) { while (true) { value = scene.bpm.roundToInt() to scene.bars; delay(400) } }
-
-/** The song's tempo as four lights, one per beat of the bar, with the BPM: something to time reps or steps to. */
-@Composable
-private fun TempoStrip(scene: SceneState, live: LiveAudio, tone: Color) {
-    val (bpm, _) = rememberReadout(scene).value
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Canvas(Modifier.weight(1f).height(30.dp)) {
-            live.frame.longValue
-            val gap = 6.dp.toPx()
-            val w = (size.width - gap * 3) / 4
-            for (i in 0 until 4) {
-                val on = scene.beats > 0 && i == scene.inBar
-                val c = if (on) tone.copy(alpha = 0.35f + 0.65f * scene.beat) else Color.White.copy(alpha = 0.08f)
-                drawRoundRect(c, Offset(i * (w + gap), 0f), Size(w, size.height), androidx.compose.ui.geometry.CornerRadius(6.dp.toPx()))
-            }
-        }
-        Spacer(Modifier.width(14.dp))
-        Column(horizontalAlignment = Alignment.End, modifier = Modifier.width(76.dp)) {
-            Text(if (bpm > 0) "$bpm" else "—", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-            Text("BPM", color = Color.White.copy(alpha = 0.5f), fontSize = 11.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold)
-        }
-    }
-}
-
-/** MM:SS on a seven-segment display, unlit segments faintly showing like the real thing. */
-@Composable
-private fun SegmentClock(seconds: Int, lit: Color, modifier: Modifier) {
-    val s = seconds.coerceAtLeast(0)
-    val mm = (s / 60) % 100
-    val digits = intArrayOf(mm / 10, mm % 10, (s % 60) / 10, s % 10)
-    Canvas(modifier.semantics { contentDescription = clock(s) }) {
-        val colonW = size.width * 0.07f
-        val gap = size.width * 0.03f
-        val dw = (size.width - colonW - gap * 4) / 4
-        val dh = size.height
-        val t = dw * 0.17f
-        var x = 0f
-        for (i in 0 until 4) {
-            if (i == 2) {
-                // The colon, blinking with the seconds.
-                val r = t * 0.62f
-                val cx = x + colonW / 2
-                val on = lit.copy(alpha = 0.95f)
-                drawCircle(on, r, Offset(cx, dh * 0.32f))
-                drawCircle(on, r, Offset(cx, dh * 0.68f))
-                x += colonW + gap
-            }
-            drawDigit(digits[i], x, 0f, dw, dh, t, lit, Color.White.copy(alpha = 0.05f), hideLeadingZero = i == 0 && digits[0] == 0)
-            x += dw + gap
-        }
-    }
-}
-
-private val SEGMENTS = arrayOf(
-    "abcdef", "bc", "abged", "abgcd", "fgbc", "afgcd", "afgedc", "abc", "abcdefg", "abcdfg",
-)
-
-private fun DrawScope.drawDigit(n: Int, x: Float, y: Float, w: Float, h: Float, t: Float, on: Color, off: Color, hideLeadingZero: Boolean) {
-    val lit = if (hideLeadingZero) "" else SEGMENTS[n]
-    val g = t * 0.18f // the hairline between segments
-    val mid = y + h / 2
-    fun hSeg(cy: Float) = Path().apply {
-        val x1 = x + g; val x2 = x + w - g
-        moveTo(x1, cy); lineTo(x1 + t / 2, cy - t / 2); lineTo(x2 - t / 2, cy - t / 2); lineTo(x2, cy); lineTo(x2 - t / 2, cy + t / 2); lineTo(x1 + t / 2, cy + t / 2); close()
-    }
-    fun vSeg(cx: Float, y1: Float, y2: Float) = Path().apply {
-        val a = y1 + g; val b = y2 - g
-        moveTo(cx, a); lineTo(cx + t / 2, a + t / 2); lineTo(cx + t / 2, b - t / 2); lineTo(cx, b); lineTo(cx - t / 2, b - t / 2); lineTo(cx - t / 2, a + t / 2); close()
-    }
-    val top = y + t / 2; val bottom = y + h - t / 2
-    val left = x + t / 2; val right = x + w - t / 2
-    val paths = mapOf(
-        'a' to hSeg(top), 'g' to hSeg(mid), 'd' to hSeg(bottom),
-        'f' to vSeg(left, top, mid), 'b' to vSeg(right, top, mid),
-        'e' to vSeg(left, mid, bottom), 'c' to vSeg(right, mid, bottom),
-    )
-    for ((k, p) in paths) {
-        val isOn = k in lit
-        if (isOn) drawPath(p, on.copy(alpha = 0.25f), style = Stroke(t * 0.5f)) // a little glow
-        drawPath(p, if (isOn) on else off)
-    }
-}
-
-// ================================================================== Party: the booth
-
-/**
- * Party mode as the DJ booth: what's on, big, and what's coming up, which you can jump to. The room is lit in the
- * cover's own colours, with the lead colour moving on each bar and swelling with the kick, never strobing.
- */
-@Composable
-internal fun PartyScreen(vm: MainViewModel, live: LiveAudio, scene: SceneState, time: Float, onClose: () -> Unit, onEnd: () -> Unit) {
-    val state by vm.player.collectAsStateWithLifecycle()
-    val conn = vm.c.playerConnection
-    val palette by rememberArtPalette(state.artUri, listOf(Color(0xFFFF2D95), Color(0xFF7B2DFF), Color(0xFF2DD4FF), Color(0xFFFFB020)))
-    val lights = List(4) { i -> animateColorAsState(palette.getOrElse(i) { palette.first() }, tween(1200), label = "light$i").value }
-    val upNext = remember(state.queue, state.currentIndex) {
-        if (state.currentIndex < 0) emptyList() else state.queue.drop(state.currentIndex + 1).take(3)
-    }
-
-    Box(Modifier.fillMaxSize().background(Color(0xFF050407))) {
-        Artwork(state.artUri, Modifier.fillMaxSize().blur(70.dp).graphicsLayer { alpha = 0.28f }, RoundedCornerShape(0.dp))
-        Canvas(Modifier.fillMaxSize()) {
-            live.frame.longValue
-            scene.step(live, time)
-            val w = size.width; val h = size.height
-            // Three wash lights from the rig; the lead one moves along each bar and swells with the kick.
-            for (k in 0 until 3) {
-                val col = lights[(scene.bars + k) % 4]
-                val lead = k == 0
-                val x = w * (0.18f + 0.32f * k) + sin(time * 0.35f + k * 2.1f) * w * 0.08f
-                val y = h * (0.10f + 0.04f * k)
-                val r = w * (if (lead) 0.85f else 0.6f) * (1f + (if (lead) 0.10f else 0.04f) * scene.beat)
-                val a = (if (lead) 0.42f else 0.24f) + 0.18f * scene.bass
-                drawCircle(Brush.radialGradient(listOf(col.copy(alpha = a), Color.Transparent), Offset(x, y), r), r, Offset(x, y))
-            }
-            // Floor glow, from the bass.
-            drawRect(Brush.verticalGradient(listOf(Color.Transparent, lights[1].copy(alpha = 0.10f + 0.22f * scene.bass)), h * 0.7f, h))
-            // The bottom stays dark enough for the controls.
-            drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f)), h * 0.55f, h))
-        }
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp)) {
-            StageBar("Party", "Lit by what's playing", onClose, onEnd)
-            Spacer(Modifier.height(16.dp))
-            // The cover, nudged by the kick.
-            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                val side = minOf(maxWidth, maxHeight) * 0.92f
-                Box(
-                    Modifier.size(side).graphicsLayer {
-                        live.frame.longValue
-                        val k = 1f + 0.018f * scene.beat
-                        scaleX = k; scaleY = k
-                        shadowElevation = 30.dp.toPx(); shape = RoundedCornerShape(22.dp); clip = true
-                    },
-                ) { Artwork(state.artUri, Modifier.fillMaxSize(), RoundedCornerShape(22.dp)) }
-            }
-            Spacer(Modifier.height(18.dp))
-            Text(
-                state.title.ifBlank { "Starting party music…" }, color = Color.White, fontSize = 30.sp, lineHeight = 34.sp,
-                fontWeight = FontWeight.Black, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            )
-            Text(state.artist, color = Color.White.copy(alpha = 0.7f), fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(12.dp))
-            // The deck readout: tempo, bar and the beat.
-            val (bpm, bars) = rememberReadout(scene).value
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Readout(if (bpm > 0) "$bpm" else "—", "BPM")
-                Spacer(Modifier.width(18.dp))
-                Readout("$bars", "BAR")
-                Spacer(Modifier.width(18.dp))
-                Canvas(Modifier.width(76.dp).height(14.dp)) {
-                    live.frame.longValue
-                    val gap = 4.dp.toPx()
-                    val w = (size.width - gap * 3) / 4
-                    for (i in 0 until 4) {
-                        val on = i == scene.inBar
-                        drawRoundRect(
-                            if (on) lights[0].copy(alpha = 0.5f + 0.5f * scene.beat) else Color.White.copy(alpha = 0.12f),
-                            Offset(i * (w + gap), 0f), Size(w, size.height), androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()),
-                        )
-                    }
-                }
-            }
-            if (upNext.isNotEmpty()) {
-                Spacer(Modifier.height(16.dp))
-                Text("UP NEXT", color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-                Spacer(Modifier.height(6.dp))
-                upNext.forEach { e ->
-                    Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { conn.skipTo(e.index) }.padding(vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Artwork(e.artUri, Modifier.size(40.dp), RoundedCornerShape(8.dp))
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(e.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(e.artist, color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        LIcon(L.drawable.lucide_ic_play, "Play now", tint = Color.White.copy(alpha = 0.6f), size = 16.dp)
-                    }
-                }
-            }
-            Transport(state.isPlaying, compact = true, onPrevious = { conn.previous() }, onToggle = { conn.togglePlay() }, onNext = { conn.next() }, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
-        }
-    }
-}
-
-@Composable
-private fun Readout(value: String, label: String) {
-    Row(verticalAlignment = Alignment.Bottom) {
-        Text(value, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-        Spacer(Modifier.width(5.dp))
-        Text(label, color = Color.White.copy(alpha = 0.5f), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp, modifier = Modifier.padding(bottom = 3.dp))
-    }
-}
-
-// ================================================================== Sleep: the bedside
-
-private val EMBER = Color(0xFFFFA25C)
-
-/**
- * Sleep mode as a bedside clock: black, the time in a dim warm colour that drifts a little so it never burns in, and
- * the sleep timer as a dial you turn with a finger. The screen dims itself after a few seconds; touch it to see.
- */
-@Composable
-internal fun SleepScreen(vm: MainViewModel, live: LiveAudio, scene: SceneState, time: Float, onClose: () -> Unit, onEnd: () -> Unit) {
-    val state by vm.player.collectAsStateWithLifecycle()
-    val conn = vm.c.playerConnection
-    val context = LocalContext.current
-    val now by produceState(System.currentTimeMillis()) { while (true) { delay(1000); value = System.currentTimeMillis() } }
-    // Dim the screen itself when left alone; a touch brings it back for a while.
+    val window = (LocalContext.current as? Activity)?.window
+    val now by rememberNow(1000)
+    val time = rememberTimeText()
     var touchedAt by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val awake = now - touchedAt < 8_000
-    val window = (context as? Activity)?.window
     LaunchedEffect(awake) {
         window?.let { w -> w.attributes = w.attributes.apply { screenBrightness = if (awake) WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE else 0.01f } }
     }
     DisposableEffect(Unit) {
-        onDispose { window?.let { w -> w.attributes = w.attributes.apply { screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE } } }
+        IslandHush.sleepPage = true
+        onDispose { IslandHush.sleepPage = false; window?.let { w -> w.attributes = w.attributes.apply { screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE } } }
     }
-    val dim by animateFloatAsState(if (awake) 1f else 0.45f, tween(1500), label = "sleepDim")
-    // The clock wanders a few pixels each minute.
+    val dim by animateFloatAsState(if (awake) 1f else 0.5f, tween(1500), label = "sleepDim")
+    // The clock moves a few pixels each minute, so it never burns in.
     val minute = now / 60_000
-    val drift = IntOffset(((minute * 37) % 23 - 11).toInt(), ((minute * 53) % 31 - 15).toInt())
-    val endsAt = state.sleepEndsAt
-    val running = endsAt > now
+    val drift = IntOffset(((minute * 37) % 17).toInt(), ((minute * 53) % 31 - 15).toInt())
 
-    Box(
-        Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) {
-            awaitEachGesture { awaitFirstDown(requireUnconsumed = false); touchedAt = System.currentTimeMillis() }
-        },
+    val running = state.sleepEndsAt > now
+    val leftMin = if (running) (state.sleepEndsAt - now) / 60_000f else 0f
+    // While a finger is on the line, and until the player has taken the new time.
+    var chosen by remember { mutableStateOf<Int?>(null) }
+    var held by remember { mutableStateOf(false) }
+    LaunchedEffect(held, state.sleepEndsAt) { if (!held) { if (chosen != null) delay(600); chosen = null } }
+    val shownMin = chosen?.toFloat() ?: leftMin
+    val latest = rememberUpdatedState(leftMin)
+    val lineAt by animateFloatAsState(SleepLine.yOf(shownMin), if (held) snap() else tween(500), label = "sleepLine")
+    fun set(min: Int) { conn.setSleepTimer(min); touchedAt = System.currentTimeMillis() }
+
+    BoxWithConstraints(
+        Modifier.fillMaxSize().background(Color.Black)
+            .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false); touchedAt = System.currentTimeMillis() } }
+            // Anywhere on the page: no need to find the line in the dark.
+            .pointerInput(Unit) {
+                var from = 0f
+                var by = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { from = chosen?.toFloat() ?: latest.value; by = 0f; held = true },
+                    onDragEnd = { chosen?.let(::set); held = false },
+                    onDragCancel = { chosen = null; held = false },
+                ) { change, dy ->
+                    change.consume()
+                    by += dy
+                    touchedAt = System.currentTimeMillis()
+                    val m = SleepLine.drag(from, by / size.height)
+                    if (m != chosen) { chosen = m; haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+                }
+            }
+            .semantics {
+                contentDescription = "Sleep timer"
+                stateDescription = if (shownMin > 0) minutesText(kotlin.math.ceil(shownMin).toInt()) else "Off"
+                progressBarRangeInfo = ProgressBarRangeInfo(shownMin.coerceAtMost(SleepLine.MAX_MIN.toFloat()), 0f..SleepLine.MAX_MIN.toFloat(), SleepLine.MAX_MIN / 5 - 1)
+                setProgress { v -> set((v / 5f).roundToInt() * 5); true }
+            }
+            .graphicsLayer { alpha = dim }
+            .drawBehind {
+                val y = size.height * lineAt
+                drawRect(EMBER_LOW, Offset(0f, y), Size(size.width, size.height - y))
+                drawRect(EMBER, Offset(0f, y), Size(size.width, 2.dp.toPx()))
+            },
     ) {
-        // An ember low on the screen that sinks as the timer runs out.
-        Canvas(Modifier.fillMaxSize()) {
-            val left = if (running) ((endsAt - now) / 3_600_000f).coerceIn(0.15f, 1f) else 0.5f
-            val c = Offset(size.width / 2, size.height * 1.05f)
-            val r = size.width * (0.7f + 0.4f * left)
-            drawCircle(Brush.radialGradient(listOf(EMBER.copy(alpha = 0.16f * left * dim), Color.Transparent), c, r), r, c)
+        val tall = maxHeight
+        val h = constraints.maxHeight
+        Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 24.dp)) {
+            ModeBar(HomeMode.SLEEP, EMBER, onClose, onEnd)
+            BigNumber(time(now), EMBER, FontWeight.Medium, Modifier.padding(top = 20.dp).fillMaxWidth(0.88f).height(tall * 0.18f).offset { drift })
         }
-        Column(
-            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp).graphicsLayer { alpha = dim },
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            StageBar("Sleep", if (running) "The music will fade out" else "Set when the music stops", onClose, onEnd, dimmed = true)
-            Spacer(Modifier.weight(0.6f))
-            Column(Modifier.offset { drift }, horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(Modifier.fillMaxWidth().offset { IntOffset(0, (h * lineAt).roundToInt()) }.padding(horizontal = 24.dp).padding(top = 14.dp), verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f)) {
+                val shown = kotlin.math.ceil(shownMin).toInt()
                 Text(
-                    DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(now)),
-                    color = EMBER.copy(alpha = 0.8f), fontSize = 84.sp, fontWeight = FontWeight.Thin, letterSpacing = (-2).sp,
+                    when {
+                        shown > 0 -> "Music stops at ${time(now + if (chosen != null) shown * 60_000L else state.sleepEndsAt - now)}"
+                        state.sleepEndOfTrack && chosen == null -> "Music stops after this song"
+                        else -> "Music keeps playing"
+                    },
+                    color = EMBER, fontSize = 23.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.4).sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    java.text.SimpleDateFormat("EEEE", java.util.Locale.getDefault()).format(Date(now)),
-                    color = EMBER.copy(alpha = 0.45f), fontSize = 16.sp,
+                    if (shown > 0) "${minutesText(shown)}. Drag up or down to change it" else "Drag up to set a time",
+                    color = EMBER.copy(alpha = 0.75f), fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-            }
-            Spacer(Modifier.weight(0.5f))
-            SleepDial(
-                endsAt = endsAt, now = now,
-                onSet = { min -> conn.setSleepTimer(min); touchedAt = System.currentTimeMillis() },
-                modifier = Modifier.size(250.dp),
-            )
-            Spacer(Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SleepChip(if (state.sleepEndOfTrack) "After this song ✓" else "After this song") { conn.setSleepTimer(0, endOfTrack = true) }
-                if (running || state.sleepEndOfTrack) SleepChip("Off") { conn.setSleepTimer(0) }
-            }
-            Spacer(Modifier.weight(0.5f))
-            // What's playing, quietly, with play and pause.
-            Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(state.title.ifBlank { "Starting sleep music…" }, color = Color.White.copy(alpha = 0.7f), fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(state.artist, color = Color.White.copy(alpha = 0.4f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                Box(
-                    Modifier.size(56.dp).clip(CircleShape).border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape).pressable("Play or pause") { conn.togglePlay() },
-                    contentAlignment = Alignment.Center,
-                ) { GlyphShape(if (state.isPlaying) Glyph.PAUSE else Glyph.PLAY, Color.White.copy(alpha = 0.8f), Modifier.size(20.dp)) }
-                Spacer(Modifier.width(10.dp))
-                Box(Modifier.size(56.dp).pressable("Next") { conn.next() }, contentAlignment = Alignment.Center) {
-                    GlyphShape(Glyph.NEXT, Color.White.copy(alpha = 0.6f), Modifier.size(20.dp))
-                }
-            }
-        }
-    }
-}
-
-/**
- * The sleep timer as a dial: drag round it to set up to 90 minutes in fives; let go and it's set. While it runs the
- * arc is the time left, shrinking.
- */
-@Composable
-private fun SleepDial(endsAt: Long, now: Long, onSet: (Int) -> Unit, modifier: Modifier) {
-    val haptic = LocalHapticFeedback.current
-    var dragging by remember { mutableStateOf<Int?>(null) }
-    val running = endsAt > now
-    val leftMin = if (running) (endsAt - now) / 60_000f else 0f
-    val shownMin = dragging?.toFloat() ?: leftMin
-    val sweep by animateFloatAsState(360f * (shownMin / 90f).coerceIn(0f, 1f), tween(if (dragging != null) 60 else 600), label = "dial")
-    Box(
-        modifier.pointerInput(Unit) {
-            awaitEachGesture {
-                val down = awaitFirstDown()
-                val c = Offset(size.width / 2f, size.height / 2f)
-                fun minutesAt(p: Offset): Int {
-                    var a = Math.toDegrees(atan2((p.x - c.x).toDouble(), (c.y - p.y).toDouble())).toFloat()
-                    if (a < 0) a += 360f
-                    return ((a / 360f * 90f / 5f).roundToInt() * 5).coerceIn(5, 90)
-                }
-                var m = minutesAt(down.position)
-                dragging = m
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                while (true) {
-                    val ev = awaitPointerEvent()
-                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                    if (!ch.pressed) break
-                    ch.consume()
-                    val n = minutesAt(ch.position)
-                    if (n != m) { m = n; dragging = n; haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
-                }
-                dragging = null
-                onSet(m)
-            }
-        }.semantics { contentDescription = "Sleep timer dial. Drag around to set the minutes" },
-        contentAlignment = Alignment.Center,
-    ) {
-        Canvas(Modifier.fillMaxSize()) {
-            val stroke = 10.dp.toPx()
-            val r = size.minDimension / 2 - stroke
-            // Ticks every five minutes, longer each quarter hour.
-            for (i in 0 until 18) {
-                val a = (i * 20f - 90f) * (PI / 180).toFloat()
-                val long = i % 3 == 0
-                val r1 = r - stroke * (if (long) 1.9f else 1.4f)
-                val r2 = r - stroke * 0.9f
-                drawLine(
-                    Color.White.copy(alpha = if (long) 0.35f else 0.15f),
-                    center + Offset(cos(a) * r1, sin(a) * r1), center + Offset(cos(a) * r2, sin(a) * r2),
-                    strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round,
-                )
-            }
-            drawCircle(Color.White.copy(alpha = 0.07f), r, style = Stroke(stroke))
-            if (sweep > 0.5f) {
-                drawArc(
-                    EMBER.copy(alpha = 0.85f), -90f, sweep, false,
-                    topLeft = center - Offset(r, r), size = Size(r * 2, r * 2), style = Stroke(stroke, cap = StrokeCap.Round),
-                )
-                val a = (sweep - 90f) * (PI / 180).toFloat()
-                drawCircle(Color(0xFFFFE2C8), stroke * 0.95f, center + Offset(cos(a) * r, sin(a) * r))
-            }
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            val d = dragging
-            if (d != null || running) {
-                val mins = d ?: kotlin.math.ceil(leftMin).toInt()
-                Text("$mins", color = Color.White.copy(alpha = 0.9f), fontSize = 52.sp, fontWeight = FontWeight.Light)
-                Text("min", color = Color.White.copy(alpha = 0.5f), fontSize = 14.sp)
-                val at = Calendar.getInstance().apply { timeInMillis = if (d != null) now + d * 60_000L else endsAt }
                 Text(
-                    "fades out at " + DateFormat.getTimeInstance(DateFormat.SHORT).format(at.time),
-                    color = EMBER.copy(alpha = 0.7f), fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp),
+                    if (state.sleepEndOfTrack) "Keep playing" else "Stop after this song", color = EMBER, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.pressable("Sleep timer") { if (state.sleepEndOfTrack) conn.setSleepTimer(0) else conn.setSleepTimer(0, endOfTrack = true) }.padding(vertical = 10.dp),
                 )
-            } else {
-                Text("Off", color = Color.White.copy(alpha = 0.85f), fontSize = 40.sp, fontWeight = FontWeight.Light)
-                Text("Turn the dial", color = Color.White.copy(alpha = 0.45f), fontSize = 13.sp)
             }
         }
-    }
-}
-
-@Composable
-private fun SleepChip(text: String, onClick: () -> Unit) {
-    Text(
-        text, color = Color.White.copy(alpha = 0.75f), fontSize = 14.sp,
-        modifier = Modifier.clip(RoundedCornerShape(50)).border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(50))
-            .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 9.dp),
-    )
-}
-
-// ================================================================== shared
-
-/** Drive's top bar, for the mode screens: leave · what this is · end the mode. */
-@Composable
-private fun StageBar(title: String, subtitle: String, onClose: () -> Unit, onEnd: () -> Unit, dimmed: Boolean = false) {
-    val shape = RoundedCornerShape(50)
-    val ink = Color.White.copy(alpha = if (dimmed) 0.7f else 1f)
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 8.dp).height(58.dp).clip(shape)
-            .background(Color.White.copy(alpha = if (dimmed) 0.04f else 0.08f))
-            .border(1.dp, Color.White.copy(alpha = 0.10f), shape),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.fillMaxHeight().width(60.dp).pressable("Leave ${title.lowercase()} mode", onClose), contentAlignment = Alignment.Center) {
-            LIcon(L.drawable.lucide_ic_chevron_down, null, tint = ink, size = 24.dp)
-        }
-        Box(Modifier.width(1.dp).height(26.dp).background(Color.White.copy(alpha = 0.12f)))
-        Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
-            Text(title, color = ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-            Text(subtitle, color = ink.copy(alpha = 0.55f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        Box(Modifier.width(1.dp).height(26.dp).background(Color.White.copy(alpha = 0.12f)))
-        Box(Modifier.fillMaxHeight().padding(horizontal = 20.dp).pressable("End ${title.lowercase()} mode", onEnd), contentAlignment = Alignment.Center) {
-            Text("End", color = ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-        }
-    }
-}
-
-@Composable
-private fun NowLine(art: android.net.Uri?, title: String, artist: String, placeholder: String) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Artwork(art, Modifier.size(52.dp), RoundedCornerShape(10.dp))
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title.ifBlank { placeholder }, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(artist, color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(horizontal = 24.dp)) {
+            ModeSong(state, conn, HomeMode.SLEEP, EMBER, cover = false)
         }
     }
 }

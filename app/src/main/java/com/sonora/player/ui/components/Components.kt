@@ -94,12 +94,23 @@ fun Artwork(
                     model = uri,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().withoutBars(uri),
                 )
             }
         }
     }
 }
+
+/**
+ * YouTube pads a video's small still to 4:3 with black bars. In a square or taller space, zoomed by a third they
+ * fall outside it. The space has to clip.
+ */
+internal fun Modifier.withoutBars(uri: Uri?): Modifier =
+    if (hasBars(uri?.toString().orEmpty())) graphicsLayer { scaleX = 4f / 3f; scaleY = 4f / 3f } else this
+
+internal fun hasBars(url: String) = "ytimg.com/" in url && BARRED.containsMatchIn(url)
+
+private val BARRED = Regex("/(default|hqdefault|sddefault|0)\\.(jpg|webp)")
 
 /**
  * A heavily blurred, oversized copy of some artwork, for glowing backdrops behind cards. Blurred at 1/4 size and
