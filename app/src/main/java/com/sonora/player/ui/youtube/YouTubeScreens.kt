@@ -289,7 +289,7 @@ fun YtSongRow(
             Text(
                 song.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge,
                 fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                color = com.sonora.player.ui.components.trackTitleColor(isCurrent),
             )
             val second = subtitle ?: ((if (song.isVideo) "Video • " else "") + song.subtitle)
             val hearted = com.sonora.player.youtube.YtIds.statsId(song.mediaId) in favorites
@@ -420,7 +420,7 @@ fun YtBrowseScreen(vm: MainViewModel, browseId: String, actions: UiActions) {
             if (isAlbum) value = vm.c.facts.album(pageTitle, albumArtist)
         }
         if (!toned) com.sonora.player.ui.screens.HeroStatusBar(list)
-        com.sonora.player.ui.screens.TonedPage(tone) {
+        com.sonora.player.ui.screens.TonedPage(tone, accentTitles = isAlbum) {
             LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = com.sonora.player.ui.components.bottomBarSpace())) {
                 if (isArtist) item(key = "hero") {
                     ArtistHero(
@@ -433,8 +433,9 @@ fun YtBrowseScreen(vm: MainViewModel, browseId: String, actions: UiActions) {
                 } else if (toned) item(key = "hero") {
                     com.sonora.player.ui.screens.AlbumHero(
                         tone, cover, "yt:$browseId", pageTitle, albumArtist,
-                        if (isAlbum) listOfNotNull(facts?.genre, albumYear ?: facts?.year?.toString()).joinToString(" · ")
+                        if (isAlbum) listOfNotNull(albumYear ?: facts?.year?.toString(), if (songs.size == 1) "1 song" else "${songs.size} songs").joinToString(" · ")
                         else page.subtitle ?: if (songs.size == 1) "1 song" else "${songs.size} songs",
+                        tags = if (isAlbum) listOfNotNull(bits.firstOrNull { it.lowercase() in RELEASE_KINDS } ?: "Album", facts?.genre) else emptyList(),
                         onBack = { actions.back() }, onPlay = { vm.playYt(songs) }, onShuffle = { vm.smartShuffle(tracks) },
                         glitch = isAlbum && vm.settings.collectAsStateWithLifecycle().value.glitchCovers,
                         onArtist = songs.firstNotNullOfOrNull { s -> s.artists.firstOrNull { it.name.equals(albumArtist, ignoreCase = true) }?.browseId }?.let { id -> { actions.yt(id) } },
@@ -616,6 +617,7 @@ fun YtBrowseScreen(vm: MainViewModel, browseId: String, actions: UiActions) {
 }
 
 /** The words YouTube Music puts in an album's header that aren't its artist. */
+private val RELEASE_KINDS = setOf("album", "ep", "single")
 private val ALBUM_KINDS = setOf("album", "ep", "single", "playlist", "audiobook", "explicit")
 
 private fun titleFor(id: String) = when (id) {

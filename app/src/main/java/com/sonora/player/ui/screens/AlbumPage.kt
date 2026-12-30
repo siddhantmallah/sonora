@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -96,6 +97,8 @@ data class Tone(
     val dark: Boolean,
     /** The cover's bottom edge is one calm colour, so the cover can run edge to edge and melt into the page. */
     val bleed: Boolean,
+    /** No cover to take colours from: this is just the app's theme, and the page stays plain. */
+    val plain: Boolean = false,
 )
 
 private val toneCache = android.util.LruCache<String, Tone>(60)
@@ -104,7 +107,7 @@ private val toneCache = android.util.LruCache<String, Tone>(60)
 @Composable
 fun themeTone(): Tone {
     val c = MaterialTheme.colorScheme
-    return Tone(c.background, c.background, c.onSurface, c.onSurfaceVariant, c.primary, c.background.luminance() < 0.5f, false)
+    return Tone(c.background, c.background, c.onSurface, c.onSurfaceVariant, c.primary, c.background.luminance() < 0.5f, false, plain = true)
 }
 
 /** [art]'s tone; null until it has been worked out (a few milliseconds for covers on the phone or seen before). */
@@ -151,7 +154,8 @@ private fun toneOf(bmp: android.graphics.Bitmap): Tone {
     if (!light) {
         if (hsv[1] > 0.1f) hsv[1] = (hsv[1] * 1.15f).coerceAtMost(0.92f)
         var guard = 0
-        while (Color.hsv(hsv[0], hsv[1], hsv[2]).luminance() > 0.11f && guard++ < 40) hsv[2] *= 0.93f
+        // Nearly black, with the cover's hue still in it: the cover and the accent do the colouring.
+        while (Color.hsv(hsv[0], hsv[1], hsv[2]).luminance() > 0.018f && guard++ < 80) hsv[2] *= 0.93f
         bg = Color.hsv(hsv[0], hsv[1], hsv[2])
     }
     val dark = !light
@@ -173,7 +177,7 @@ private fun toneOf(bmp: android.graphics.Bitmap): Tone {
  * and the status-bar scrim follow the cover without knowing about it.
  */
 @Composable
-fun TonedPage(tone: Tone, content: @Composable BoxScope.() -> Unit) {
+fun TonedPage(tone: Tone, accentTitles: Boolean = false, content: @Composable BoxScope.() -> Unit) {
     val bg by animateColorAsState(tone.bg, tween(350), label = "toneBg")
     val ink by animateColorAsState(tone.ink, tween(350), label = "toneInk")
     val soft by animateColorAsState(tone.soft, tween(350), label = "toneSoft")
@@ -189,7 +193,10 @@ fun TonedPage(tone: Tone, content: @Composable BoxScope.() -> Unit) {
     )
     ToneStatusBar(tone.dark)
     MaterialTheme(colorScheme = scheme, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes) {
-        CompositionLocalProvider(LocalContentColor provides ink) {
+        // An album's track titles in the cover's accent (the playing one stays in plain ink), when the accent is a
+        // colour of its own and not just the ink again.
+        val titles = if (accentTitles && tone.accent != tone.ink && !tone.plain) accent else Color.Unspecified
+        CompositionLocalProvider(LocalContentColor provides ink, com.sonora.player.ui.components.LocalTrackTitleColor provides titles) {
             Box(Modifier.fillMaxSize().background(bg), content = content)
         }
     }
@@ -252,6 +259,8 @@ fun AlbumHero(
     onDownload: (() -> Unit)? = null,
     canPlay: Boolean = true,
     fallback: Int = L.drawable.lucide_ic_disc_3,
+    /** What kind of release this is and its genre, as small outlined labels under the artist ("Album", "Pop"). */
+    tags: List<String> = emptyList(),
     /** The cover and title jump out of place in short bursts (see [glitch]). */
     glitch: Boolean = false,
     /** Round buttons at the top right (radio, add to playlist…). */
@@ -280,7 +289,7 @@ fun AlbumHero(
                 // The words start a little before the cover ends, in the part that has already dissolved.
                 Spacer(Modifier.fillMaxWidth().aspectRatio(1.07f))
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                    HeroWords(tone, title, artist, meta, onArtist, TextAlign.Start) { burst.intValue }
+                    HeroWords(tone, title, artist, meta, onArtist, TextAlign.Start, tags) { burst.intValue }
                     Spacer(Modifier.height(22.dp))
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (like != null) LikeCircle(like, title, tone)
@@ -303,7 +312,9 @@ fun AlbumHero(
                 )
                 Spacer(Modifier.height(22.dp))
                 Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    HeroWords(tone, title, artist, meta, onArtist, TextAlign.Center) { burst.intValue }
+                    // No artwork, no labels: the genre goes back on the plain line with the year.
+                    if (!tone.plain) HeroWords(tone, title, artist, meta, onArtist, TextAlign.Center, tags) { burst.intValue }
+                    else HeroWords(tone, title, artist, (tags.drop(1) + meta).filter { it.isNotBlank() }.joinToString(" \u00b7 "), onArtist, TextAlign.Center)
                     Spacer(Modifier.height(20.dp))
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         if (canPlay) {
@@ -351,7 +362,7 @@ private fun LikeCircle(like: Pair<Boolean, () -> Unit>, title: String, tone: Ton
 }
 
 @Composable
-private fun HeroWords(tone: Tone, title: String, artist: String, meta: String, onArtist: (() -> Unit)?, align: TextAlign, burst: () -> Int = { 0 }) {
+private fun HeroWords(tone: Tone, title: String, artist: String, meta: String, onArtist: (() -> Unit)?, align: TextAlign, tags: List<String> = emptyList(), burst: () -> Int = { 0 }) {
     Text(
         title, color = tone.ink, textAlign = align, maxLines = 3, overflow = TextOverflow.Ellipsis,
         modifier = Modifier.glitch(0.5f, burst).semantics { heading() },
@@ -367,6 +378,17 @@ private fun HeroWords(tone: Tone, title: String, artist: String, meta: String, o
             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Normal, fontSize = 22.sp, lineHeight = 27.sp),
             modifier = if (onArtist != null) Modifier.clickable(onClickLabel = "Go to artist", onClick = onArtist) else Modifier,
         )
+    }
+    if (tags.isNotEmpty()) {
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            tags.take(3).forEach { tag ->
+                Text(
+                    tag, color = tone.accent, maxLines = 1, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.border(1.dp, tone.accent.copy(alpha = 0.55f), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
+        }
     }
     if (meta.isNotBlank()) {
         Spacer(Modifier.height(8.dp))

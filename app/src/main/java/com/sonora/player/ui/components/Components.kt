@@ -154,6 +154,11 @@ fun BlurredMosaic(arts: List<Uri>, modifier: Modifier = Modifier, blur: Dp = 40.
 
 /** Whether the player is currently playing; lets list rows animate their "now playing" bars. */
 val LocalIsPlaying = androidx.compose.runtime.compositionLocalOf { false }
+/**
+ * The colour song rows write their titles in, where a page sets one (an album page uses its cover's accent); the
+ * song that's playing then takes the plain text colour, so it still stands apart. Unspecified = the usual colours.
+ */
+val LocalTrackTitleColor = androidx.compose.runtime.compositionLocalOf { Color.Unspecified }
 
 /** Media id of the current track and the favourite set, shared once instead of collected per row. */
 val LocalNowPlayingId = androidx.compose.runtime.compositionLocalOf<String?> { null }
@@ -270,6 +275,17 @@ class SongActions(
     val removeLabel: String = "Remove from playlist",
 )
 
+/** A song row's title colour: the page's own where it sets one (see [LocalTrackTitleColor]), else the theme's. */
+@Composable
+fun trackTitleColor(current: Boolean): Color {
+    val page = LocalTrackTitleColor.current
+    return when {
+        page == Color.Unspecified -> if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+        current -> MaterialTheme.colorScheme.onSurface
+        else -> page
+    }
+}
+
 @Composable
 fun SongRow(
     song: Song,
@@ -300,7 +316,7 @@ fun SongRow(
                 song.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                color = trackTitleColor(isCurrent),
             )
             if (fav || subtitle.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
                 if (fav) {

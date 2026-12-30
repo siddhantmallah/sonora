@@ -929,12 +929,12 @@ fun AlbumScreen(vm: MainViewModel, albumId: Long, actions: UiActions) {
     // Tags often list several ("Alternative;Indie Rock;Dance"): the first is the one the record is filed under.
     val genre = remember(album) { album.songs.firstNotNullOfOrNull { it.genre?.split(';', '/', ',', '|')?.firstOrNull()?.trim()?.takeIf(String::isNotBlank) } } ?: facts?.genre
     val year = album.year.takeIf { it > 0 } ?: facts?.year
-    TonedPage(tone) {
+    TonedPage(tone, accentTitles = true) {
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = com.sonora.player.ui.components.bottomBarSpace())) {
             item(key = "hero") {
                 AlbumHero(
                     tone, album.artUri, "album:${album.id}", album.title, album.artist,
-                    listOfNotNull(genre, year?.toString(), quality).joinToString(" · "),
+                    listOfNotNull(year?.toString(), quality).joinToString(" · "), tags = listOfNotNull("Album", genre),
                     onBack = { actions.back() }, onPlay = { vm.play(album.songs) }, onShuffle = { vm.shuffle(album.songs) },
                     onArtist = { actions.artist(album.artist) }, glitch = vm.settings.collectAsStateWithLifecycle().value.glitchCovers,
                     topActions = { ToneCircle(L.drawable.lucide_ic_list_plus, "Add to playlist", tone, size = 42.dp, over = tone.bleed) { actions.addToPlaylist(album.songs) } },
