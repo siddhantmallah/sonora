@@ -67,11 +67,12 @@ fun AskDjCard(vm: MainViewModel, modifier: Modifier = Modifier) {
     var text by rememberSaveable { mutableStateOf("") }
     val focus = LocalFocusManager.current
     val ink = MaterialTheme.colorScheme.onSurface
-    val soft = MaterialTheme.colorScheme.onSurfaceVariant
+    // The sky shows through the card, so its quieter text is the main ink thinned, not the theme's grey.
+    val soft = ink.copy(alpha = 0.72f)
     val shape = RoundedCornerShape(26.dp)
     Column(
         modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f))
             .border(1.dp, ink.copy(alpha = 0.06f), shape)
             .padding(vertical = 18.dp),
     ) {
@@ -103,8 +104,8 @@ fun AskDjCard(vm: MainViewModel, modifier: Modifier = Modifier) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val send = { if (text.isNotBlank()) { focus.clearFocus(); vm.askDj(text.trim().take(40), text.trim()) } }
-            Box(Modifier.weight(1f).padding(vertical = 12.dp)) {
-                if (text.isEmpty()) Text("Sunday cleaning, Goa with the gang…", color = soft.copy(alpha = 0.7f), style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+            Box(Modifier.weight(1f).padding(top = 12.dp, bottom = 12.dp, end = 10.dp)) {
+                if (text.isEmpty()) Text("Goa with the gang…", color = ink.copy(alpha = 0.6f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 BasicTextField(
                     text, { text = it.take(200) }, singleLine = true,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = ink),

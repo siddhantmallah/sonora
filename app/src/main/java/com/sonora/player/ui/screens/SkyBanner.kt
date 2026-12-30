@@ -669,8 +669,8 @@ fun SkyBanner(
             ),
         )
         Column(Modifier.fillMaxSize().padding(top = topInset + 14.dp, bottom = if (wide) 14.dp else 18.dp)) {
-            // ---- The greeting (or the mode that's on) in big colourful type; your name, the time,
-            // the date, and the weather in one line under it.
+            // ---- The greeting (or the mode that's on) and your name in big colourful type;
+            // the time and date, then the weather, in small lines under it.
             Row(Modifier.padding(start = 20.dp, end = 16.dp), verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f)) {
                     if (themed != null) Text(
@@ -680,7 +680,9 @@ fun SkyBanner(
                             fontSize = 50.sp, lineHeight = 52.sp, letterSpacing = (-0.5).sp, shadow = SkyTextShadow,
                         ),
                     ) else com.sonora.player.ui.components.LiveHeading(
-                        phase.greeting.replace(' ', '\n'), colors = com.sonora.player.ui.components.SkyHeadingColors, weight = 900f, rest = 5f,
+                        // Your name gets the second line; where "Good afternoon," is too wide it joins the end of it.
+                        if (firstName != null) "${phase.greeting},\n$firstName" else phase.greeting.replace(' ', '\n'),
+                        colors = com.sonora.player.ui.components.SkyHeadingColors, weight = 900f, rest = 5f,
                         style = MaterialTheme.typography.displaySmall.copy(
                             color = Color.White, fontWeight = FontWeight.Black, fontSize = 40.sp, lineHeight = 38.sp, letterSpacing = (-1.2).sp, shadow = SkyTextShadow,
                         ),
@@ -690,7 +692,6 @@ fun SkyBanner(
                     Text(
                         if (themed != null) themed.line
                         else listOfNotNull(
-                            firstName,
                             (if (previewSteps > 0) "Preview " else "") + DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(now)),
                             java.text.SimpleDateFormat("EEEE, d MMMM", java.util.Locale.getDefault()).format(Date(now)),
                         ).joinToString(" · "),

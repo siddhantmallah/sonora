@@ -743,12 +743,16 @@ fun TrackCard(track: Track, onClick: () -> Unit) {
         if (current) NowPlayingArtwork(track.art, Modifier.size(140.dp), RoundedCornerShape(12.dp))
         else Artwork(track.art, Modifier.size(140.dp), RoundedCornerShape(12.dp))
         Spacer(Modifier.height(6.dp))
+        // The artist sits right under the title; a one-line title leaves its spare line below them, so the row's
+        // height doesn't change as cards scroll in.
+        var short by remember(track.title) { androidx.compose.runtime.mutableStateOf(false) }
         Text(
-            // Two lines, and always the height of two, so a row of cards keeps its artist lines level.
-            track.title, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge,
+            track.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge,
+            onTextLayout = { short = it.lineCount < 2 },
             color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
         )
         Text(track.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (short) Text("", style = MaterialTheme.typography.labelLarge)
     }
 }
 
