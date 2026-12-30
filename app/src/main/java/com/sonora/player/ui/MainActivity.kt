@@ -1204,7 +1204,8 @@ private fun CollapsedDock(
                     )
                     Text(
                         state.artist, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        // From the bar's own ink: the theme's grey vanishes on the glass over a dark album page.
+                        style = MaterialTheme.typography.bodySmall, color = androidx.compose.material3.LocalContentColor.current.copy(alpha = 0.72f),
                     )
                 }
                 Box(Modifier.size(44.dp).bounceClick("Next") { connection.next() }, contentAlignment = Alignment.Center) { LIcon(L.drawable.lucide_ic_skip_forward, "Next", size = 20.dp) }
@@ -1478,7 +1479,8 @@ private fun NowPlayingRow(state: PlayerState, connection: PlayerConnection, onOp
                 )
                 Text(
                     state.artist, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    // From the bar's own ink: the theme's grey vanishes on the glass over a dark album page.
+                    style = MaterialTheme.typography.bodySmall, color = androidx.compose.material3.LocalContentColor.current.copy(alpha = 0.72f),
                 )
             }
             if (!inBite) Box(Modifier.size(48.dp).bounceClick("Play or pause") { connection.togglePlay() }, contentAlignment = Alignment.Center) {

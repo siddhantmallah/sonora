@@ -82,6 +82,10 @@ fun DownloadsScreen(vm: MainViewModel, actions: UiActions) {
     val pending = remember(states) {
         states.filter { it.value != com.sonora.player.playback.DlState.DONE }.map { (id, st) -> id to st }
     }
+    // Songs that gave up stay in the list, to try again or take off; they aren't "downloading".
+    val failed = pending.filter { it.second == com.sonora.player.playback.DlState.FAILED }.map { it.first }
+    val going = pending.size - failed.size
+    fun retry(ids: List<String>) = vm.downloads.download(ids.mapNotNull { vm.yt.song(it) })
     val usedMb = remember(states) { vm.downloads.bytesUsed() / 1_048_576 }
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
     HeroStatusBar(list)
@@ -92,7 +96,7 @@ fun DownloadsScreen(vm: MainViewModel, actions: UiActions) {
                 val size = if (usedMb >= 1024) "%.1f GB".format(usedMb / 1024f) else "$usedMb MB"
                 CollectionHero(
                     tracks, "Downloads",
-                    listOfNotNull("${tracks.size} songs", size, if (pending.isNotEmpty()) "${pending.size} downloading" else null).joinToString(" · "),
+                    listOfNotNull("${tracks.size} songs", size, if (going > 0) "$going downloading" else null, if (failed.isNotEmpty()) "${failed.size} didn't download" else null).joinToString(" · "),
                     listOf(Color(0xFF0E7C86), Color(0xFF2B4FD8)), actions,
                     badge = { LIcon(L.drawable.lucide_ic_download, null, tint = Color.White, size = 22.dp) },
                     chip = L.drawable.lucide_ic_wifi_off to "Plays offline",
@@ -108,8 +112,9 @@ fun DownloadsScreen(vm: MainViewModel, actions: UiActions) {
             if (pending.isNotEmpty()) {
                 item(key = "pending-head") {
                     Row(Modifier.fillMaxWidth().padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f)) { com.sonora.player.ui.components.SectionHeader("Downloading · ${pending.size}") }
-                        if (pending.size > 1) androidx.compose.material3.TextButton(onClick = { vm.downloads.cancelAll() }) { Text("Cancel all") }
+                        Box(Modifier.weight(1f)) { com.sonora.player.ui.components.SectionHeader(if (going > 0) "Downloading · $going" else "Didn't download · ${failed.size}") }
+                        if (going == 0) androidx.compose.material3.TextButton(onClick = { retry(failed) }) { Text(if (failed.size > 1) "Try all again" else "Try again") }
+                        else if (pending.size > 1) androidx.compose.material3.TextButton(onClick = { vm.downloads.cancelAll() }) { Text("Cancel all") }
                     }
                 }
                 items(pending.size) { i ->
@@ -136,6 +141,11 @@ fun DownloadsScreen(vm: MainViewModel, actions: UiActions) {
                                 color = if (st == com.sonora.player.playback.DlState.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                        if (st == com.sonora.player.playback.DlState.FAILED) Box(
+                            Modifier.size(40.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                                .clickable(onClickLabel = "Try again") { retry(listOf(id)) },
+                            contentAlignment = Alignment.Center,
+                        ) { LIcon(L.drawable.lucide_ic_rotate_cw, "Try again", size = 18.dp) }
                         // Every song still on its way can be cancelled; the one downloading shows its spinner around the X.
                         Box(
                             Modifier.size(40.dp).clip(androidx.compose.foundation.shape.CircleShape)

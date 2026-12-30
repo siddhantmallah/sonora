@@ -26,12 +26,14 @@ class StreamResolver(http: OkHttpClient) {
         NewPipe.init(NewPipeDownloader(http))
     }
 
-    /** Forgets every audio stream resolved for [videoId] (all quality / cast variants; video artwork is kept). */
     /** Forgets a song's resolved streams; also takes an exact cache key (e.g. a video artwork stream's). */
     fun invalidate(videoId: String) {
         cache.remove(videoId)
         for (saver in listOf(false, true)) for (cast in listOf(false, true)) cache.remove(audioKey(videoId, saver, cast))
     }
+
+    /** Forgets one address (YouTube refused it), so the next [resolve] gets a new one. */
+    fun forget(url: String) { cache.values.removeAll { it.url == url } }
 
     /** Data saver and full quality pick different streams, so they are cached apart. */
     private fun audioKey(videoId: String, dataSaver: Boolean, forCast: Boolean) = "$videoId|$dataSaver|$forCast"

@@ -176,10 +176,12 @@ private fun HomeBody(vm: MainViewModel, actions: UiActions, mode: HomeMode?) {
     // White status-bar icons while the sky hero is on screen; the theme's own once it scrolls away.
     val view = androidx.compose.ui.platform.LocalView.current
     val darkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    // Read as the page closes: the theme may have been switched since it opened (Settings).
+    val darkNow by androidx.compose.runtime.rememberUpdatedState(darkTheme)
     androidx.compose.runtime.DisposableEffect(Unit) {
         onDispose {
             (view.context as? android.app.Activity)?.window?.let { w ->
-                androidx.core.view.WindowCompat.getInsetsController(w, view).isAppearanceLightStatusBars = !darkTheme
+                androidx.core.view.WindowCompat.getInsetsController(w, view).isAppearanceLightStatusBars = !darkNow
             }
         }
     }

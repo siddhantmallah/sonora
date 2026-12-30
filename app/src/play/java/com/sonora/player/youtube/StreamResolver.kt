@@ -10,6 +10,7 @@ import java.io.IOException
 @Suppress("UNUSED_PARAMETER")
 class StreamResolver(http: OkHttpClient) {
     fun invalidate(videoId: String) {}
+    fun forget(url: String) {}
     fun resolve(videoId: String, dataSaver: Boolean, forCast: Boolean = false): ResolvedStream =
         throw IOException("YouTube isn't available in this build")
     fun resolveVideo(videoId: String, maxHeight: Int): String = throw IOException("YouTube isn't available in this build")

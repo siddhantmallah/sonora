@@ -121,10 +121,12 @@ fun LikedScreen(vm: MainViewModel, actions: UiActions) {
 fun HeroStatusBar(list: androidx.compose.foundation.lazy.LazyListState) {
     val view = LocalView.current
     val darkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    // Read as the page closes: the theme may have been switched since it opened (Settings).
+    val darkNow by androidx.compose.runtime.rememberUpdatedState(darkTheme)
     DisposableEffect(Unit) {
         onDispose {
             (view.context as? android.app.Activity)?.window?.let { w ->
-                androidx.core.view.WindowCompat.getInsetsController(w, view).isAppearanceLightStatusBars = !darkTheme
+                androidx.core.view.WindowCompat.getInsetsController(w, view).isAppearanceLightStatusBars = !darkNow
             }
         }
     }
@@ -136,7 +138,7 @@ fun HeroStatusBar(list: androidx.compose.foundation.lazy.LazyListState) {
         }
         val overHero = { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset < 500 }
         // Re-apply after the page transition: the screen we came from resets the icons when it closes.
-        launch { kotlinx.coroutines.delay(700); if (!playerShowing.value) apply(overHero()) }
+        launch { repeat(4) { kotlinx.coroutines.delay(500); if (!playerShowing.value) apply(overHero()) } }
         snapshotFlow { overHero() to playerShowing.value }.collect { (over, showing) -> if (!showing) apply(over) }
     }
 }
@@ -313,10 +315,12 @@ fun heroColors(art: android.net.Uri?, fallback: List<Color>): List<Color> {
 fun HeroStatusBar(scroll: androidx.compose.foundation.ScrollState) {
     val view = LocalView.current
     val darkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    // Read as the page closes: the theme may have been switched since it opened (Settings).
+    val darkNow by androidx.compose.runtime.rememberUpdatedState(darkTheme)
     DisposableEffect(Unit) {
         onDispose {
             (view.context as? android.app.Activity)?.window?.let { w ->
-                androidx.core.view.WindowCompat.getInsetsController(w, view).isAppearanceLightStatusBars = !darkTheme
+                androidx.core.view.WindowCompat.getInsetsController(w, view).isAppearanceLightStatusBars = !darkNow
             }
         }
     }
@@ -326,7 +330,7 @@ fun HeroStatusBar(scroll: androidx.compose.foundation.ScrollState) {
             androidx.core.view.WindowCompat.getInsetsController(w, view).isAppearanceLightStatusBars = !overHero && !darkTheme
         }
         // Not over the open (dark) player; again once it's gone.
-        launch { kotlinx.coroutines.delay(700); if (!playerShowing.value) apply(scroll.value < 500) }
+        launch { repeat(4) { kotlinx.coroutines.delay(500); if (!playerShowing.value) apply(scroll.value < 500) } }
         snapshotFlow { (scroll.value < 500) to playerShowing.value }.collect { (over, showing) -> if (!showing) apply(over) }
     }
 }

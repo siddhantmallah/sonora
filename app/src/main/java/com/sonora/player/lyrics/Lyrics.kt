@@ -426,6 +426,7 @@ class LyricsRepository(
             if (!exactTitle && wantTitles.none { w -> similar(t, w) }) return@mapNotNull null
             val artistOk = wantArtists.isEmpty() || wantArtists.any { w -> a.contains(w) || w.contains(a) || similar(a, w) }
             val diff = if (durationSec > 0 && c.durationSec > 0) abs(c.durationSec - durationSec) else Double.NaN
+            if (!remix && wantArtists.isEmpty() && !sameWithoutArtist(exactTitle, diff)) return@mapNotNull null
             var score = 0.0
             if (remix) {
                 // Only an exact title match is trusted when the artist can't be.
@@ -486,6 +487,13 @@ class LyricsRepository(
 
     companion object {
         private const val BASE = "https://lrclib.net"
+
+        /**
+         * Whether a match can be trusted when the song's artist isn't known. Many songs share a title, so it has to be
+         * exactly the same and run just as long; [diff] is the difference in seconds, NaN when a length is missing.
+         */
+        fun sameWithoutArtist(exactTitle: Boolean, diff: Double): Boolean = exactTitle && diff <= 2.0
+
         /** How long "no lyrics found" is believed before looking again (LRCLIB grows every day). */
         private const val MISS_TTL = 3L * 24 * 60 * 60 * 1000
         private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")

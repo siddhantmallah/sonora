@@ -218,12 +218,14 @@ private fun ToneStatusBar(dark: Boolean) {
     fun set(light: Boolean) = (view.context as? android.app.Activity)?.window?.let { w ->
         androidx.core.view.WindowCompat.getInsetsController(w, view).isAppearanceLightStatusBars = light
     }
-    DisposableEffect(Unit) { onDispose { set(!darkTheme) } }
+    // Read as the page closes: the theme may have been switched since it opened (Settings).
+    val darkNow by androidx.compose.runtime.rememberUpdatedState(darkTheme)
+    DisposableEffect(Unit) { onDispose { set(!darkNow) } }
     LaunchedEffect(dark) {
         // Again after the page transition (the screen we came from resets the icons as it closes), and whenever the
         // open player, which owns the status bar, goes away.
         kotlinx.coroutines.coroutineScope {
-            launch { delay(700); if (!playerShowing.value) set(!dark) }
+            launch { repeat(4) { delay(500); if (!playerShowing.value) set(!dark) } }
             snapshotFlow { playerShowing.value }.collect { showing -> if (!showing) set(!dark) }
         }
     }

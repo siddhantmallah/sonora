@@ -64,6 +64,26 @@ data class YtPage(
     val playlistId: String? = null,
 ) {
     val allSongs: List<YtSong> get() = shelves.flatMap { it.songs }.distinctBy { it.videoId }
+
+    /** An album's artist, from its header ("Artist • Album • 2018 • 12 songs"), or "". */
+    val albumArtist: String get() = subtitle.orEmpty().split(" • ").map { it.trim() }
+        .firstOrNull { it.isNotEmpty() && it.lowercase() !in ALBUM_KINDS && !it.first().isDigit() }.orEmpty()
+
+    /**
+     * This page as the album [browseId], with its songs complete. An album's rows give only a title and a length, and
+     * a song sent to the player like that has no artist, no cover and finds no lyrics.
+     */
+    fun albumFilledIn(browseId: String): YtPage {
+        val by = albumArtist.takeIf { it.isNotEmpty() }?.let { listOf(YtRef(it, null)) }.orEmpty()
+        val record = title?.let { YtRef(it, browseId) }
+        return copy(shelves = shelves.map { shelf ->
+            shelf.copy(items = shelf.items.map { x ->
+                if (x is YtSong) x.copy(artists = x.artists.ifEmpty { by }, album = x.album ?: record, thumbnail = x.thumbnail ?: thumbnail) else x
+            })
+        })
+    }
+
+    private companion object { val ALBUM_KINDS = setOf("album", "ep", "single", "playlist", "audiobook", "explicit") }
 }
 
 @Immutable

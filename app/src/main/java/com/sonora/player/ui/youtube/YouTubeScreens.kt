@@ -65,6 +65,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -243,7 +245,7 @@ fun DownloadButton(song: YtSong, vm: MainViewModel, modifier: Modifier = Modifie
             LIcon(L.drawable.lucide_ic_circle_check, "Downloaded", tint = done, size = icon)
         }
         com.sonora.player.playback.DlState.QUEUED, com.sonora.player.playback.DlState.DOWNLOADING ->
-            Box(modifier.size(size).clip(CircleShape).clickable(onClickLabel = "Cancel download") { vm.downloads.cancel(song.videoId) }, contentAlignment = Alignment.Center) {
+            Box(modifier.size(size).clip(CircleShape).clickable(onClickLabel = "Cancel download") { vm.downloads.cancel(song.videoId) }.then(Modifier.semantics { contentDescription = "Downloading" }), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(Modifier.size(icon), color = done, strokeWidth = 2.dp)
                 Box(Modifier.size(icon * 0.3f).background(done, RoundedCornerShape(1.5.dp)))
             }
@@ -413,7 +415,7 @@ fun YtBrowseScreen(vm: MainViewModel, browseId: String, actions: UiActions) {
         val pageTitle = page.title ?: titleFor(browseId)
         // An album's header reads "Artist • Album • 2018 • 12 songs • 40 minutes".
         val bits = remember(page.subtitle) { page.subtitle.orEmpty().split(" • ").map { it.trim() }.filter { it.isNotEmpty() } }
-        val albumArtist = if (isAlbum) bits.firstOrNull { it.lowercase() !in ALBUM_KINDS && !it.first().isDigit() }.orEmpty() else ""
+        val albumArtist = if (isAlbum) page.albumArtist else ""
         val albumYear = bits.firstOrNull { it.length == 4 && it.all(Char::isDigit) }
         val barcode = com.sonora.player.ui.screens.rememberBarcode(vm, if (isAlbum) pageTitle else "", albumArtist)
         val facts by androidx.compose.runtime.produceState<com.sonora.player.data.MusicFacts?>(null, browseId, pageTitle) {
@@ -618,7 +620,6 @@ fun YtBrowseScreen(vm: MainViewModel, browseId: String, actions: UiActions) {
 
 /** The words YouTube Music puts in an album's header that aren't its artist. */
 private val RELEASE_KINDS = setOf("album", "ep", "single")
-private val ALBUM_KINDS = setOf("album", "ep", "single", "playlist", "audiobook", "explicit")
 
 private fun titleFor(id: String) = when (id) {
     YtBrowse.LIKED_SONGS -> "Liked songs"

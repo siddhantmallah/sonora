@@ -1154,6 +1154,7 @@ fun PlaylistScreen(vm: MainViewModel, id: Long, actions: UiActions) {
                     onAddToPlaylist = actions.song.onAddToPlaylist, onToggleFavorite = actions.song.onToggleFavorite,
                     isFavorite = actions.song.isFavorite, onGoToAlbum = actions.song.onGoToAlbum,
                     onGoToArtist = actions.song.onGoToArtist, onRemove = { vm.removeFromPlaylist(entry.entryId) },
+                    onEditTags = actions.song.onEditTags,
                 )
                 SongRow(
                     song, { vm.play(order.map { it.second }, i) }, rowActions,

@@ -140,7 +140,8 @@ class YouTubeRepository(private val context: Context, http: OkHttpClient, privat
         return songs
     }
 
-    suspend fun browse(browseId: String): YtPage = if (!YT) YtPage() else parse(api.browse(browseId)).also { remember(it.allSongs) }
+    suspend fun browse(browseId: String): YtPage = if (!YT) YtPage() else parse(api.browse(browseId))
+        .let { if (browseId.startsWith("MPRE")) it.albumFilledIn(browseId) else it }.also { remember(it.allSongs) }
 
     suspend fun more(token: String): YtPage = if (!YT) YtPage() else parse(api.browseContinuation(token)).also { remember(it.allSongs) }
 

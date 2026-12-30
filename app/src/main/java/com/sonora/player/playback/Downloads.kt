@@ -68,7 +68,7 @@ class Downloads(
         }
     }
 
-    private val resolving = ResolvingDataSource.Factory(OkHttpDataSource.Factory(http).setUserAgent(InnerTube.USER_AGENT)) { spec ->
+    private val resolving = ResolvingDataSource.Factory(YouTubeDataSource.Factory(OkHttpDataSource.Factory(http).setUserAgent(InnerTube.USER_AGENT)) { yt.resolver.forget(it) }) { spec ->
         if (spec.uri.scheme != "ytm") return@Factory spec
         val id = spec.uri.schemeSpecificPart
         val stream = try { yt.resolver.resolve(id, dataSaver = false) } catch (e: Exception) { throw IOException("Couldn't resolve $id", e) }

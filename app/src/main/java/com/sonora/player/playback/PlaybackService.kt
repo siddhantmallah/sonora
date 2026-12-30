@@ -351,7 +351,7 @@ class PlaybackService : MediaLibraryService() {
      * to a fresh googlevideo URL on the loader thread (cached by NewPipe resolver until it expires).
      */
     private fun buildDataSourceFactory(): DataSource.Factory {
-        val network = OkHttpDataSource.Factory(c.http).setUserAgent(InnerTube.USER_AGENT)
+        val network = YouTubeDataSource.Factory(OkHttpDataSource.Factory(c.http).setUserAgent(InnerTube.USER_AGENT)) { c.youtube.resolver.forget(it) }
         val cached = CacheDataSource.Factory()
             .setCache(c.mediaCache)
             .setUpstreamDataSourceFactory(network)

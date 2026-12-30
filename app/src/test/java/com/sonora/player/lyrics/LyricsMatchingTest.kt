@@ -32,6 +32,13 @@ class LyricsMatchingTest {
         assertFalse(LyricsRepository.similar(n("Hero"), n("Heroes and Villains")))
     }
 
+    @Test fun aTitleAloneIsNotEnough() {
+        assertTrue(LyricsRepository.sameWithoutArtist(exactTitle = true, diff = 1.0))
+        assertFalse("another song of that name", LyricsRepository.sameWithoutArtist(exactTitle = true, diff = 14.0))
+        assertFalse("length unknown", LyricsRepository.sameWithoutArtist(exactTitle = true, diff = Double.NaN))
+        assertFalse(LyricsRepository.sameWithoutArtist(exactTitle = false, diff = 0.0))
+    }
+
     @Test fun lastTimeIsTheLatestStamp() {
         val lrc = "[ar:Someone]\n[00:12.50]one\n[03:05.20]two\n[01:00.00]three"
         assertEquals(185_200L, LrcParser.lastTimeMs(lrc))

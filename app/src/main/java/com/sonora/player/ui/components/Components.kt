@@ -129,7 +129,8 @@ fun BlurredArt(uri: Any?, modifier: Modifier = Modifier, blur: Dp = 36.dp, zoom:
 fun BlurredMosaic(arts: List<Uri>, modifier: Modifier = Modifier, blur: Dp = 40.dp) {
     if (arts.isEmpty() || android.os.Build.VERSION.SDK_INT < 31) return
     val tile = MaterialTheme.colorScheme.secondaryContainer
-    androidx.compose.foundation.layout.BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+    // Clipped: it is drawn a little too big (see grow), and the rest showed as a coloured line under the header.
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier.clip(androidx.compose.ui.graphics.RectangleShape), contentAlignment = Alignment.Center) {
         val k = 4f
         // A hair over 4x, so rounding at the small size never leaves a gap along the edges.
         val grow = k * 1.02f
