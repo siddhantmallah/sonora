@@ -611,6 +611,173 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
         _dj.value = st.copy(saved = c.savedLists.isSaved(id))
     }
 
+    /** Bringing a playlist in from another app or a file (see [importLink], [importFile]). */
+    sealed interface ImportState {
+        data object Idle : ImportState
+        data object Reading : ImportState
+        data class Matching(val title: String, val art: String?, val done: Int, val total: Int) : ImportState
+        data class Done(
+            val title: String, val source: String, val art: String?, val found: Int, val missing: List<com.sonora.player.data.ImportedTrack>,
+            /** Where it was saved: a playlist of songs on the phone, or a saved online list. */
+            val playlistId: Long? = null, val savedId: String? = null,
+            /** The service only shows the first part of a long playlist. */
+            val capped: Boolean = false,
+        ) : ImportState
+        data class Failed(val message: String) : ImportState
+    }
+
+    private val _import = MutableStateFlow<ImportState>(ImportState.Idle)
+    val importState: StateFlow<ImportState> = _import
+    private var importJob: kotlinx.coroutines.Job? = null
+
+    fun resetImport() { importJob?.cancel(); _import.value = ImportState.Idle }
+
+    private fun runImport(offline: String, block: suspend () -> ImportState) {
+        importJob?.cancel()
+        _import.value = ImportState.Reading
+        importJob = viewModelScope.launch {
+            _import.value = try {
+                block()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ImportState.Failed(offline)
+            }
+        }
+    }
+
+    /** Rebuilds the playlist behind a Spotify, Apple Music or YouTube link ([text] may be a whole shared message). */
+    fun importLink(text: String) {
+        val link = com.sonora.player.data.PlaylistImport.link(text)
+        if (link == null) {
+            importJob?.cancel()
+            _import.value = ImportState.Failed("That isn't a playlist link Radioly can read. Copy the link of a Spotify, Apple Music or YouTube playlist.")
+            return
+        }
+        runImport("Couldn't open that playlist. Check the connection, and that the playlist is public.") {
+            if (link is com.sonora.player.data.PlaylistLink.YouTube) importYouTube(link.listId)
+            else {
+                val list = c.playlistImport.fetch(link)
+                if (list == null) ImportState.Failed("No songs found there. The playlist may be private, empty or no longer available.")
+                else bringIn(list, preferPhone = false)
+            }
+        }
+    }
+
+    /** Reads an M3U or M3U8 file and rebuilds it, from the songs on the phone where they're there. */
+    fun importFile(uri: Uri) = runImport("Couldn't read that file.") {
+        val list = kotlinx.coroutines.withContext(Dispatchers.IO) {
+            val name = runCatching {
+                c.app.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+            }.getOrNull() ?: uri.lastPathSegment.orEmpty()
+            val bytes = c.app.contentResolver.openInputStream(uri)?.use { it.readNBytesCompat(5_000_000) } ?: throw java.io.IOException("no file")
+            // Older .m3u files are Latin-1; anything that isn't valid UTF-8 is read as that.
+            val text = runCatching { Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString() }.getOrElse { String(bytes, Charsets.ISO_8859_1) }
+            // A picture or a song picked by mistake is full of zero bytes; a playlist never is.
+            if ('\u0000' in text) null else com.sonora.player.data.PlaylistImport.m3u(text, name)
+        }
+        if (list == null || list.tracks.isEmpty()) ImportState.Failed("No songs found in that file. Choose an .m3u or .m3u8 playlist.")
+        else bringIn(list, preferPhone = true)
+    }
+
+    private fun java.io.InputStream.readNBytesCompat(max: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(16_384)
+        while (out.size() < max) {
+            val n = read(buf, 0, minOf(buf.size, max - out.size()))
+            if (n < 0) break
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
+    }
+
+    private suspend fun importYouTube(listId: String): ImportState {
+        if (!com.sonora.player.BuildConfig.YOUTUBE) return ImportState.Failed("YouTube playlists aren't available in this version of Radioly.")
+        val browseId = if (listId.startsWith("MPREb_")) listId else "VL$listId"
+        val (page, songs) = wholeList(browseId)
+        if (songs.isEmpty()) return ImportState.Failed("No songs found there. The playlist may be private, empty or no longer available.")
+        val title = page.title?.ifBlank { null } ?: "YouTube playlist"
+        val art = page.thumbnail ?: songs.first().thumbnail
+        // The same id the playlist's own page saves under, so its heart shows as saved too.
+        val id = "yt:$browseId"
+        c.savedLists.save(com.sonora.player.data.SavedList(id, title, page.subtitle.orEmpty(), art, songs, System.currentTimeMillis()))
+        return ImportState.Done(title, "YouTube", art, songs.size, emptyList(), savedId = id)
+    }
+
+    /**
+     * Finds [list]'s songs and saves them as a playlist. Without YouTube Music they can only come from the phone;
+     * with it, a file's songs come from the phone when at least half are there, and everything else from online.
+     */
+    private suspend fun bringIn(list: com.sonora.player.data.ImportedList, preferPhone: Boolean): ImportState {
+        val online = com.sonora.player.BuildConfig.YOUTUBE
+        if (preferPhone || !online) {
+            val here = songs.value
+            val pairs = kotlinx.coroutines.withContext(Dispatchers.Default) { com.sonora.player.data.PlaylistImport.matchLocal(list.tracks, here) }
+            val found = pairs.mapNotNull { it.second }
+            if (found.isNotEmpty() && (!online || found.size * 2 >= pairs.size)) {
+                val id = c.playlists.create(list.title, found.map { it.id })
+                return ImportState.Done(list.title, list.source, list.art, found.size, pairs.filter { it.second == null }.map { it.first }, playlistId = id, capped = list.capped)
+            }
+            if (!online) return ImportState.Failed("None of the ${list.tracks.size} songs in “${list.title}” are on this phone.")
+        }
+        val total = list.tracks.size
+        val done = java.util.concurrent.atomic.AtomicInteger()
+        val failed = java.util.concurrent.atomic.AtomicInteger()
+        _import.value = ImportState.Matching(list.title, list.art, 0, total)
+        val gate = kotlinx.coroutines.sync.Semaphore(4)
+        val matched = kotlinx.coroutines.coroutineScope {
+            list.tracks.map { t ->
+                async {
+                    gate.withPermit {
+                        val hit = try {
+                            com.sonora.player.data.PlaylistImport.match(t, yt.search("${t.title} ${t.artist}".trim(), com.sonora.player.youtube.YtSearchFilter.SONGS).allSongs)
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            failed.incrementAndGet(); null
+                        }
+                        _import.value = ImportState.Matching(list.title, list.art, done.incrementAndGet(), total)
+                        t to hit
+                    }
+                }
+            }.map { it.await() }
+        }
+        // Mostly errors means the connection, not the songs: say so instead of saving a playlist full of holes.
+        if (failed.get() * 2 > total) return ImportState.Failed("Lost the connection while looking for the songs. Try again.")
+        val found = matched.mapNotNull { it.second }.distinctBy { it.videoId }
+        if (found.isEmpty()) return ImportState.Failed("None of the songs in “${list.title}” could be found.")
+        val id = "import:${list.id}"
+        val from = listOf("From " + if (list.source == "File") "a file" else list.source, list.by.takeIf { it.isNotBlank() && it != list.source }?.let { "by $it" })
+        c.savedLists.save(com.sonora.player.data.SavedList(id, list.title, from.filterNotNull().joinToString(" "), list.art ?: found.first().thumbnail, found, System.currentTimeMillis()))
+        return ImportState.Done(list.title, list.source, list.art ?: found.first().thumbnail, found.size, matched.filter { it.second == null }.map { it.first }, savedId = id, capped = list.capped)
+    }
+
+    /** Writes a playlist of songs on the phone to [uri] as an M3U8 file other players can open. */
+    fun exportPlaylist(uri: Uri, name: String, songs: List<Song>) = viewModelScope.launch {
+        val ok = kotlinx.coroutines.withContext(Dispatchers.IO) {
+            runCatching {
+                c.app.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(com.sonora.player.data.PlaylistImport.toM3u(name, songs).toByteArray()) }
+            }.isSuccess
+        }
+        com.sonora.player.ui.fluid.Island.say(c.app, if (ok) "Playlist exported" else "Couldn't save the file")
+    }
+
+    /** A YouTube Music playlist or album with all of its songs (its page only loads a long one as you scroll). */
+    private suspend fun wholeList(browseId: String): Pair<com.sonora.player.youtube.YtPage, List<YtSong>> {
+        val first = yt.browse(browseId)
+        val out = LinkedHashMap<String, YtSong>()
+        first.allSongs.forEach { out[it.videoId] = it }
+        var token = first.continuation
+        var pages = 0
+        while (token != null && pages < 50 && out.size < 5000) {
+            val more = yt.more(token)
+            more.allSongs.forEach { out[it.videoId] = it }
+            token = more.continuation?.takeIf { it != token }
+            pages++
+        }
+        return first to out.values.toList()
+    }
+
     /** Saves a YouTube Music playlist or album into Library, or takes it out again. */
     fun toggleSaveYt(browseId: String, title: String, subtitle: String, art: String?, songs: List<YtSong>) {
         val id = "yt:$browseId"
@@ -621,20 +788,7 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
             c.savedLists.save(com.sonora.player.data.SavedList(id, title, subtitle, art, songs, System.currentTimeMillis()))
             com.sonora.player.ui.fluid.Island.say(c.app, "Saved to your library")
             viewModelScope.launch {
-                val all = runCatching {
-                    val first = yt.browse(browseId)
-                    val out = LinkedHashMap<String, YtSong>()
-                    first.allSongs.forEach { out[it.videoId] = it }
-                    var token = first.continuation
-                    var pages = 0
-                    while (token != null && pages < 50 && out.size < 5000) {
-                        val more = yt.more(token)
-                        more.allSongs.forEach { out[it.videoId] = it }
-                        token = more.continuation?.takeIf { it != token }
-                        pages++
-                    }
-                    out.values.toList()
-                }.getOrNull() ?: return@launch
+                val all = runCatching { wholeList(browseId).second }.getOrNull() ?: return@launch
                 val now = c.savedLists.get(id) ?: return@launch
                 if (all.size > now.songs.size) c.savedLists.save(now.copy(songs = all))
             }

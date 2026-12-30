@@ -334,6 +334,23 @@ class MainActivity : ComponentActivity() {
             vm.finishSpotify(uri)
             return
         }
+        // A playlist link shared from Spotify, Apple Music or YouTube. Handled once, like the files below.
+        if (intent.action == Intent.ACTION_SEND) {
+            val text = intent.getStringExtra(Intent.EXTRA_TEXT)
+            intent.action = null
+            if (!text.isNullOrBlank()) { vm.importLink(text); DeepLink.target.value = "import" }
+            return
+        }
+        if (intent.action == Intent.ACTION_VIEW && uri != null && isPlaylistFile(intent, uri)) {
+            intent.data = null
+            // The songs on the phone have to be read before the file's can be found among them.
+            lifecycleScope.launch {
+                kotlinx.coroutines.withTimeoutOrNull(8_000) { vm.loaded.first { it } }
+                vm.importFile(uri)
+                DeepLink.target.value = "import"
+            }
+            return
+        }
         if (intent.action == Intent.ACTION_VIEW && uri != null) {
             // Handled once: the activity keeps this intent, so don't leave the file in it to be played again.
             intent.data = null
@@ -343,6 +360,16 @@ class MainActivity : ComponentActivity() {
                 openPlayer.value = true
             }
         }
+    }
+
+    /** An M3U playlist: file managers call these audio too, but there's nothing in them to play. */
+    private fun isPlaylistFile(intent: Intent, uri: Uri): Boolean {
+        val type = (intent.type ?: runCatching { contentResolver.getType(uri) }.getOrNull()).orEmpty().lowercase()
+        if ("mpegurl" in type) return true
+        val name = runCatching {
+            contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+        }.getOrNull() ?: uri.lastPathSegment.orEmpty()
+        return name.lowercase().let { it.endsWith(".m3u") || it.endsWith(".m3u8") }
     }
 
     companion object {
@@ -370,6 +397,8 @@ object Routes {
     const val DOWNLOADS = "downloads"
     const val REPLAY = "replay"
     const val CONNECTIONS = "connections"
+    /** Bring in a playlist from another app by link, or from a file. */
+    const val IMPORT = "import"
     const val DRIVE = "drive"
     const val DJ = "dj"
     /** A Home mode as its own full-screen player (Gym, Party, Office…). */
@@ -436,6 +465,7 @@ class UiActions(
     }
     fun replay() = nav.navigate(Routes.REPLAY)
     fun connections() = nav.navigate(Routes.CONNECTIONS)
+    fun importPlaylist() = nav.navigate(Routes.IMPORT) { launchSingleTop = true }
     fun drive() = nav.navigate(Routes.DRIVE)
     /** A mode's own screen; single-top so picking it twice doesn't stack two. */
     fun modeStage(m: com.sonora.player.ui.screens.HomeMode) = nav.navigate("mode/${m.name}") { launchSingleTop = true }
@@ -488,7 +518,7 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
     val autoDriveOn = vm.settings.collectAsStateWithLifecycle().value.autoDrive
     val playingNow = vm.player.collectAsStateWithLifecycle().value.isPlaying
     // Home's sky runs up behind the status bar.
-    val edgeToEdge = immersive || currentRoute == Routes.HOME || currentRoute == Routes.SEARCH || currentRoute == Routes.LIBRARY || currentRoute == Routes.SETTINGS || currentRoute == Routes.EQUALIZER || currentRoute == Routes.CONNECTIONS || currentRoute == Routes.LIKED || currentRoute == Routes.DOWNLOADS || currentRoute == Routes.REPLAY || currentRoute == Routes.RECAP || currentRoute == Routes.YOUR_ARTISTS || currentRoute in heroRoutes
+    val edgeToEdge = immersive || currentRoute == Routes.HOME || currentRoute == Routes.SEARCH || currentRoute == Routes.LIBRARY || currentRoute == Routes.SETTINGS || currentRoute == Routes.EQUALIZER || currentRoute == Routes.CONNECTIONS || currentRoute == Routes.IMPORT || currentRoute == Routes.LIKED || currentRoute == Routes.DOWNLOADS || currentRoute == Routes.REPLAY || currentRoute == Routes.RECAP || currentRoute == Routes.YOUR_ARTISTS || currentRoute in heroRoutes
     val player by vm.player.collectAsStateWithLifecycle()
     val hasPermission by vm.hasPermission.collectAsStateWithLifecycle()
     val favorites by vm.favorites.collectAsStateWithLifecycle()
@@ -575,7 +605,7 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
         val target = deepLink ?: return@LaunchedEffect
         // Pages need the navigation graph, which isn't set until the NavHost is first laid out (and not at all
         // before music access is allowed): navigating sooner throws. Wait for it; this runs again once it's there.
-        if (currentRoute == null && target in setOf("album", "foryou", "search", "liked")) return@LaunchedEffect
+        if (currentRoute == null && target in setOf("album", "foryou", "search", "liked", "import")) return@LaunchedEffect
         when (target) {
             // The player handles these itself once it's open. On a cold start the music is still being restored
             // (nothing loaded yet): give it a moment (this runs again, and returns above, once it's there) before
@@ -590,6 +620,8 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
             "foryou" -> { showPlayer = false; actions.tab(Routes.HOME) }
             "search" -> { showPlayer = false; actions.tab(Routes.SEARCH) }
             "liked" -> { showPlayer = false; actions.liked() }
+            // Already there: opening it again would close the old page, which clears the result it is showing.
+            "import" -> { showPlayer = false; if (currentRoute != Routes.IMPORT) actions.importPlaylist() }
             "aod" -> com.sonora.player.ui.aod.AlwaysOnActivity.open(appContext)
             "shuffle" -> { vm.shuffleAll(); showPlayer = true }
         }
@@ -872,6 +904,7 @@ private fun AppNavHost(nav: NavHostController, actions: UiActions, modifier: Mod
         page(Routes.PODCAST) { com.sonora.player.ui.podcast.PodcastShowScreen(vm, actions, Uri.decode(it.arguments?.getString("feed").orEmpty())) }
         page(Routes.LIKED) { com.sonora.player.ui.screens.LikedScreen(vm, actions) }
         page(Routes.REPLAY) { com.sonora.player.ui.screens.ReplayScreen(vm, actions) }
+        page(Routes.IMPORT) { com.sonora.player.ui.screens.ImportScreen(vm, actions) }
         page(Routes.CONNECTIONS) { com.sonora.player.ui.screens.ConnectionsScreen(vm, actions) }
         page(Routes.DRIVE) { com.sonora.player.ui.drive.DriveScreen(vm, actions) }
         page(Routes.DJ) { com.sonora.player.ui.dj.DjScreen(vm, actions) }

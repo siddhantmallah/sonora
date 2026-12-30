@@ -670,6 +670,7 @@ private fun PlaylistsTab(vm: MainViewModel, actions: UiActions) {
                 else ShortcutItem("Radio", null, icon = L.drawable.lucide_ic_radio, sub = "Live stations, near and far") { actions.radio() },
                 ShortcutItem("Your Replay", null, replay = true, sub = "Your listening, looked back") { actions.replay() },
                 ShortcutItem("New playlist", null, icon = L.drawable.lucide_ic_plus, sub = if (playlists.isEmpty()) "Make your own mix" else "${playlists.size} so far") { creating = true },
+                ShortcutItem("Import playlist", null, icon = L.drawable.lucide_ic_link, sub = "From a link or a file") { actions.importPlaylist() },
                 ShortcutItem("Podcasts", null, icon = L.drawable.lucide_ic_podcast, sub = podcastSub(vm)) { actions.podcasts() },
             ) + listOfNotNull(
                 if (com.sonora.player.BuildConfig.YOUTUBE) ShortcutItem("Radio", null, icon = L.drawable.lucide_ic_radio, sub = "Live stations, near and far") { actions.radio() } else null,
@@ -1097,6 +1098,9 @@ fun PlaylistScreen(vm: MainViewModel, id: Long, actions: UiActions) {
     var deleting by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
     val songs = entries.map { it.second }
+    val exporter = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("audio/x-mpegurl"),
+    ) { uri -> if (uri != null) vm.exportPlaylist(uri, name ?: "Playlist", songs) }
 
     // Local copy so drag-reorder feels instant; persisted on drop.
     val order = remember(entries) { mutableStateListOf(*entries.toTypedArray()) }
@@ -1120,6 +1124,9 @@ fun PlaylistScreen(vm: MainViewModel, id: Long, actions: UiActions) {
                     topActions = {
                         HeroCircle(if (editing) L.drawable.lucide_ic_check else L.drawable.lucide_ic_arrow_down_up, "Reorder") { editing = !editing }
                         HeroCircle(L.drawable.lucide_ic_pencil, "Rename") { renaming = true }
+                        if (songs.isNotEmpty()) HeroCircle(L.drawable.lucide_ic_share, "Export as a file") {
+                            exporter.launch((name ?: "Playlist").replace(Regex("""[\\/:*?"<>|]"""), "_") + ".m3u8")
+                        }
                         HeroCircle(L.drawable.lucide_ic_trash_2, "Delete") { deleting = true }
                     },
                     onPlay = { vm.play(songs) }, onShuffle = { vm.shuffle(songs) },
@@ -1302,6 +1309,7 @@ private fun songCount(n: Int) = if (n == 1) "1 song" else "$n songs"
 private fun tileColours(item: ShortcutItem): List<Color> = when {
     item.liked -> listOf(Color(0xFFFF5E7E), Color(0xFFE0123F))
     item.replay -> listOf(Color(0xFF9D7BFF), Color(0xFF5B2EE0))
+    item.icon == L.drawable.lucide_ic_link -> listOf(Color(0xFF5B8DEF), Color(0xFF2F55C8))
     item.icon == L.drawable.lucide_ic_circle_arrow_down || item.icon == L.drawable.lucide_ic_radio -> listOf(Color(0xFF2FD3B4), Color(0xFF0B8C7E))
     else -> listOf(Color(0xFFFFB054), Color(0xFFF2672E))
 }

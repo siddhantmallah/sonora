@@ -88,6 +88,21 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="sonora" android:host="spotify-auth" />
             </intent-filter>
+            <!-- A playlist link shared from Spotify, Apple Music or YouTube -->
+            <intent-filter android:label="Import playlist">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <!-- Playlist files some file managers don't call audio -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/x-mpegurl" />
+                <data android:mimeType="application/vnd.apple.mpegurl" />
+            </intent-filter>
             <!-- "Open with Sonora" for audio files from file managers -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
