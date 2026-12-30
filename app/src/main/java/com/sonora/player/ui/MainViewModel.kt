@@ -23,6 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import com.sonora.player.youtube.YtIds
 import com.sonora.player.youtube.YtPage
 import com.sonora.player.youtube.YtSong
+import com.sonora.player.playback.toMediaItem
 import com.sonora.player.youtube.toMediaItem
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -643,6 +644,35 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
             } catch (e: Exception) {
                 ImportState.Failed(offline)
             }
+        }
+    }
+
+    private val _tagSaving = MutableStateFlow(false)
+    val tagSaving: StateFlow<Boolean> = _tagSaving
+
+    /**
+     * Writes [edit] into [songs]' files, then refreshes the library. [done] gets how many couldn't be changed and the
+     * album the first song is in now. Carries on if the page is left: a file is never abandoned half written.
+     */
+    fun saveTags(songs: List<Song>, edit: com.sonora.player.data.TagEdit, done: (failed: Int, albumId: Long) -> Unit) {
+        if (_tagSaving.value) return
+        _tagSaving.value = true
+        c.scope.launch(Dispatchers.Main) {
+            var failed = 0
+            try {
+                c.playerConnection.whileRewriting(songs.map { it.id.toString() }.toSet(), change = {
+                    val changed = songs.filter { c.tagEditor.write(it, edit).also { ok -> if (!ok) failed++ } }
+                    c.tagEditor.rescan(changed.map { it.path })
+                    c.library.refresh()
+                    if (edit.cover != null) {
+                        coil3.SingletonImageLoader.get(c.app).memoryCache?.clear()
+                        com.sonora.player.ui.screens.forgetTones()
+                    }
+                }, renamed = { id -> id.toLongOrNull()?.let(c.library::song)?.toMediaItem() })
+            } finally {
+                _tagSaving.value = false
+            }
+            done(failed, songs.firstOrNull()?.let { c.library.song(it.id)?.albumId ?: it.albumId } ?: -1)
         }
     }
 

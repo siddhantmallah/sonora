@@ -45,6 +45,7 @@ class AppContainer(val app: Application) {
     val settings = SettingsRepository(app, scope)
     private val database = SonoraDatabase.build(app)
     val library = LibraryRepository(app, settings, scope)
+    val tagEditor = com.sonora.player.data.TagEditor(app)
     val stats = StatsRepository(database.statsDao(), scope)
     val playlists = PlaylistRepository(database.playlistDao())
     val artistLikes = com.sonora.player.data.ArtistLikes(database.likedArtistDao(), scope)

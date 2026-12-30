@@ -902,7 +902,7 @@ private fun meta(songs: List<Song>) = "${songs.size} songs • ${formatLongDurat
 
 /** What an album or artist page shows when it isn't on this phone: a way back, and a way to find it. */
 @Composable
-private fun MissingPage(title: String, body: String, actions: UiActions, search: Boolean = false) {
+internal fun MissingPage(title: String, body: String, actions: UiActions, search: Boolean = false) {
     Column(Modifier.fillMaxSize().then(Modifier.statusBarsPadding())) {
         DetailTopBar(onBack = { actions.back() })
         Spacer(Modifier.height(48.dp))
@@ -938,7 +938,10 @@ fun AlbumScreen(vm: MainViewModel, albumId: Long, actions: UiActions) {
                     listOfNotNull(year?.toString(), quality).joinToString(" · "), tags = listOfNotNull("Album", genre),
                     onBack = { actions.back() }, onPlay = { vm.play(album.songs) }, onShuffle = { vm.shuffle(album.songs) },
                     onArtist = { actions.artist(album.artist) }, glitch = vm.settings.collectAsStateWithLifecycle().value.glitchCovers,
-                    topActions = { ToneCircle(L.drawable.lucide_ic_list_plus, "Add to playlist", tone, size = 42.dp, over = tone.bleed) { actions.addToPlaylist(album.songs) } },
+                    topActions = {
+                        ToneCircle(L.drawable.lucide_ic_pencil, "Edit tags", tone, size = 42.dp, over = tone.bleed) { actions.editAlbumTags(album.id) }
+                        ToneCircle(L.drawable.lucide_ic_list_plus, "Add to playlist", tone, size = 42.dp, over = tone.bleed) { actions.addToPlaylist(album.songs) }
+                    },
                 )
             }
             itemsIndexed(album.songs, key = { _, s -> s.id }) { i, song ->

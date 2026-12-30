@@ -7,6 +7,11 @@
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
+    <!-- Tag editor: up to Android 9 changing a song needs this; later versions ask for each change. (Don't add
+         requestLegacyExternalStorage for Android 10: on an update it makes Android take the music permission away.) -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
 
     <!-- Background playback -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />

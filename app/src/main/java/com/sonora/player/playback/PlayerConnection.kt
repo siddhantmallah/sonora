@@ -291,6 +291,27 @@ class PlayerConnection(private val context: Context) {
         if (c.mediaItemCount == 0) playItems(items) else c.addMediaItems(c.currentMediaItemIndex + 1, items)
     }
 
+    /**
+     * Runs [change], which rewrites the files of the songs in [ids]. A song being played is let go of first and
+     * picked up again where it was. Then the queue takes their new names from [renamed].
+     */
+    suspend fun whileRewriting(ids: Set<String>, change: suspend () -> Unit, renamed: (String) -> MediaItem?) {
+        val c = controller?.takeIf { it.isConnected }
+        val held = c?.currentMediaItem?.mediaId in ids && c?.playbackState != Player.STATE_IDLE
+        if (c != null && held) c.stop()
+        try {
+            change()
+        } finally {
+            if (c != null && c.isConnected) {
+                for (i in 0 until c.mediaItemCount) {
+                    val id = c.getMediaItemAt(i).mediaId
+                    if (id in ids) renamed(id)?.let { c.replaceMediaItem(i, it) }
+                }
+                if (held && c.playbackState == Player.STATE_IDLE) c.prepare()
+            }
+        }
+    }
+
     /** Inserts [items] at queue position [index] (clamped), without interrupting playback. */
     fun insertItems(index: Int, items: List<MediaItem>) = withController { c ->
         c.addMediaItems(index.coerceIn(0, c.mediaItemCount), items)

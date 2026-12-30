@@ -273,6 +273,8 @@ class SongActions(
     val onGoToArtist: ((Song) -> Unit)? = null,
     val onRemove: ((Song) -> Unit)? = null,
     val removeLabel: String = "Remove from playlist",
+    /** Opens the tag editor for the song. */
+    val onEditTags: ((Song) -> Unit)? = null,
 )
 
 /** A song row's title colour: the page's own where it sets one (see [LocalTrackTitleColor]), else the theme's. */
@@ -346,6 +348,7 @@ fun SongRow(
                 }
                 actions.onGoToAlbum?.let { go -> MenuItem("Go to album", L.drawable.lucide_ic_disc_3) { menu = false; go(song) } }
                 actions.onGoToArtist?.let { go -> MenuItem("Go to artist", L.drawable.lucide_ic_mic_vocal) { menu = false; go(song) } }
+                actions.onEditTags?.let { edit -> MenuItem("Edit tags", L.drawable.lucide_ic_pencil) { menu = false; edit(song) } }
                 MenuItem("Share", L.drawable.lucide_ic_share_2) {
                     menu = false
                     val send = Intent(Intent.ACTION_SEND).setType(song.mimeType.ifBlank { "audio/*" })

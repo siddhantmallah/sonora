@@ -196,6 +196,8 @@ dependencies {
     // Frosted-glass bars
     implementation(libs.haze)
     implementation(libs.haze.blur)
+    // Reads and writes the tags inside music files (the tag editor).
+    implementation(libs.taglib)
 
     debugImplementation(libs.androidx.ui.tooling)
     testImplementation(libs.junit)

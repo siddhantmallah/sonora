@@ -29,6 +29,9 @@
 -keep class * implements androidx.glance.appwidget.action.ActionCallback { <init>(); }
 -keep class * extends androidx.glance.appwidget.GlanceAppWidgetReceiver { <init>(); }
 
+# TagLib's native code makes these objects by name.
+-keep class com.kyant.taglib.** { *; }
+
 # Release builds don't log routine detail (song titles, places, navigation text): only warnings and errors remain.
 -assumenosideeffects class android.util.Log {
     public static int v(...);

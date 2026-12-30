@@ -103,6 +103,9 @@ data class Tone(
 
 private val toneCache = android.util.LruCache<String, Tone>(60)
 
+/** Forgets covers' colours, for when a cover itself has changed. */
+fun forgetTones() = toneCache.evictAll()
+
 /** The page as the app's theme has it, for covers that are missing or still loading. */
 @Composable
 fun themeTone(): Tone {

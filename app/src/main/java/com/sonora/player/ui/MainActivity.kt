@@ -399,6 +399,8 @@ object Routes {
     const val CONNECTIONS = "connections"
     /** Bring in a playlist from another app by link, or from a file. */
     const val IMPORT = "import"
+    /** Edit the tags of a song on the phone ("song") or of all an album's songs ("album"). */
+    const val TAGS = "tags/{kind}/{id}"
     const val DRIVE = "drive"
     const val DJ = "dj"
     /** A Home mode as its own full-screen player (Gym, Party, Office…). */
@@ -465,6 +467,16 @@ class UiActions(
     }
     fun replay() = nav.navigate(Routes.REPLAY)
     fun connections() = nav.navigate(Routes.CONNECTIONS)
+    fun editAlbumTags(id: Long) = nav.navigate("tags/album/$id") { launchSingleTop = true }
+    /** Leaves the tag editor. New names can file the songs under another album; its old page would be empty. */
+    fun tagsSaved(oldAlbum: Long, newAlbum: Long) {
+        nav.popBackStack()
+        val here = nav.currentBackStackEntry
+        if (oldAlbum != newAlbum && here?.destination?.route == "album/{id}" && vm.albums.value.none { it.id == oldAlbum }) {
+            nav.popBackStack()
+            album(newAlbum)
+        }
+    }
     fun importPlaylist() = nav.navigate(Routes.IMPORT) { launchSingleTop = true }
     fun drive() = nav.navigate(Routes.DRIVE)
     /** A mode's own screen; single-top so picking it twice doesn't stack two. */
@@ -518,7 +530,7 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
     val autoDriveOn = vm.settings.collectAsStateWithLifecycle().value.autoDrive
     val playingNow = vm.player.collectAsStateWithLifecycle().value.isPlaying
     // Home's sky runs up behind the status bar.
-    val edgeToEdge = immersive || currentRoute == Routes.HOME || currentRoute == Routes.SEARCH || currentRoute == Routes.LIBRARY || currentRoute == Routes.SETTINGS || currentRoute == Routes.EQUALIZER || currentRoute == Routes.CONNECTIONS || currentRoute == Routes.IMPORT || currentRoute == Routes.LIKED || currentRoute == Routes.DOWNLOADS || currentRoute == Routes.REPLAY || currentRoute == Routes.RECAP || currentRoute == Routes.YOUR_ARTISTS || currentRoute in heroRoutes
+    val edgeToEdge = immersive || currentRoute == Routes.HOME || currentRoute == Routes.SEARCH || currentRoute == Routes.LIBRARY || currentRoute == Routes.SETTINGS || currentRoute == Routes.EQUALIZER || currentRoute == Routes.CONNECTIONS || currentRoute == Routes.IMPORT || currentRoute == Routes.TAGS || currentRoute == Routes.LIKED || currentRoute == Routes.DOWNLOADS || currentRoute == Routes.REPLAY || currentRoute == Routes.RECAP || currentRoute == Routes.YOUR_ARTISTS || currentRoute in heroRoutes
     val player by vm.player.collectAsStateWithLifecycle()
     val hasPermission by vm.hasPermission.collectAsStateWithLifecycle()
     val favorites by vm.favorites.collectAsStateWithLifecycle()
@@ -577,6 +589,7 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
             onToggleFavorite = { vm.toggleFavorite(it.id) },
             isFavorite = { it.id in vm.favorites.value },
             onGoToAlbum = { nav.navigate("album/${it.albumId}") },
+            onEditTags = { nav.navigate("tags/song/${it.id}") { launchSingleTop = true } },
             onGoToArtist = { if (it.primaryArtist.isNotBlank()) nav.navigate("artist/${Uri.encode(it.primaryArtist)}") },
         )
     }
@@ -905,6 +918,12 @@ private fun AppNavHost(nav: NavHostController, actions: UiActions, modifier: Mod
         page(Routes.LIKED) { com.sonora.player.ui.screens.LikedScreen(vm, actions) }
         page(Routes.REPLAY) { com.sonora.player.ui.screens.ReplayScreen(vm, actions) }
         page(Routes.IMPORT) { com.sonora.player.ui.screens.ImportScreen(vm, actions) }
+        page(Routes.TAGS) {
+            val id = it.arguments?.getString("id")?.toLongOrNull() ?: -1
+            val whole = it.arguments?.getString("kind") == "album"
+            val ids = remember(id) { if (whole) vm.albums.value.firstOrNull { a -> a.id == id }?.songs?.map { s -> s.id }.orEmpty() else listOf(id) }
+            com.sonora.player.ui.screens.TagScreen(vm, actions, ids, whole)
+        }
         page(Routes.CONNECTIONS) { com.sonora.player.ui.screens.ConnectionsScreen(vm, actions) }
         page(Routes.DRIVE) { com.sonora.player.ui.drive.DriveScreen(vm, actions) }
         page(Routes.DJ) { com.sonora.player.ui.dj.DjScreen(vm, actions) }
