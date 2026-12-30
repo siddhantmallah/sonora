@@ -38,3 +38,10 @@
     public static int d(...);
     public static int i(...);
 }
+
+# R8 9.5 gets the "what changed" flags Compose passes between composables wrong: it assumes they are small, saves
+# them in a byte or a short, and a screen redrawing itself then crashes with a ClassCastException (End on the Party
+# and Love pages did). Composables are still shrunk and renamed, but R8 may assume nothing about their arguments.
+-keepclassmembers,allowshrinking,allowobfuscation,allowaccessmodification class ** {
+    @androidx.compose.runtime.Composable <methods>;
+}
