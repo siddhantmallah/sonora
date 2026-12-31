@@ -87,6 +87,9 @@ class InnerTube(private val http: OkHttpClient, private val auth: YouTubeAuth) {
             .put("tunerSettingValue", "AUTOMIX_SETTING_NORMAL"),
     )
 
+    /** The songs with these ids, up to 50 or so at a time. */
+    suspend fun songs(videoIds: List<String>) = call("music/get_queue", JSONObject().put("videoIds", org.json.JSONArray(videoIds)))
+
     suspend fun nextContinuation(token: String) = call(
         "next",
         JSONObject().put("continuation", token).put("isAudioOnly", true).put("enablePersistentPlaylistPanel", true),

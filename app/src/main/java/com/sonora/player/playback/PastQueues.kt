@@ -29,6 +29,8 @@ data class PastQueue(
     val savedAt: Long,
     /** You added or moved songs in it, so it can't be had back by playing the same album again. */
     val byHand: Boolean,
+    /** By media id: what a station, episode or online song is ([QueueDetails]). */
+    val details: Map<String, String> = emptyMap(),
 )
 
 /** A queue that just went, by "Clear up next" ([cleared]) or because something else was played. */
@@ -99,7 +101,8 @@ class PastQueues(context: Context, private val scope: CoroutineScope) {
             list.forEach { q ->
                 put(
                     JSONObject().put("ids", JSONArray(q.ids)).put("titles", JSONArray(q.titles)).put("index", q.index)
-                        .put("position", q.positionMs).put("title", q.title).putOpt("art", q.art).put("at", q.savedAt).put("byHand", q.byHand),
+                        .put("position", q.positionMs).put("title", q.title).putOpt("art", q.art).put("at", q.savedAt).put("byHand", q.byHand)
+                        .put("details", QueueDetails.toJson(q.details)),
                 )
             }
         }.toString()
@@ -113,6 +116,7 @@ class PastQueues(context: Context, private val scope: CoroutineScope) {
                 if (ids.isEmpty()) null else PastQueue(
                     ids, strings("titles"), o.optInt("index"), o.optLong("position"), o.optString("title"),
                     o.optString("art").ifEmpty { null }, o.optLong("at"), o.optBoolean("byHand"),
+                    QueueDetails.fromJson(o.optJSONObject("details")),
                 )
             }
         }

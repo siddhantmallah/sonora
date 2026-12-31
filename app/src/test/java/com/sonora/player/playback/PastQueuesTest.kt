@@ -48,7 +48,27 @@ class PastQueuesTest {
 
     @Test
     fun survivesBeingSaved() {
-        val list = listOf(queue("1", "ytm:x", index = 1, at = 5, byHand = true).copy(art = "content://a/1"), queue("9", "8", at = 4))
+        val station = """{"uuid":"u-1","name":"Radio \"Eins\"","url":"http://x/1"}"""
+        val list = listOf(
+            queue("1", "ytm:x", index = 1, at = 5, byHand = true).copy(art = "content://a/1"),
+            queue("radio:u-1", "pod:e", at = 4).copy(details = mapOf("radio:u-1" to station, "pod:e" to "{}")),
+        )
         assertEquals(list, PastQueues.parse(PastQueues.format(list)))
+    }
+
+    @Test
+    fun onlySongsWithANameCarryIt() {
+        val o = org.json.JSONObject(QueueDetails.song("yt:abc", "Shots", "LMFAO", null)!!)
+        assertEquals("Shots", o.getString("t"))
+        assertEquals("LMFAO", o.getString("a"))
+        assertFalse(o.has("art"))
+        assertNull(QueueDetails.song("yt:abc", "", "LMFAO", null))
+        assertNull(QueueDetails.song("12", "On the phone", null, null))
+    }
+
+    @Test
+    fun readsQueuesSavedBeforeStationsHadDetails() {
+        val old = """[{"ids":["radio:u-1","2"],"titles":["A","B"],"index":0,"position":0,"title":"A","at":1,"byHand":false}]"""
+        assertEquals(emptyMap<String, String>(), PastQueues.parse(old).single().details)
     }
 }

@@ -23,7 +23,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Immutable
-data class QueueEntry(val index: Int, val mediaId: String, val title: String, val artist: String, val artUri: Uri?)
+data class QueueEntry(val index: Int, val mediaId: String, val title: String, val artist: String, val artUri: Uri?, val details: String? = null)
 
 @Immutable
 data class AudioInfo(
@@ -224,7 +224,7 @@ class PlayerConnection(private val context: Context, private val past: PastQueue
         return order.map { idx ->
             val mi: MediaItem = tl.getWindow(idx, window).mediaItem
             QueueEntry(idx, mi.mediaId, mi.mediaMetadata.title?.toString().orEmpty(),
-                mi.mediaMetadata.artist?.toString().orEmpty(), mi.mediaMetadata.artworkUri)
+                mi.mediaMetadata.artist?.toString().orEmpty(), mi.mediaMetadata.artworkUri, QueueDetails.of(mi))
         }
     }
 
@@ -304,6 +304,7 @@ class PlayerConnection(private val context: Context, private val past: PastQueue
         return PastQueue(
             s.queue.map { it.mediaId }, s.queue.map { it.title }, at, positionMs.coerceAtLeast(0L), s.queue[at].title,
             s.queue[at].artUri?.toString(), System.currentTimeMillis(), byHand,
+            s.queue.mapNotNull { e -> (e.details ?: QueueDetails.song(e.mediaId, e.title, e.artist, e.artUri?.toString()))?.let { e.mediaId to it } }.toMap(),
         )
     }
 

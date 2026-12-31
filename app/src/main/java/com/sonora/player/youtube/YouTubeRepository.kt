@@ -260,6 +260,32 @@ class YouTubeRepository(private val context: Context, http: OkHttpClient, privat
         return songs
     }
 
+    /** The details of songs known only by id. */
+    suspend fun songs(videoIds: List<String>): List<YtSong> {
+        if (!YT) return emptyList()
+        val found = videoIds.chunked(50).flatMap { lookUp(it) }
+        remember(found)
+        return found
+    }
+
+    private suspend fun lookUp(ids: List<String>): List<YtSong> {
+        val rows = try {
+            api.songs(ids).optJSONArray("queueDatas") ?: return emptyList()
+        } catch (e: java.io.IOException) {
+            // One id that no longer exists fails them all: halve until only that one is left out. Anything else (no
+            // connection, refused) isn't tried again.
+            if (ids.size == 1 || e.message?.endsWith(" 404") != true) return emptyList()
+            return ids.chunked((ids.size + 1) / 2).flatMap { lookUp(it) }
+        }
+        // One answer per id, in order. Should one come back under another id (another upload of the song), the one
+        // that was asked for stays.
+        return (0 until rows.length()).mapNotNull { i ->
+            val song = YtParser.items(JSONArray().put(rows.optJSONObject(i)?.optJSONObject("content"))).firstOrNull() as? YtSong
+            // A removed upload answers without a name: nothing worth keeping.
+            if (song?.title.isNullOrBlank()) null else if (rows.length() == ids.size) song.copy(videoId = ids[i]) else song
+        }
+    }
+
     // ------------------------------------------------------------ account
 
     fun onSignedIn(cookie: String) {

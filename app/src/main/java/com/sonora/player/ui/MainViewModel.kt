@@ -1334,9 +1334,9 @@ val queries = if (langs.isEmpty()) listOf(query) else langs.map { "$query $it" }
                 val videoId = YtIds.videoId(id)
                 when {
                     songId != null -> c.library.song(songId)?.takeIf { title.isEmpty() || it.title == title }?.toMediaItem()
-                    videoId != null -> yt.mediaItem(videoId)
-                    // Stations, episodes and opened files: the player looks these up itself.
-                    else -> androidx.media3.common.MediaItem.Builder().setMediaId(id).build()
+                    videoId != null && !yt.song(videoId)?.title.isNullOrBlank() -> yt.mediaItem(videoId)
+                    // The player finds the rest itself, from what was saved with them.
+                    else -> com.sonora.player.playback.QueueDetails.item(id, q.details[id], title)
                 }
             }
         }

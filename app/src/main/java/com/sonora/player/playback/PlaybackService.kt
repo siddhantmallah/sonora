@@ -91,6 +91,7 @@ class PlaybackService : MediaLibraryService() {
     private var sleepJob: Job? = null
     /** The music alarm fading in. */
     private var wakeJob: Job? = null
+    private var saveSoon: Job? = null
     private var sleepEndsAt = 0L
     private var sleepEndOfTrack = false
     private var extras = Bundle()
@@ -225,6 +226,11 @@ class PlaybackService : MediaLibraryService() {
             override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
                 // The queue changed: the widget's "Up next" follows.
                 pushWidget()
+                // And it's saved, also while paused, when nothing else would before the app is closed.
+                if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) {
+                    saveSoon?.cancel()
+                    saveSoon = scope.launch { delay(800); saveQueue() }
+                }
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -1109,7 +1115,7 @@ class PlaybackService : MediaLibraryService() {
         // Stamped on the main thread (monotonic for the whole process, even across service restarts), so a slower
         // older save can't overwrite a newer one.
         val seq = System.nanoTime()
-        c.scope.launch { c.queueStore.save(q, seq) }
+        c.scope.launch { c.queueStore.save(q.copy(details = QueueDetails.all(queued)), seq) }
     }
 
     private suspend fun savedItems(): Pair<List<MediaItem>, SavedQueue>? {
@@ -1123,7 +1129,8 @@ class PlaybackService : MediaLibraryService() {
         var index = -1
         var current = false
         q.mediaIds.forEachIndexed { i, id ->
-            val item = resolve(MediaItem.Builder().setMediaId(id).build()).takeIf { it.localConfiguration != null }
+            val known = YtIds.videoId(id)?.let { c.youtube.song(it) }?.takeIf { it.title.isNotBlank() }?.toMediaItem()
+            val item = (known ?: resolve(QueueDetails.item(id, q.details[id], q.titles.getOrNull(i)))).takeIf { it.localConfiguration != null }
                 // A local song id that now belongs to a different song (MediaStore re-numbered it) counts as gone.
                 ?.takeUnless { r ->
                     val saved = q.titles.getOrNull(i)
@@ -1147,7 +1154,19 @@ class PlaybackService : MediaLibraryService() {
             player.shuffleModeEnabled = q.shuffle
             player.repeatMode = q.repeatMode
             player.prepare()
+            nameUnknownSongs()
         }
+    }
+
+    /** Online songs that lost their name or cover (saved before queues kept them): looked up again, in place. */
+    private suspend fun nameUnknownSongs() {
+        fun nameless() = (0 until player.mediaItemCount).filter { player.getMediaItemAt(it).let { i -> YtIds.isYouTube(i.mediaId) && (i.mediaMetadata.title.isNullOrEmpty() || i.mediaMetadata.artworkUri == null) } }
+        val ids = nameless().mapNotNull { YtIds.videoId(player.getMediaItemAt(it).mediaId) }.distinct()
+        if (ids.isEmpty()) return
+        c.network.online.first { it }
+        val songs = runCatching { c.youtube.songs(ids) }.getOrDefault(emptyList()).associateBy { it.mediaId }
+        // The queue may have changed meanwhile, so each is looked for again.
+        nameless().forEach { i -> songs[player.getMediaItemAt(i).mediaId]?.let { player.replaceMediaItem(i, it.toMediaItem()) } }
     }
 
     private fun resolve(item: MediaItem): MediaItem {
