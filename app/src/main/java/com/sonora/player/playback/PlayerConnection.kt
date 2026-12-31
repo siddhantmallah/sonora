@@ -84,7 +84,7 @@ data class PlayerState(
 }
 
 /** UI-side handle on the playback service, exposing its state as a StateFlow. */
-class PlayerConnection(private val context: Context) {
+class PlayerConnection(private val context: Context, private val past: PastQueues) {
     private var controller: MediaController? = null
     private var future: ListenableFuture<MediaController>? = null
 
@@ -279,6 +279,7 @@ class PlayerConnection(private val context: Context) {
     private fun startItems(items: List<MediaItem>, startIndex: Int, shuffle: Boolean) {
         if (items.isEmpty()) return
         withController { c ->
+            keepQueue(items.map { it.mediaId })
             c.shuffleModeEnabled = shuffle
             val start = if (shuffle) items.indices.random() else startIndex.coerceIn(items.indices)
             c.setMediaItems(items, start, 0)
@@ -287,7 +288,66 @@ class PlayerConnection(private val context: Context) {
         }
     }
 
+    // ---- The queue that's about to go, kept so it can be brought back
+
+    /** What the queue was started with, before autoplay or you added to it. */
+    private var base: List<String> = emptyList()
+    /** You added or moved songs in this queue. */
+    private var byHand = false
+    private val _lost = kotlinx.coroutines.flow.MutableSharedFlow<LostQueue>(extraBufferCapacity = 1)
+    /** A queue you'd put together yourself was just replaced or cleared: worth offering an undo. */
+    val lost: kotlinx.coroutines.flow.SharedFlow<LostQueue> = _lost
+
+    private fun snapshot(): PastQueue? {
+        val s = _state.value
+        val at = s.queue.indexOfFirst { it.index == s.currentIndex }.takeIf { it >= 0 } ?: return null
+        return PastQueue(
+            s.queue.map { it.mediaId }, s.queue.map { it.title }, at, positionMs.coerceAtLeast(0L), s.queue[at].title,
+            s.queue[at].artUri?.toString(), System.currentTimeMillis(), byHand,
+        )
+    }
+
+    /** Called just before the queue becomes [new]. */
+    private fun keepQueue(new: List<String>) {
+        val old = snapshot()
+        if (old != null && PastQueues.worthKeeping(old.ids, base, new, byHand)) {
+            past.remember(old)
+            if (byHand) _lost.tryEmit(LostQueue(old, cleared = false))
+        }
+        base = new
+        byHand = false
+    }
+
+    /**
+     * Brings [q] back as [items], from [index] at [positionMs]. If its song is the one playing now (up next was only
+     * cleared, say), the music carries on untouched and the other songs go back around it.
+     */
+    fun bringBack(q: PastQueue, items: List<MediaItem>, index: Int, positionMs: Long) = withController { c ->
+        playSeq++
+        val now = snapshot()
+        // Swapped, not lost: what was playing takes its place in the list, unless it's only part of what comes back.
+        past.forget(q)
+        if (now != null && now.ids.size > 1 && !q.ids.containsAll(now.ids)) past.remember(now)
+        c.shuffleModeEnabled = false // the songs are already in the order they were going to play
+        val cur = c.currentMediaItemIndex
+        if (c.currentMediaItem?.mediaId == items[index].mediaId) {
+            if (cur + 1 < c.mediaItemCount) c.removeMediaItems(cur + 1, c.mediaItemCount)
+            if (cur > 0) c.removeMediaItems(0, cur)
+            if (index + 1 < items.size) c.addMediaItems(items.subList(index + 1, items.size))
+            if (index > 0) c.addMediaItems(0, items.subList(0, index))
+            // The other queue had started the same song again: go back to where this one was in it.
+            if (c.currentPosition < positionMs) c.seekTo(positionMs)
+        } else {
+            c.setMediaItems(items, index, positionMs)
+            c.prepare()
+            c.play()
+        }
+        base = q.ids
+        byHand = q.byHand
+    }
+
     fun playNextItems(items: List<MediaItem>) = withController { c ->
+        byHand = true
         if (c.mediaItemCount == 0) playItems(items) else c.addMediaItems(c.currentMediaItemIndex + 1, items)
     }
 
@@ -313,15 +373,19 @@ class PlayerConnection(private val context: Context) {
     }
 
     /** Inserts [items] at queue position [index] (clamped), without interrupting playback. */
-    fun insertItems(index: Int, items: List<MediaItem>) = withController { c ->
+    fun insertItems(index: Int, items: List<MediaItem>, byYou: Boolean = false) = withController { c ->
+        if (byYou) byHand = true
         c.addMediaItems(index.coerceIn(0, c.mediaItemCount), items)
     }
 
-    fun addItems(items: List<MediaItem>) = withController { c ->
+    /** Adds to the end of the queue. [byYou]: false when Radioly adds songs on its own (autoplay, a mix filling up). */
+    fun addItems(items: List<MediaItem>, byYou: Boolean = true) = withController { c ->
+        if (byYou) byHand = true
         if (c.mediaItemCount == 0) playItems(items) else c.addMediaItems(items)
     }
 
     fun playUri(uri: Uri) = withController { c ->
+        keepQueue(listOf(uri.toString()))
         c.setMediaItem(MediaItem.Builder().setMediaId(uri.toString()).setUri(uri).build())
         c.prepare()
         c.play()
@@ -342,10 +406,15 @@ class PlayerConnection(private val context: Context) {
     fun seekTo(ms: Long) = withController { it.seekTo(ms) }
     fun skipTo(index: Int) = withController { it.seekToDefaultPosition(index); it.play() }
     fun remove(index: Int) = withController { it.removeMediaItem(index) }
-    fun move(from: Int, to: Int) = withController { it.moveMediaItem(from, to) }
+    fun move(from: Int, to: Int) = withController { byHand = true; it.moveMediaItem(from, to) }
     fun clearUpcoming() = withController { c ->
         val cur = c.currentMediaItemIndex
-        if (cur + 1 < c.mediaItemCount) c.removeMediaItems(cur + 1, c.mediaItemCount)
+        if (cur + 1 < c.mediaItemCount) {
+            snapshot()?.let { past.remember(it); _lost.tryEmit(LostQueue(it, cleared = true)) }
+            c.removeMediaItems(cur + 1, c.mediaItemCount)
+            base = emptyList()
+            byHand = false
+        }
     }
 
     fun toggleShuffle() = withController { it.shuffleModeEnabled = !it.shuffleModeEnabled }

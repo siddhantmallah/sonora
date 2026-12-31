@@ -608,6 +608,7 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         c.audioTap.clock = null
+        com.sonora.player.tiles.SleepStatus.state.value = com.sonora.player.tiles.SleepStatus.State() // the timer goes with the player
         getSystemService(android.media.AudioManager::class.java)?.unregisterAudioPlaybackCallback(othersPlayback)
         mainHandler.removeCallbacks(othersCheck)
         nowInfo.release()
@@ -953,6 +954,7 @@ class PlaybackService : MediaLibraryService() {
     private fun publishExtras() {
         extras.putLong(Extras.SLEEP_ENDS_AT, sleepEndsAt)
         extras.putBoolean(Extras.SLEEP_END_OF_TRACK, sleepEndOfTrack)
+        com.sonora.player.tiles.SleepStatus.state.value = com.sonora.player.tiles.SleepStatus.State(sleepEndsAt, sleepEndOfTrack)
         extras.putBoolean(Extras.FAVORITE, currentFavorite)
         session.setSessionExtras(Bundle(extras))
     }
@@ -1022,7 +1024,10 @@ class PlaybackService : MediaLibraryService() {
 
     // ---------------------------------------------------------------- sleep timer
 
-    private fun setSleepTimer(minutes: Int, endOfTrack: Boolean) = startSleep(minutes * 60_000L, endOfTrack)
+    private fun setSleepTimer(minutes: Int, endOfTrack: Boolean) {
+        if (!endOfTrack) com.sonora.player.tiles.SleepStatus.remember(this, minutes)
+        startSleep(minutes * 60_000L, endOfTrack)
+    }
 
     /** Adds [minutes] to what's left of the running timer (or starts one that long). */
     private fun extendSleep(minutes: Int) {

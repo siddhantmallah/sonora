@@ -152,6 +152,30 @@
             </intent-filter>
         </service>
 
+        <!-- Tiles for the pull-down shade. -->
+        <service
+            android:name=".tiles.PlayTile"
+            android:exported="true"
+            android:icon="@drawable/ic_stat_sonora"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true" />
+        </service>
+        <service
+            android:name=".tiles.SleepTile"
+            android:exported="true"
+            android:icon="@drawable/lucide_ic_moon"
+            android:label="@string/tile_sleep"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true" />
+        </service>
+
         <!-- Reads only your navigation app's ongoing notification (next turn) for Driving mode. -->
         <service
             android:name=".ui.drive.NavListener"

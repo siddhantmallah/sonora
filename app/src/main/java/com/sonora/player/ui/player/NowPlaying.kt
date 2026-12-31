@@ -1771,6 +1771,8 @@ private fun androidx.compose.foundation.layout.BoxScope.QueueSheet(vm: MainViewM
         conn.move(fromIdx, toIdx)
     }
     val dim = White.copy(alpha = 0.6f)
+    val pastQueues by vm.c.pastQueues.list.collectAsStateWithLifecycle()
+    var showPast by remember { mutableStateOf(false) }
     val earlier = if (currentPos > 0) queue.subList(0, currentPos).toList().asReversed() else emptyList()
     val upcoming = if (currentPos >= 0) queue.size - currentPos - 1 else queue.size
 
@@ -1826,7 +1828,15 @@ private fun androidx.compose.foundation.layout.BoxScope.QueueSheet(vm: MainViewM
                 Spacer(Modifier.width(6.dp))
                 Text(if (state.shuffle) "Shuffle on" else "Shuffle", color = White, style = MaterialTheme.typography.labelLarge)
             }
+            // Queues you replaced or cleared, to bring back.
+            if (pastQueues.isNotEmpty()) Box(
+                Modifier.size(38.dp).glassPill(CircleShape)
+                    .then(if (showPast) Modifier.border(1.dp, White.copy(alpha = 0.7f), CircleShape) else Modifier)
+                    .clickable(onClickLabel = if (showPast) "Hide past queues" else "Show past queues") { showPast = !showPast },
+                contentAlignment = Alignment.Center,
+            ) { LIcon(L.drawable.lucide_ic_history, "Past queues", tint = White.copy(alpha = if (showPast) 1f else 0.85f), size = 16.dp) }
         }
+        if (showPast && pastQueues.isNotEmpty()) PastQueuesRow(pastQueues, dim) { showPast = false; vm.bringBack(it) }
 
         // ---- Earlier: what already played, as a row of small cards (tap to go back to one).
         if (earlier.isNotEmpty()) {
@@ -1883,6 +1893,25 @@ private fun androidx.compose.foundation.layout.BoxScope.QueueSheet(vm: MainViewM
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/** Queues that were replaced or cleared, newest first: the song each one stopped at, how long it is and when it went. */
+@Composable
+private fun PastQueuesRow(list: List<com.sonora.player.playback.PastQueue>, dim: Color, onPick: (com.sonora.player.playback.PastQueue) -> Unit) {
+    Text("Past queues", style = MaterialTheme.typography.titleLarge, color = White, modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
+    androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        items(list, key = { it.savedAt }) { q ->
+            Column(Modifier.width(112.dp).clip(RoundedCornerShape(10.dp)).clickable(onClickLabel = "Bring back this queue") { onPick(q) }) {
+                Artwork(q.art?.let(android.net.Uri::parse), Modifier.size(112.dp), RoundedCornerShape(10.dp))
+                Spacer(Modifier.height(6.dp))
+                Text(q.title, style = MaterialTheme.typography.labelLarge, color = White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val at = java.util.Date(q.savedAt)
+                val time = if (android.text.format.DateUtils.isToday(q.savedAt)) java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(at)
+                else java.text.SimpleDateFormat("d MMM", java.util.Locale.getDefault()).format(at)
+                Text("${q.ids.size} songs · $time", style = MaterialTheme.typography.bodySmall, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

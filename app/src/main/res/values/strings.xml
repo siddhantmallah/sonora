@@ -6,6 +6,7 @@
     <string name="widget_cover_name">Radioly cover</string>
     <string name="widget_cover_desc">Album artwork with a play button.</string>
     <string name="downloads_channel">Downloads</string>
+    <string name="tile_sleep">Sleep timer</string>
     <string name="sc_lyrics">Lyrics</string>
     <string name="sc_lyrics_long">Lyrics of the song playing</string>
     <string name="sc_queue">Up next</string>

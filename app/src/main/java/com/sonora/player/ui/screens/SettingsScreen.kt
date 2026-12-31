@@ -384,6 +384,11 @@ fun SettingsScreen(vm: MainViewModel, actions: UiActions) {
                 }
             }
             row { IosToggleRow("Lyrics on the now-playing pill", L.drawable.lucide_ic_mic_vocal, IosColors.Pink, s.cardLyrics, subtitle = "The sung line under the title") { set.set(Keys.cardLyrics, it) } }
+            row {
+                IosRow("Quick settings tiles", L.drawable.lucide_ic_layout_grid, IosColors.Green, subtitle = "Play and Sleep timer in the pull-down shade") {
+                    com.sonora.player.tiles.Tiles.add(context) { com.sonora.player.ui.fluid.Island.say(context, it) }
+                }
+            }
             row { IosRow("Always-On screen", L.drawable.lucide_ic_clock, IosColors.Purple, subtitle = "Open it now") { com.sonora.player.ui.aod.AlwaysOnActivity.open(context) } }
             row {
                 IosRow("Use as screen saver", L.drawable.lucide_ic_moon, IosColors.Blue, subtitle = "Display → Screen saver → Radioly") {

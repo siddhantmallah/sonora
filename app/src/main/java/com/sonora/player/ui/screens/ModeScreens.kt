@@ -459,7 +459,7 @@ private fun AddSong(vm: MainViewModel, onDone: () -> Unit) {
                     Modifier.fillMaxWidth().clickable(enabled = !done, onClickLabel = "Play next") {
                         // After the ones already added and still waiting, so guests' songs play in the order they asked.
                         val last = state.queue.filter { it.index > state.currentIndex && it.mediaId in added }.maxOfOrNull { it.index }
-                        if (last != null) conn.insertItems(last + 1, listOf(f.item)) else conn.playNextItems(listOf(f.item))
+                        if (last != null) conn.insertItems(last + 1, listOf(f.item), byYou = true) else conn.playNextItems(listOf(f.item))
                         added = added + f.key
                     }.padding(horizontal = 24.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,

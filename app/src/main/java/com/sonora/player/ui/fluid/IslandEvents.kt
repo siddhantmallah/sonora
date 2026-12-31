@@ -49,6 +49,16 @@ fun IslandEvents(vm: MainViewModel) {
         else Island.show("Back online", L.drawable.lucide_ic_wifi)
     }
 
+    // A queue you'd put together was replaced or cleared: offer it back.
+    LaunchedEffect(Unit) {
+        vm.c.playerConnection.lost.collect { l ->
+            Island.show(
+                if (l.cleared) "Up next cleared" else "Your queue was replaced",
+                L.drawable.lucide_ic_history, action = "Undo" to { vm.bringBack(l.queue); Unit }, ms = 7000,
+            )
+        }
+    }
+
     val lastSleep = remember { longArrayOf(-1L) }
     LaunchedEffect(player.sleepEndsAt, player.sleepEndOfTrack, player.connected) {
         // Before the player connects its state is a blank default: a timer already running would look newly set.

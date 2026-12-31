@@ -20,6 +20,7 @@ import com.sonora.player.data.db.PlaylistSongEntity
 import com.sonora.player.data.db.PlaylistSummary
 import com.sonora.player.data.db.SongStatsEntity
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import com.sonora.player.youtube.YtIds
 import com.sonora.player.youtube.YtPage
 import com.sonora.player.youtube.YtSong
@@ -573,7 +574,7 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
                     com.sonora.player.ui.fluid.Island.say(c.app, mix.title)
                 } else if (fresh.isNotEmpty()) {
                     yt.remember(fresh)
-                    c.playerConnection.addItems(fresh.map { it.toMediaItem() })
+                    c.playerConnection.addItems(fresh.map { it.toMediaItem() }, byYou = false)
                 }
                 queued = upTo
             }
@@ -1322,6 +1323,29 @@ val queries = if (langs.isEmpty()) listOf(query) else langs.map { "$query $it" }
         c.playerConnection.playItems(songs.map { it.toMediaItem() }, index, shuffle)
     }
 
+    /** Brings back a queue that was replaced or cleared. */
+    fun bringBack(q: com.sonora.player.playback.PastQueue) = viewModelScope.launch {
+        c.library.ensureLoaded()
+        // Right after a cold start the details of online songs are still being read in.
+        if (q.ids.any { YtIds.isYouTube(it) }) kotlinx.coroutines.withTimeoutOrNull(3000) { yt.metaLoaded.first { it } }
+        val found = kotlinx.coroutines.withContext(Dispatchers.Default) {
+            com.sonora.player.playback.PastQueues.playable(q) { id, title ->
+                val songId = id.toLongOrNull()
+                val videoId = YtIds.videoId(id)
+                when {
+                    songId != null -> c.library.song(songId)?.takeIf { title.isEmpty() || it.title == title }?.toMediaItem()
+                    videoId != null -> yt.mediaItem(videoId)
+                    // Stations, episodes and opened files: the player looks these up itself.
+                    else -> androidx.media3.common.MediaItem.Builder().setMediaId(id).build()
+                }
+            }
+        }
+        if (found == null) {
+            c.pastQueues.forget(q)
+            com.sonora.player.ui.fluid.Island.say(c.app, "Those songs aren't on your phone any more")
+        } else c.playerConnection.bringBack(q, found.first, found.second, found.third)
+    }
+
     fun playNextYt(song: YtSong) { yt.remember(listOf(song)); c.playerConnection.playNextItems(listOf(song.toMediaItem())) }
     fun addToQueueYt(song: YtSong) { yt.remember(listOf(song)); c.playerConnection.addItems(listOf(song.toMediaItem())) }
 
@@ -1331,7 +1355,7 @@ val queries = if (langs.isEmpty()) listOf(query) else langs.map { "$query $it" }
         // Song radio, re-ranked for your taste (no slowed/8D re-uploads, jukeboxes or artists you keep skipping).
         val radio = runCatching { c.mixes.nextFor(listOf(song.videoId), setOf(song.mediaId), 30, mode = com.sonora.player.data.Recommender.Mode.SIMILAR) }
             .getOrDefault(emptyList())
-        c.playerConnection.addItems(radio.map { it.toMediaItem() })
+        c.playerConnection.addItems(radio.map { it.toMediaItem() }, byYou = false)
     }
 
     /**

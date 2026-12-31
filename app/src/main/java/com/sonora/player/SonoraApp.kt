@@ -62,6 +62,8 @@ class AppContainer(val app: Application) {
     val effects = AudioEffectsController(app, settings, scope)
     val output = AudioOutputMonitor(app)
     val queueStore = QueueStore(app)
+    /** Queues you replaced or cleared, to bring back. */
+    val pastQueues = com.sonora.player.playback.PastQueues(app, scope)
     val audioTap = com.sonora.player.playback.AudioTap()
     /** Live settings for Radioly's audio stage (Enhance, pre-amp, balance, mono). */
     val dsp = com.sonora.player.playback.DspParams()
@@ -125,7 +127,7 @@ class AppContainer(val app: Application) {
     }
 
     val scrobbler = com.sonora.player.playback.Scrobbler(http, settings)
-    val playerConnection = PlayerConnection(app)
+    val playerConnection = PlayerConnection(app, pastQueues)
 }
 
 val Context.container: AppContainer

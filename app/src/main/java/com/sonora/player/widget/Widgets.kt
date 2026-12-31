@@ -163,6 +163,10 @@ object WidgetBridge {
         CoverWidget().updateAll(app)
     }
 
+    /** What's playing, or what was when Radioly last ran: known at once, before [ensureRestored] has loaded the cover. */
+    fun lastTitle(context: Context): String? =
+        _state.value.title ?: context.applicationContext.getSharedPreferences("widget", Context.MODE_PRIVATE).getString("title", null)
+
     suspend fun ensureRestored(context: Context) {
         if (restored || _state.value.title != null) return
         restored = true
