@@ -31,6 +31,14 @@ data class YtSong(
     val artistNames: String get() = artists.joinToString(", ") { it.name }.ifBlank { "YouTube Music" }
     override val subtitle: String get() = listOfNotNull(artistNames, album?.name).joinToString(" • ")
     val mediaId: String get() = YtIds.mediaId(videoId)
+    val isUnavailable: Boolean get() = title == UNAVAILABLE
+
+    companion object {
+        private const val UNAVAILABLE = "Unavailable song"
+
+        /** Stands in for a song that YouTube no longer has a name for. */
+        fun unavailable(videoId: String) = YtSong(videoId, UNAVAILABLE, emptyList(), null, 0, null)
+    }
 }
 
 enum class YtKind { ALBUM, PLAYLIST, ARTIST, OTHER }

@@ -1166,7 +1166,12 @@ class PlaybackService : MediaLibraryService() {
         c.network.online.first { it }
         val songs = runCatching { c.youtube.songs(ids) }.getOrDefault(emptyList()).associateBy { it.mediaId }
         // The queue may have changed meanwhile, so each is looked for again.
-        nameless().forEach { i -> songs[player.getMediaItemAt(i).mediaId]?.let { player.replaceMediaItem(i, it.toMediaItem()) } }
+        nameless().forEach { i ->
+            val item = player.getMediaItemAt(i)
+            val song = songs[item.mediaId] ?: return@forEach
+            // A name that's still known beats "Unavailable song".
+            if (!song.isUnavailable || item.mediaMetadata.title.isNullOrEmpty()) player.replaceMediaItem(i, song.toMediaItem())
+        }
     }
 
     private fun resolve(item: MediaItem): MediaItem {
