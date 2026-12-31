@@ -8,6 +8,12 @@
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" tools:node="remove" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" tools:node="remove" />
 
+    <!-- Google Play keeps these two for apps that are alarm clocks first: here you allow exact alarms yourself, and the
+         ringing alarm shows as a notification. -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" tools:node="remove" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" tools:node="remove" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" tools:remove="android:maxSdkVersion" />
+
     <application>
         <receiver android:name=".data.InstallResultReceiver" tools:node="remove" />
         <receiver android:name=".data.UpdatedReceiver" tools:node="remove" />

@@ -14,6 +14,9 @@ object Commands {
     const val CAST_DLNA = "sonora.CAST_DLNA"
     /** Stop any casting (Google Cast or DLNA) and continue on the phone. */
     const val STOP_CAST = "sonora.STOP_CAST"
+    /** The music alarm: fades the player in over ARG_FADE_MS; 0 puts it back to full volume. */
+    const val WAKE_FADE = "sonora.WAKE_FADE"
+    const val ARG_FADE_MS = "fade_ms"
     const val ARG_NAME = "name"
     const val ARG_LOCATION = "location"
     const val ARG_AV = "av"

@@ -34,6 +34,7 @@ class SonoraApp : Application(), coil3.SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        container.alarms.schedule() // Android drops alarms when an app is force-stopped or restored to a new phone
         // Build Home's sky (shader + moon photo) in the background so opening Home never waits on it.
         Thread { com.sonora.player.ui.screens.preloadSky(this) }.apply { priority = Thread.MIN_PRIORITY }.start()
     }
@@ -64,6 +65,8 @@ class AppContainer(val app: Application) {
     val queueStore = QueueStore(app)
     /** Queues you replaced or cleared, to bring back. */
     val pastQueues = com.sonora.player.playback.PastQueues(app, scope)
+    /** The music alarm. */
+    val alarms = com.sonora.player.alarm.AlarmStore(app)
     val audioTap = com.sonora.player.playback.AudioTap()
     /** Live settings for Radioly's audio stage (Enhance, pre-amp, balance, mono). */
     val dsp = com.sonora.player.playback.DspParams()

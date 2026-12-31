@@ -89,6 +89,8 @@ class PlaybackService : MediaLibraryService() {
 
     private var playCountJob: Job? = null
     private var sleepJob: Job? = null
+    /** The music alarm fading in. */
+    private var wakeJob: Job? = null
     private var sleepEndsAt = 0L
     private var sleepEndOfTrack = false
     private var extras = Bundle()
@@ -196,7 +198,7 @@ class PlaybackService : MediaLibraryService() {
             settings = { c.settings.state.value },
             blocked = {
                 // "End of track" sleep must let the song actually end: a mix would jump past it.
-                sleepJob?.isActive == true || sleepEndOfTrack || com.sonora.player.cast.CastState.target.value != null ||
+                sleepJob?.isActive == true || wakeJob?.isActive == true || sleepEndOfTrack || com.sonora.player.cast.CastState.target.value != null ||
                     (c.settings.state.value.bitPerfectUsb && c.dsp.usbOutput)
             },
             makeDeck = ::makeDeck,
@@ -237,6 +239,10 @@ class PlaybackService : MediaLibraryService() {
                 mainHandler.removeCallbacks(othersCheck)
                 othersStrikes = 0
                 othersBaseline = othersMediaPlaying()
+                // Pausing the music of a ringing alarm (lock screen, headphones, watch) stops the alarm.
+                if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST && com.sonora.player.alarm.Ringing.state.value?.tone == false) {
+                    com.sonora.player.alarm.AlarmService.tell(this@PlaybackService, com.sonora.player.alarm.AlarmService.STOP)
+                }
                 if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM && sleepEndOfTrack) {
                     player.pauseAtEndOfMediaItems = false
                     sleepEndOfTrack = false
@@ -1073,6 +1079,24 @@ class PlaybackService : MediaLibraryService() {
         publishExtras()
     }
 
+    /** Fades in over [ms] of actual playing, so a station that's slow to connect doesn't use the fade up in silence. */
+    private fun wakeFade(ms: Long) {
+        wakeJob?.cancel()
+        wakeJob = null
+        if (ms <= 0) { player.volume = 1f; return }
+        startSleep(0L, false) // last night's timer mustn't stop the alarm
+        player.volume = com.sonora.player.alarm.Alarm.gain(0f)
+        wakeJob = scope.launch {
+            var done = 0L
+            while (done < ms) {
+                player.volume = com.sonora.player.alarm.Alarm.gain(done.toFloat() / ms)
+                delay(200)
+                if (player.isPlaying) done += 200
+            }
+            player.volume = 1f
+        }
+    }
+
     // ---------------------------------------------------------------- queue persistence
 
     private fun saveQueue() {
@@ -1166,6 +1190,7 @@ class PlaybackService : MediaLibraryService() {
                     // Routing audio and casting to an address are Radioly's own: other apps that connect to the
                     // session (Android Auto, watches, the system's media controls) get playback controls only.
                     if (controller.packageName == packageName) {
+                        add(SessionCommand(Commands.WAKE_FADE, Bundle.EMPTY))
                         add(SessionCommand(Commands.SET_OUTPUT, Bundle.EMPTY))
                         add(SessionCommand(Commands.CAST_DLNA, Bundle.EMPTY))
                         add(SessionCommand(Commands.STOP_CAST, Bundle.EMPTY))
@@ -1193,6 +1218,7 @@ class PlaybackService : MediaLibraryService() {
                     if (add > 0) extendSleep(add)
                     else setSleepTimer(args.getInt(Commands.ARG_MINUTES, 0), args.getBoolean(Commands.ARG_END_OF_TRACK, false))
                 }
+                Commands.WAKE_FADE -> wakeFade(args.getLong(Commands.ARG_FADE_MS, 0L))
                 Commands.SET_OUTPUT -> {
                     // Route Radioly's audio to a specific output (-1 = let Android decide).
                     val id = args.getInt(Commands.ARG_DEVICE_ID, -1)

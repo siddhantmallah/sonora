@@ -417,6 +417,37 @@ class PlayerConnection(private val context: Context, private val past: PastQueue
         }
     }
 
+    /** The music alarm: plays [items] on repeat, from nearly silent up to full over [fadeMs]. */
+    fun wake(items: List<MediaItem>, fadeMs: Long) {
+        playSeq++
+        withController { c ->
+            keepQueue(items.map { it.mediaId })
+            // The volume goes down first, then the music starts.
+            wakeFade(c, fadeMs).addListener({
+                c.shuffleModeEnabled = false
+                c.repeatMode = Player.REPEAT_MODE_ALL
+                c.setMediaItems(items, 0, 0)
+                c.prepare()
+                c.play()
+            }, ContextCompat.getMainExecutor(context))
+        }
+    }
+
+    /** Still silent after [wake]: ask once more. */
+    fun nudge() = withController {
+        if (it.playbackState == Player.STATE_BUFFERING && it.playWhenReady) return@withController // on its way
+        if (it.playbackState == Player.STATE_IDLE) it.prepare()
+        it.play()
+    }
+
+    /** Back to full volume, after [wake]. */
+    fun endWake() = withController { wakeFade(it, 0) }
+
+    private fun wakeFade(c: MediaController, ms: Long) =
+        c.sendCustomCommand(SessionCommand(Commands.WAKE_FADE, Bundle.EMPTY), Bundle().apply { putLong(Commands.ARG_FADE_MS, ms) })
+
+    fun setRepeat(mode: Int) = withController { it.repeatMode = mode }
+
     fun toggleShuffle() = withController { it.shuffleModeEnabled = !it.shuffleModeEnabled }
     fun cycleRepeat() = withController {
         it.repeatMode = when (it.repeatMode) {

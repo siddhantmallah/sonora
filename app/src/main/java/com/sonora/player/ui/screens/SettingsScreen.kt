@@ -385,6 +385,14 @@ fun SettingsScreen(vm: MainViewModel, actions: UiActions) {
             }
             row { IosToggleRow("Lyrics on the now-playing pill", L.drawable.lucide_ic_mic_vocal, IosColors.Pink, s.cardLyrics, subtitle = "The sung line under the title") { set.set(Keys.cardLyrics, it) } }
             row {
+                val alarm by vm.c.alarms.alarm.collectAsStateWithLifecycle()
+                IosRow(
+                    "Music alarm", L.drawable.lucide_ic_alarm_clock, IosColors.Orange,
+                    subtitle = if (alarm.on) com.sonora.player.alarm.Alarm.daysLine(alarm.days) + " · " + alarm.sound?.name.orEmpty() else "Wake up to a playlist or station",
+                    detail = if (alarm.on) alarmTime(context, alarm.hour, alarm.minute) else "Off",
+                ) { actions.alarm() }
+            }
+            row {
                 IosRow("Quick settings tiles", L.drawable.lucide_ic_layout_grid, IosColors.Green, subtitle = "Play and Sleep timer in the pull-down shade") {
                     com.sonora.player.tiles.Tiles.add(context) { com.sonora.player.ui.fluid.Island.say(context, it) }
                 }

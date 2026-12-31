@@ -399,6 +399,8 @@ object Routes {
     const val CONNECTIONS = "connections"
     /** Bring in a playlist from another app by link, or from a file. */
     const val IMPORT = "import"
+    /** The music alarm. */
+    const val ALARM = "alarm"
     /** Edit the tags of a song on the phone ("song") or of all an album's songs ("album"). */
     const val TAGS = "tags/{kind}/{id}"
     const val DRIVE = "drive"
@@ -478,6 +480,7 @@ class UiActions(
         }
     }
     fun importPlaylist() = nav.navigate(Routes.IMPORT) { launchSingleTop = true }
+    fun alarm() = nav.navigate(Routes.ALARM) { launchSingleTop = true }
     fun drive() = nav.navigate(Routes.DRIVE)
     /** A mode's own screen; single-top so picking it twice doesn't stack two. */
     fun modeStage(m: com.sonora.player.ui.screens.HomeMode) = nav.navigate("mode/${m.name}") { launchSingleTop = true }
@@ -530,7 +533,7 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
     val autoDriveOn = vm.settings.collectAsStateWithLifecycle().value.autoDrive
     val playingNow = vm.player.collectAsStateWithLifecycle().value.isPlaying
     // Home's sky runs up behind the status bar.
-    val edgeToEdge = immersive || currentRoute == Routes.HOME || currentRoute == Routes.SEARCH || currentRoute == Routes.LIBRARY || currentRoute == Routes.SETTINGS || currentRoute == Routes.EQUALIZER || currentRoute == Routes.CONNECTIONS || currentRoute == Routes.IMPORT || currentRoute == Routes.TAGS || currentRoute == Routes.LIKED || currentRoute == Routes.DOWNLOADS || currentRoute == Routes.REPLAY || currentRoute == Routes.RECAP || currentRoute == Routes.YOUR_ARTISTS || currentRoute in heroRoutes
+    val edgeToEdge = immersive || currentRoute == Routes.HOME || currentRoute == Routes.SEARCH || currentRoute == Routes.LIBRARY || currentRoute == Routes.SETTINGS || currentRoute == Routes.EQUALIZER || currentRoute == Routes.CONNECTIONS || currentRoute == Routes.IMPORT || currentRoute == Routes.ALARM || currentRoute == Routes.TAGS || currentRoute == Routes.LIKED || currentRoute == Routes.DOWNLOADS || currentRoute == Routes.REPLAY || currentRoute == Routes.RECAP || currentRoute == Routes.YOUR_ARTISTS || currentRoute in heroRoutes
     val player by vm.player.collectAsStateWithLifecycle()
     val hasPermission by vm.hasPermission.collectAsStateWithLifecycle()
     val favorites by vm.favorites.collectAsStateWithLifecycle()
@@ -610,6 +613,10 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
         showPlayer = false
         actions.drive()
     }
+    // Opening the app while the alarm rings: its screen, in case notifications are off.
+    val ringing by com.sonora.player.alarm.Ringing.state.collectAsStateWithLifecycle()
+    val alarmContext = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(ringing != null) { if (ringing != null) com.sonora.player.alarm.AlarmActivity.open(alarmContext) }
     val deepLink by DeepLink.target.collectAsStateWithLifecycle()
     val appContext = androidx.compose.ui.platform.LocalContext.current
     // Recent searches are read in the background now, so the Search tab doesn't read them on the main thread.
@@ -618,7 +625,7 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
         val target = deepLink ?: return@LaunchedEffect
         // Pages need the navigation graph, which isn't set until the NavHost is first laid out (and not at all
         // before music access is allowed): navigating sooner throws. Wait for it; this runs again once it's there.
-        if (currentRoute == null && target in setOf("album", "foryou", "search", "liked", "import")) return@LaunchedEffect
+        if (currentRoute == null && target in setOf("album", "foryou", "search", "liked", "import", "alarm")) return@LaunchedEffect
         when (target) {
             // The player handles these itself once it's open. On a cold start the music is still being restored
             // (nothing loaded yet): give it a moment (this runs again, and returns above, once it's there) before
@@ -635,6 +642,7 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
             "liked" -> { showPlayer = false; actions.liked() }
             // Already there: opening it again would close the old page, which clears the result it is showing.
             "import" -> { showPlayer = false; if (currentRoute != Routes.IMPORT) actions.importPlaylist() }
+            "alarm" -> { showPlayer = false; actions.alarm() }
             "aod" -> com.sonora.player.ui.aod.AlwaysOnActivity.open(appContext)
             "shuffle" -> { vm.shuffleAll(); showPlayer = true }
         }
@@ -924,6 +932,7 @@ private fun AppNavHost(nav: NavHostController, actions: UiActions, modifier: Mod
             val ids = remember(id) { if (whole) vm.albums.value.firstOrNull { a -> a.id == id }?.songs?.map { s -> s.id }.orEmpty() else listOf(id) }
             com.sonora.player.ui.screens.TagScreen(vm, actions, ids, whole)
         }
+        page(Routes.ALARM) { com.sonora.player.ui.screens.AlarmScreen(vm, actions) }
         page(Routes.CONNECTIONS) { com.sonora.player.ui.screens.ConnectionsScreen(vm, actions) }
         page(Routes.DRIVE) { com.sonora.player.ui.drive.DriveScreen(vm, actions) }
         page(Routes.DJ) { com.sonora.player.ui.dj.DjScreen(vm, actions) }
