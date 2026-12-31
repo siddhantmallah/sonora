@@ -7,6 +7,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import com.sonora.player.ui.fluid.LiquidRefresh
 import com.sonora.player.ui.fluid.flowItem
 import com.sonora.player.ui.fluid.breathe
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.border
@@ -246,6 +247,9 @@ private fun HomeBody(vm: MainViewModel, actions: UiActions, mode: HomeMode?) {
         // Heights of the first rows under the sky, remembered as they scroll past, so the sky's tint can be carried
         // down to where the hero ends even after it has left the screen.
         val rowHeights = remember { IntArray(8) }
+        // Where the greeting and the weather line end; the "New in…" bubble goes below them.
+        var greetingBottom by remember { mutableStateOf(190.dp) }
+        val wideScreen = androidx.compose.ui.platform.LocalConfiguration.current.let { it.screenWidthDp > it.screenHeightDp }
         LazyColumn(
             // Flinging stretches the rows apart a little, like liquid, and they spring back together.
             Modifier.fillMaxSize().nestedScroll(jelly.connection).drawBehind {
@@ -283,6 +287,7 @@ private fun HomeBody(vm: MainViewModel, actions: UiActions, mode: HomeMode?) {
                         com.sonora.player.youtube.hiResThumb(u.toString(), 1080)?.let(android.net.Uri::parse) ?: u
                     },
                     onDj = if (djOn) actions::dj else null,
+                    onGreetingBottom = { greetingBottom = it },
                     onLeaveMode = { vm.setHomeMode(null) },
                     onMode = { m, skyLabel, skyQuery ->
                         // Tapping the mode that's on opens its screen again (Sky has none: it leaves).
@@ -518,8 +523,9 @@ private fun HomeBody(vm: MainViewModel, actions: UiActions, mode: HomeMode?) {
             androidx.compose.runtime.derivedStateOf { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset < 600 }
         }
         val scrim by androidx.compose.animation.core.animateFloatAsState(if (overSky) 0f else 0.96f, label = "statusScrim")
-        // Just updated: a bubble flows out of the edge, over the sky, offering what's new.
-        val bubbleY = 100.dp
+        // Just updated: a bubble flows out of the edge, over the sky, offering what's new. It sits under the greeting,
+        // clear of the weather line; held sideways there's no room there, and the lines are too short to reach it.
+        val bubbleY = if (wideScreen) 100.dp else greetingBottom
         val screenH = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
         run {
             EdgeBubble(

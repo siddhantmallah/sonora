@@ -1,5 +1,6 @@
 package com.sonora.player.ui.screens
 
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.animation.togetherWith
@@ -530,6 +531,8 @@ fun SkyBanner(
     nowArt: Uri? = null,
     /** Opens the DJ decks (null: DJ mode is off). */
     onDj: (() -> Unit)? = null,
+    /** How far down the screen the greeting, date and weather reach, so nothing is laid over them. */
+    onGreetingBottom: (androidx.compose.ui.unit.Dp) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val realNow by produceState(System.currentTimeMillis()) {
@@ -671,7 +674,12 @@ fun SkyBanner(
         Column(Modifier.fillMaxSize().padding(top = topInset + 14.dp, bottom = if (wide) 14.dp else 18.dp)) {
             // ---- The greeting (or the mode that's on) and your name in big colourful type;
             // the time and date, then the weather, in small lines under it.
-            Row(Modifier.padding(start = 20.dp, end = 16.dp), verticalAlignment = Alignment.Top) {
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            Row(
+                Modifier.onSizeChanged { onGreetingBottom(topInset + 14.dp + with(density) { it.height.toDp() }) }
+                    .padding(start = 20.dp, end = 16.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
                 Column(Modifier.weight(1f)) {
                     if (themed != null) Text(
                         "${themed.label} mode", color = Color.White, maxLines = 1,
@@ -695,7 +703,7 @@ fun SkyBanner(
                             (if (previewSteps > 0) "Preview " else "") + DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(now)),
                             java.text.SimpleDateFormat("EEEE, d MMMM", java.util.Locale.getDefault()).format(Date(now)),
                         ).joinToString(" · "),
-                        color = Color.White.copy(alpha = 0.88f), style = MaterialTheme.typography.bodySmall.copy(shadow = SkyTextShadow),
+                        color = Color.White, style = MaterialTheme.typography.bodySmall.copy(shadow = SkySmallShadow), fontWeight = FontWeight.SemiBold,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(Modifier.height(4.dp))
@@ -709,7 +717,7 @@ fun SkyBanner(
                                 weather.place?.substringBefore(','),
                                 weather.aqi?.let { "air ${aqiLabel(it).lowercase()}" },
                             ).joinToString(" · "),
-                            color = Color.White, style = MaterialTheme.typography.labelLarge.copy(shadow = SkyTextShadow), fontWeight = FontWeight.SemiBold,
+                            color = Color.White, style = MaterialTheme.typography.labelLarge.copy(shadow = SkySmallShadow), fontWeight = FontWeight.SemiBold,
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                     } else if (!hasLocation) Text(
@@ -892,3 +900,6 @@ private fun PhaseGlyph(phase: Phase, cloudy: Boolean, modifier: Modifier) {
 
 /** A faint shadow under the sky's white text, like iOS weather. */
 private val SkyTextShadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.28f), androidx.compose.ui.geometry.Offset(0f, 1.5f), 6f)
+
+/** The small lines (date, weather) can sit right beside the sun, so they get a deeper, wider shadow. */
+private val SkySmallShadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.55f), androidx.compose.ui.geometry.Offset(0f, 1f), 14f)
