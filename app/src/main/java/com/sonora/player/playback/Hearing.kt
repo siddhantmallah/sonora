@@ -35,6 +35,16 @@ object SafeListening {
     /** [attenuation]: how far below the top the volume is, in dB (0 or less). */
     fun level(attenuation: Float): Float = TOP_DB + attenuation.coerceIn(-100f, 0f)
 
+    /**
+     * How far below the top volume step [vol] of [top] is, in dB. [curve] is what Android says, used unless it claims
+     * full loudness below the top: that means the headphones set their own volume and Android doesn't know it.
+     */
+    fun attenuation(vol: Int, top: Int, curve: Float?): Float = when {
+        vol >= top -> 0f
+        curve != null && curve.isFinite() && curve < -0.5f -> curve
+        else -> -50f * (1f - vol.toFloat() / top.coerceAtLeast(1))
+    }
+
     /** The share of a week's safe amount that [seconds] at [db] uses. */
     fun dose(db: Float, seconds: Float): Float = if (db < 60f) 0f else seconds * 2f.pow((db - SAFE_DB) / 3f) / WEEK_SECONDS
 
@@ -53,16 +63,17 @@ class Hearing(private val context: Context) {
     /** [seconds] more were played on this phone to [output]. */
     fun add(seconds: Float, output: OutputType, warn: Boolean) {
         val device = when (output) {
-            OutputType.BLUETOOTH -> AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
-            OutputType.WIRED -> AudioDeviceInfo.TYPE_WIRED_HEADPHONES
+            // Most Bluetooth headphones set their own volume, and Android then answers "full" for them at every step:
+            // the wired curve says what the step you chose means.
+            OutputType.BLUETOOTH, OutputType.WIRED -> AudioDeviceInfo.TYPE_WIRED_HEADPHONES
             OutputType.USB -> AudioDeviceInfo.TYPE_USB_HEADSET
             else -> return // Not at your ears.
         }
         val vol = am.getStreamVolume(AudioManager.STREAM_MUSIC)
         if (vol <= 0) return
         val top = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-        val down = (if (Build.VERSION.SDK_INT >= 28) runCatching { am.getStreamVolumeDb(AudioManager.STREAM_MUSIC, vol, device) }.getOrNull() else null)
-            ?.takeIf { it.isFinite() } ?: (-50f * (1f - vol.toFloat() / top))
+        val curve = if (Build.VERSION.SDK_INT >= 28) runCatching { am.getStreamVolumeDb(AudioManager.STREAM_MUSIC, vol, device) }.getOrNull() else null
+        val down = SafeListening.attenuation(vol, top, curve)
         val today = LocalDate.now()
         val cur = _days.value[today] ?: HearingDay()
         val next = HearingDay(cur.minutes + seconds / 60f, cur.dose + SafeListening.dose(SafeListening.level(down), seconds))
@@ -104,7 +115,7 @@ class Hearing(private val context: Context) {
     }.toMap()
 
     private companion object {
-        const val KEY = "days"
+        const val KEY = "listening"
         const val WARNED = "warned"
         const val CHANNEL = "radioly_hearing"
         const val ID = 7100

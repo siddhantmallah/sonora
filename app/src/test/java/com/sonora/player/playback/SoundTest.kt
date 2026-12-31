@@ -2,6 +2,7 @@ package com.sonora.player.playback
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 
@@ -31,6 +32,18 @@ class SoundTest {
         assertEquals(1f, SafeListening.dose(80f, 40 * 3600f), 0.001f)
         assertEquals(1f, SafeListening.dose(83f, 20 * 3600f), 0.001f)
         assertEquals(0f, SafeListening.dose(45f, 3600f), 0f)
+    }
+
+    @Test
+    fun fullLoudnessBelowTheTopIsNotBelieved() {
+        // Bluetooth headphones with their own volume: Android says 0 dB at every step.
+        assertEquals(-23.3f, SafeListening.attenuation(8, 15, 0f), 0.1f)
+        assertEquals(-23.3f, SafeListening.attenuation(8, 15, null), 0.1f)
+        assertEquals(-18f, SafeListening.attenuation(8, 15, -18f), 0f)
+        assertEquals(0f, SafeListening.attenuation(15, 15, 0f), 0f)
+        // An hour at about half volume is a small part of the week, not most of it.
+        val hour = SafeListening.dose(SafeListening.level(SafeListening.attenuation(8, 15, 0f)), 3600f)
+        assertTrue(hour < 0.03f)
     }
 
     @Test

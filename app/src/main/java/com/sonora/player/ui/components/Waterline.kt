@@ -144,10 +144,17 @@ fun WaterlineTabs(
     val currentFollow by androidx.compose.runtime.rememberUpdatedState(follow)
     if (follow != null) LaunchedEffect(size, cell) {
         if (cell <= 0f) return@LaunchedEffect
+        var led = false
         androidx.compose.runtime.snapshotFlow { currentFollow?.invoke() ?: Float.NaN }.collect { pos ->
-            if (pos.isNaN() || dragX != null) return@collect
-            val f = pos - kotlin.math.floor(pos)
-            if (f < 0.004f || f > 0.996f) return@collect
+            if (dragX != null) return@collect
+            val f = if (pos.isNaN()) 0f else pos - kotlin.math.floor(pos)
+            if (f < 0.004f || f > 0.996f) {
+                // The swipe is over, or a page opened in the middle of it: rest on the selected tab, not where the
+                // last frame of the swipe left the drop.
+                if (led) { led = false; snap++ }
+                return@collect
+            }
+            led = true
             val i0 = kotlin.math.floor(pos).toInt().coerceIn(0, tabs.lastIndex)
             val i1 = (i0 + 1).coerceAtMost(tabs.lastIndex)
             water.follow(centerOf(i0) + (centerOf(i1) - centerOf(i0)) * f)

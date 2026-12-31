@@ -1,0 +1,8 @@
+• Music alarm: wake up to a playlist or station that fades in
+• SoundCloud search and playback
+• New releases from artists you follow
+• Lyrics in Latin letters, and a line-by-line timing editor
+• Share cards for songs, albums and lyrics
+• Arrange Home, find duplicates, past queues, quick settings tiles
+• A sound for each headphone, and a listening volume check
+• First version for Android TV

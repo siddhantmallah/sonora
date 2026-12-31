@@ -18,6 +18,26 @@ object WhatsNew {
 
     private val playReleases: List<Release> = listOf(
         Release(
+            "1.11.0", "31 Dec 2026", "Wake up to music, and arrange Home",
+            new = listOf(
+                Item("Music alarm", "Settings › Music alarm wakes you to your liked songs, a playlist or a station, fading in slowly. Choose the days, how long the fade takes and how loud it gets."),
+                Item("Lyrics in Latin letters", "Hindi, Punjabi and other Indian lyrics can be shown the way they sound, line by line."),
+                Item("Fix the timing of lyrics", "From a song's lyrics, tap Adjust timing, then Line by line, and tap Mark as each line is sung."),
+                Item("Share cards", "Turn a song, an album or up to five lines of lyrics into a picture in the cover's colour, and send it anywhere."),
+                Item("Arrange Home", "Settings › Arrange Home lets you drag its sections into your own order and switch off the ones you don't want."),
+                Item("A sound for each headphone", "Radioly can remember the equalizer, effects and balance for each headphone and speaker. Turn it on at the bottom of the equalizer."),
+                Item("Listening volume", "See how loud your week was on headphones, with a notice when it's more than is good for your ears."),
+                Item("Past queues", "Started something else by mistake? The last five queues are kept behind the clock button in Up next."),
+                Item("Find duplicates", "Settings › Find duplicates shows songs stored more than once and removes the extra copies."),
+                Item("Quick settings tiles", "Play and Sleep timer, in the pull-down shade. Add them from Settings."),
+            ),
+            fixed = listOf(
+                Item("Your queue", "Stations and episodes stay in it after Radioly closes."),
+                Item("Songs from other apps", "A song opened from a file manager shows its title, and one from your library its lyrics too."),
+                Item("Small things", "The date and weather on Home are easier to read, and the What's new bubble no longer covers them."),
+            ),
+        ),
+        Release(
             "1.10.1", "30 Dec 2026", "New mode pages, and a crash fixed",
             new = listOf(
                 Item("New pages for six modes", "Gym is a timer that fills the screen and drains as you work. Office shows when you'll finish, with your focus sessions and breaks. Party puts the cover and the next songs up large, and lets anyone add a song. Chill is only the picture. Love is the lyrics, line by line. Sleep is a dim clock and a line you drag to set when the music stops."),
@@ -101,6 +121,29 @@ object WhatsNew {
     )
 
     private val fullReleases: List<Release> = listOf(
+        Release(
+            "1.11.0", "31 Dec 2026", "Wake up to music, and SoundCloud",
+            new = listOf(
+                Item("Music alarm", "Settings › Music alarm wakes you to your liked songs, a playlist or a station, fading in slowly. Choose the days, how long the fade takes and how loud it gets."),
+                Item("SoundCloud", "Search has a SoundCloud tab, and its songs play like any other. They can't be downloaded or cast, and some are only 30-second previews."),
+                Item("New from your artists", "Albums and singles from the last two months by the artists you've hearted, on Home."),
+                Item("Lyrics in Latin letters", "Hindi, Punjabi and other Indian lyrics can be shown the way they sound, line by line."),
+                Item("Fix the timing of lyrics", "From a song's lyrics, tap Adjust timing, then Line by line, and tap Mark as each line is sung."),
+                Item("Share cards", "Turn a song, an album or up to five lines of lyrics into a picture in the cover's colour, and send it anywhere."),
+                Item("Arrange Home", "Settings › Arrange Home lets you drag its sections into your own order and switch off the ones you don't want."),
+                Item("A sound for each headphone", "Radioly can remember the equalizer, effects and balance for each headphone and speaker. Turn it on at the bottom of the equalizer."),
+                Item("Listening volume", "See how loud your week was on headphones, with a notice when it's more than is good for your ears."),
+                Item("Past queues", "Started something else by mistake? The last five queues are kept behind the clock button in Up next."),
+                Item("Find duplicates", "Settings › Find duplicates shows songs stored more than once and removes the extra copies."),
+                Item("Quick settings tiles", "Play and Sleep timer, in the pull-down shade. Add them from Settings."),
+                Item("Android TV", "Radioly now also opens on Android TV and Google TV, with a home, search and player made for the remote. This is its first version."),
+            ),
+            fixed = listOf(
+                Item("Your queue", "Stations, episodes and online songs stay in it after Radioly closes."),
+                Item("Songs from other apps", "A song opened from a file manager shows its title, and one from your library its lyrics too."),
+                Item("Small things", "The date and weather on Home are easier to read, and the What's new bubble no longer covers them."),
+            ),
+        ),
         Release(
             "1.10.1", "30 Dec 2026", "New mode pages, and a crash fixed",
             new = listOf(

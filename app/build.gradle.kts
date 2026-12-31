@@ -15,8 +15,8 @@ android {
         applicationId = "com.sonora.player"
         minSdk = 26
         targetSdk = 36
-        versionCode = 38
-        versionName = "1.10.1"
+        versionCode = 39
+        versionName = "1.11.0"
         // Service keys built into the app, read from secrets.properties (kept out of Git). Users never enter them.
         val secrets = Properties().apply {
             val f = rootProject.file("secrets.properties")
@@ -158,7 +158,14 @@ kotlin {
 // nearly the whole app. The code generator has once "succeeded" with no output, which the build cache then reused. This
 // check has no outputs of its own, so it runs in every build, cached or not.
 androidComponents {
+    // The microphone is only for "Identify a song": a build that doesn't offer it doesn't ask for the permission either.
+    val services = providers.gradleProperty("radioly.services").getOrElse(
+        Properties().apply { rootProject.file("secrets.properties").let { f -> if (f.exists()) f.inputStream().use { load(it) } } }
+            .getProperty("radioly.services", ""),
+    ).split(',').map { it.trim() }
     onVariants { variant ->
+        if (variant.flavorName == "fdroid" || "identify" !in services)
+            variant.sources.manifests.addStaticManifestFile("src/noidentify/AndroidManifest.xml")
         val name = variant.name.replaceFirstChar { it.uppercase() }
         val generated = layout.buildDirectory.dir("generated/ksp/${variant.name}/kotlin")
         val check = tasks.register("check${name}Database") {

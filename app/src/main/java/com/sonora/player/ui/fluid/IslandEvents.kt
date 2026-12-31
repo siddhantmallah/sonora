@@ -36,7 +36,11 @@ fun IslandEvents(vm: MainViewModel) {
                 } else Island.show("$name connected", L.drawable.lucide_ic_headphones)
             }
             isPersonal(before) && !isPersonal(output.type) ->
-                Island.show(if (vm.player.value.isPlaying) "Playing on the phone speaker" else "Headphones disconnected", L.drawable.lucide_ic_speaker)
+                Island.show(when {
+                    vm.player.value.isPlaying -> "Playing on the phone speaker"
+                    output.deviceName != null -> "Switched to the phone speaker" // Chosen in the output list; they're still connected.
+                    else -> "Headphones disconnected"
+                }, L.drawable.lucide_ic_speaker)
         }
     }
 
