@@ -21,6 +21,8 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.preferredFrameRate
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -32,7 +34,6 @@ import kotlinx.coroutines.flow.map
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
@@ -1778,9 +1779,13 @@ private fun androidx.compose.foundation.layout.BoxScope.QueueSheet(vm: MainViewM
 
     // Scrollable: sideways (or with large text) the header alone can be taller than the screen, which left the
     // up-next list no room at all. The list keeps its own bounded height inside.
-    GlassSheet(haze, onDismiss) {
+    val viewport = remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    // Heights of what stands above the list: heading, playing song, buttons, past queues, earlier.
+    val above = remember { mutableStateListOf(0, 0, 0, 0, 0) }
+    fun part(i: Int) = Modifier.onSizeChanged { above[i] = it.height }
+    GlassSheet(haze, onDismiss, viewport = viewport) {
         // ---- "Up next" in big type with a cut, and how many songs are waiting.
-        Row(Modifier.padding(bottom = 14.dp), verticalAlignment = Alignment.Bottom) {
+        Row(part(0).padding(bottom = 14.dp), verticalAlignment = Alignment.Bottom) {
             com.sonora.player.ui.screens.BigTitle("Up next", Modifier.weight(1f, fill = false), size = 48f, color = White)
             Spacer(Modifier.width(12.dp))
             Text(
@@ -1789,7 +1794,7 @@ private fun androidx.compose.foundation.layout.BoxScope.QueueSheet(vm: MainViewM
             )
         }
         // ---- The song that's playing, big, like Home's cards.
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(part(1), verticalAlignment = Alignment.CenterVertically) {
             Artwork(
                 state.artUri,
                 Modifier.size(96.dp).graphicsLayer { shadowElevation = 14.dp.toPx(); shape = RoundedCornerShape(14.dp); clip = true },
@@ -1806,8 +1811,7 @@ private fun androidx.compose.foundation.layout.BoxScope.QueueSheet(vm: MainViewM
                 Text(state.artist, style = MaterialTheme.typography.bodyMedium, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        Spacer(Modifier.height(14.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(part(2).padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 Modifier.height(38.dp).clip(RoundedCornerShape(50)).background(White).clickable { conn.clearUpcoming() }.padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1836,10 +1840,10 @@ private fun androidx.compose.foundation.layout.BoxScope.QueueSheet(vm: MainViewM
                 contentAlignment = Alignment.Center,
             ) { LIcon(L.drawable.lucide_ic_history, "Past queues", tint = White.copy(alpha = if (showPast) 1f else 0.85f), size = 16.dp) }
         }
-        if (showPast && pastQueues.isNotEmpty()) PastQueuesRow(pastQueues, dim) { showPast = false; vm.bringBack(it) }
+        Column(part(3)) { if (showPast && pastQueues.isNotEmpty()) PastQueuesRow(pastQueues, dim) { showPast = false; vm.bringBack(it) } }
 
         // ---- Earlier: what already played, as a row of small cards (tap to go back to one).
-        if (earlier.isNotEmpty()) {
+        Column(part(4)) { if (earlier.isNotEmpty()) {
             Text("Earlier", style = MaterialTheme.typography.titleLarge, color = White, modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
             androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 itemsIndexed(earlier, key = { _, e -> "e-${e.index}-${e.mediaId}" }) { _, e ->
@@ -1850,7 +1854,7 @@ private fun androidx.compose.foundation.layout.BoxScope.QueueSheet(vm: MainViewM
                     }
                 }
             }
-        }
+        } }
 
         // ---- Up next: each song a strip in its cover's colour, numbered big (drag to reorder, ✕ to remove).
         Spacer(Modifier.height(20.dp))
@@ -1860,7 +1864,16 @@ private fun androidx.compose.foundation.layout.BoxScope.QueueSheet(vm: MainViewM
                 style = MaterialTheme.typography.bodyMedium, color = dim, modifier = Modifier.padding(bottom = 8.dp),
             )
         } else {
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 440.dp)) {
+            LazyColumn(
+                Modifier.fillMaxWidth().layout { m, cons ->
+                    val h = queueListHeight(
+                        rows = upcoming * QueueRowH.roundToPx(), usual = 440.dp.roundToPx(), viewport = viewport.intValue,
+                        above = above, gaps = listOf(0, 0, 14, 20, 20, 20).map { it.dp.roundToPx() }, bottom = 20.dp.roundToPx(), air = 6.dp.roundToPx(),
+                    )
+                    val p = m.measure(cons.copy(minHeight = 0, maxHeight = h))
+                    layout(p.width, p.height) { p.place(0, 0) }
+                },
+            ) {
                 items(upcoming, key = { i -> queue[currentPos + 1 + i].let { "${it.index}-${it.mediaId}" } }) { i ->
                     val pos = currentPos + 1 + i
                     val entry = queue[pos]
@@ -1915,6 +1928,24 @@ private fun PastQueuesRow(list: List<com.sonora.player.playback.PastQueue>, dim:
             }
         }
     }
+}
+
+/**
+ * How tall the Up next list is, in px. Usually [usual], but the sheet scrolls by whatever doesn't fit, and it should
+ * come to rest at the top of a part [above] the list, not halfway through one. So the list grows a little until it
+ * does, or shrinks when there aren't enough [rows]. [gaps] is the space at the top of each part, the list's own last.
+ */
+internal fun queueListHeight(rows: Int, usual: Int, viewport: Int, above: List<Int>, gaps: List<Int>, bottom: Int, air: Int): Int {
+    val natural = minOf(rows, usual)
+    val over = above.sum() + gaps.last() + natural + bottom - viewport
+    if (viewport <= 0 || over <= 0) return natural
+    var top = 0
+    val stops = listOf(0) + (1..above.size).mapNotNull { i ->
+        top += above[i - 1]
+        if (i < above.size && above[i] == 0) null else (top + gaps[i] - air).coerceAtLeast(0)
+    }
+    val longer = stops.firstOrNull { it >= over }?.let { natural + it - over } ?: return natural
+    return if (longer <= rows) longer else natural - (over - stops.last { it <= over })
 }
 
 /** Height of one Up next row: a 64 dp strip and the gap under it. */

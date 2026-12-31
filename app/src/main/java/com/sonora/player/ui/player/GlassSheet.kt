@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeInput
@@ -55,10 +56,12 @@ private val GlassTint = Color(0xFF15151B)
  * dark tint, with a light rim along the edge and a soft sheen at the top. Slides up on open, follows your finger when
  * dragged down, and closes on a flick, a tap outside, or Back. Content always uses the dark colour scheme.
  *
+ * [viewport] is told how tall (in px) the content may be before it scrolls.
+ *
  * Must be placed inside a full-screen Box that is a sibling of the [haze] source.
  */
 @Composable
-fun BoxScope.GlassSheet(haze: HazeState, onDismiss: () -> Unit, scrollable: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
+fun BoxScope.GlassSheet(haze: HazeState, onDismiss: () -> Unit, scrollable: Boolean = true, viewport: androidx.compose.runtime.MutableIntState? = null, content: @Composable ColumnScope.() -> Unit) {
     val scope = rememberCoroutineScope()
     val offset = remember { Animatable(1f) } // 0 = open, 1 = fully below the screen (fraction of sheet height)
     val heightPx = remember { floatArrayOf(1f) }
@@ -135,6 +138,11 @@ fun BoxScope.GlassSheet(haze: HazeState, onDismiss: () -> Unit, scrollable: Bool
             CompositionLocalProvider(LocalContentColor provides Color.White) {
                 Column(
                     Modifier.heightIn(max = 640.dp)
+                        .layout { m, cons ->
+                            viewport?.intValue = cons.maxHeight
+                            val p = m.measure(cons)
+                            layout(p.width, p.height) { p.place(0, 0) }
+                        }
                         .then(if (scrollable) Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()) else Modifier)
                         .padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
                 ) { content() }
