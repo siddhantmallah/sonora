@@ -1,0 +1,7 @@
+{
+  "rewrites": [
+    { "source": "/u/:name", "destination": "/api/profile?u=:name" },
+    { "source": "/l/:code", "destination": "/api/list?code=:code&page=1" },
+    { "source": "/r/:code", "destination": "/api/room?code=:code&page=1" }
+  ]
+}

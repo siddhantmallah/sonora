@@ -29,11 +29,11 @@
 <main class="legal">
   <div class="wrap">
     <h1>Privacy policy</h1>
-    <p class="muted">Last updated 18 December 2026. Applies to both versions of the Radioly app for Android, the one on Google Play and the full version downloaded from radioly.in (formerly called Sonora), and to radioly.in. Where something applies to only one version, it says so.</p>
+    <p class="muted">Last updated 31 December 2026. Applies to both versions of the Radioly app for Android, the one on Google Play and the full version downloaded from radioly.in (formerly called Sonora), and to radioly.in. Where something applies to only one version, it says so.</p>
 
     <h2>The short version</h2>
     <ul>
-      <li>Radioly has no accounts of its own. Its one server feature is the DJ (playlists for a mood or an occasion), which passes your request to an AI model and keeps nothing. Otherwise we, the developer, never receive your data.</li>
+      <li>Radioly has no accounts of its own. A few features go through our server, and only when you use them: the DJ and lyric translation, which pass your request to an AI model; naming a song, which passes a short recording on; and listening together, shared playlists and a public profile, which hold what you share so your friends can see it. Otherwise we, the developer, never receive your data.</li>
       <li>There are no ads, no analytics and no tracking or crash-reporting SDKs in the app.</li>
       <li>Your library, listening history, likes, playlists and Recap are stored only on your phone.</li>
       <li>Some features ask outside services for information (the weather for your area, lyrics for a song, a list of radio stations). Those requests go straight from your phone to that service and are listed below.</li>
@@ -50,6 +50,7 @@
       <tr><th>Permission</th><th>What it's for</th></tr>
       <tr><td>Music and audio files</td><td>To find and play the songs stored on your phone.</td></tr>
       <tr><td>Location (approximate or precise, only while you use the app)</td><td>The weather, the sky and air quality on Home, place-based mixes, and your speed, map and route in Driving mode. You can say no and pick a city instead; the rest of the app works without it.</td></tr>
+      <tr><td>Microphone (only if you use Identify a song)</td><td>To record a few seconds of the song playing around you, once each time you ask. It never listens at any other time.</td></tr>
       <tr><td>Notifications</td><td>The now-playing controls, plus download progress and update notices in the full version.</td></tr>
       <tr><td>Nearby devices / Bluetooth</td><td>To show which headphones or speaker you're on and its codec, and to find TVs and speakers to cast to on your network.</td></tr>
       <tr><td>Notification access (optional, off unless you turn it on)</td><td>In Driving mode, to show the next turn from your navigation app next to the music. Radioly reads only navigation notifications, on the phone, and never stores or sends them.</td></tr>
@@ -71,6 +72,14 @@
       <tr><td>Radio Browser (radio-browser.info)</td><td>When you browse, search or play radio</td><td>What you searched for, or the mood, genre or country you're browsing (your country comes from your phone's language and region settings, not your location). When you start a station, its ID, so the directory can count how often it's played.</td></tr>
       <tr><td>Radio stations</td><td>While you listen to a station</td><td>A request for the station's stream, sent to that station's own server</td></tr>
       <tr><td>Radioly's DJ (radioly.in, using Anthropic's Claude)</td><td>Only when you ask it for a playlist on Home ("What's it for?")</td><td>What you asked for, the hour, the day, the weather in words (like "raining, 24°C", never your location), the languages you listen in, the names of the artists you play and skip most, and the titles and artists of your last 30 songs. radioly.in passes this to Anthropic, which writes the playlist; radioly.in keeps no record of it or of who asked. Anthropic's own policy covers what it receives.</td></tr>
+      <tr><td>Lyrics in your language (radioly.in, using Anthropic's Claude)</td><td>Only when you choose "Meaning" under a song's lyrics</td><td>The song's title, artist and lyrics, and your language. radioly.in passes this to Anthropic and keeps none of it. Writing lyrics in Latin letters happens on your phone.</td></tr>
+      <tr><td>Identify a song (radioly.in, using AudD)</td><td>Only when you ask it to name a song</td><td>A recording of a few seconds, which radioly.in passes to AudD and doesn't keep</td></tr>
+      <tr><td>Listen together (radioly.in)</td><td>While you host or join a room</td><td>The name you type, and which song you're playing and where in it. A room is deleted when you close it, or ten minutes after your phone was last heard from.</td></tr>
+      <tr><td>Shared playlists (radioly.in)</td><td>When you make, join or change one</td><td>The playlist's name, its songs, and the name you type beside the ones you add. Anyone with the link can see and change it. It's deleted after a year in which nobody opened it.</td></tr>
+      <tr><td>Public profile (radioly.in)</td><td>Only if you publish one</td><td>The name and address you choose and the top artists and songs shown before you publish. Anyone with the address can see it. It isn't updated until you publish again. Take down deletes it, and it goes by itself a year after you last published.</td></tr>
+      <tr><td>Apple's music catalogue (itunes.apple.com)</td><td>New releases from artists you follow, once a day</td><td>Those artists' names and your phone's country setting</td></tr>
+      <tr><td>Bandsintown</td><td>Concerts near you</td><td>The names of artists you follow. How far away a concert is gets worked out on your phone; your location isn't sent.</td></tr>
+      <tr><td>SoundCloud (full version only)</td><td>When you search or play songs from SoundCloud</td><td>What you searched for, and the song you play</td></tr>
       <tr><td>GitHub (full version only)</td><td>Checking for and downloading updates</td><td>Nothing beyond the request itself</td></tr>
       <tr><td>Android Auto</td><td>When your phone is connected to a car with Android Auto</td><td>The song playing, its cover and the lists you browse (mixes, recent songs, library, radio), shown on the car's screen. A song or station you ask for by voice reaches Radioly as text from your phone's assistant.</td></tr>
       <tr><td>Google Cast and devices on your network</td><td>When you cast</td><td>The song you're casting, sent to the TV or speaker you choose</td></tr>
@@ -83,13 +92,13 @@
 
     <h2>What we don't do</h2>
     <ul>
-      <li>We don't sell, share or rent any data, because we never have it.</li>
+      <li>We don't sell or rent any data.</li>
       <li>We don't show ads or use advertising IDs.</li>
       <li>We don't build a profile of you outside your own phone.</li>
     </ul>
 
     <h2>Deleting your data</h2>
-    <p>Everything Radioly keeps is on your phone. To delete it, clear Radioly's storage in Android Settings › Apps › Radioly › Storage, or uninstall the app. In the full version, signing out of YouTube Music in Radioly's Settings removes that session from the phone. Disconnecting a service in Settings › Connections removes its keys.</p>
+    <p>Apart from what you share with friends, everything Radioly keeps is on your phone. A public profile is deleted with Take down, and a room when you close it. To delete a shared playlist for everyone, write to us with its link. To delete what's on your phone, clear Radioly's storage in Android Settings › Apps › Radioly › Storage, or uninstall the app. In the full version, signing out of YouTube Music in Radioly's Settings removes that session from the phone. Disconnecting a service in Settings › Connections removes its keys.</p>
 
     <h2>Children</h2>
     <p>Radioly is a general audience music player and isn't directed at children under 13.</p>
