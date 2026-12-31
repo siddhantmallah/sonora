@@ -160,6 +160,26 @@ fun EqualizerScreen(vm: MainViewModel, actions: UiActions) {
                 }
             }
 
+            val output by vm.output.collectAsStateWithLifecycle()
+            val saved by vm.c.soundProfiles.saved.collectAsStateWithLifecycle()
+            val here = com.sonora.player.playback.SoundProfiles.nameOf(output)
+            IosGroup("Headphones and speakers", largeTitle = true) {
+                row {
+                    IosToggleRow(
+                        "Remember the sound for each", L.drawable.lucide_ic_headphones, IosColors.Gray, s.soundPerOutput,
+                        subtitle = if (s.soundPerOutput) "Now set for $here" else "The equalizer, effects and balance follow what you listen on",
+                    ) { set.set(Keys.soundPerOutput, it) }
+                }
+                if (s.soundPerOutput) saved.filter { it != here }.forEach { name ->
+                    row {
+                        IosRow(name, L.drawable.lucide_ic_audio_lines, IosColors.Gray, subtitle = "Has its own sound", chevron = false, trailing = {
+                            com.sonora.player.ui.components.AppButton(small = true, solid = false, onClick = { vm.c.soundProfiles.forget(name) }) { Text("Forget") }
+                        })
+                    }
+                }
+                row { IosRow("Listening volume", L.drawable.lucide_ic_ear, IosColors.Gray, subtitle = "How loud this week was for your ears") { actions.hearing() } }
+            }
+
             IosGroup("More", largeTitle = true) {
                 row {
                     IosRow(

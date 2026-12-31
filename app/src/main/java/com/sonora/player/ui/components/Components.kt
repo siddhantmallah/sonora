@@ -361,7 +361,11 @@ fun SongRow(
                 actions.onGoToAlbum?.let { go -> MenuItem("Go to album", L.drawable.lucide_ic_disc_3) { menu = false; go(song) } }
                 actions.onGoToArtist?.let { go -> MenuItem("Go to artist", L.drawable.lucide_ic_mic_vocal) { menu = false; go(song) } }
                 actions.onEditTags?.let { edit -> MenuItem("Edit tags", L.drawable.lucide_ic_pencil) { menu = false; edit(song) } }
-                MenuItem("Share", L.drawable.lucide_ic_share_2) {
+                MenuItem("Share a card", L.drawable.lucide_ic_image) {
+                    menu = false
+                    com.sonora.player.ui.share.ShareCards.open = com.sonora.player.ui.share.ShareContent(song.title, song.artist, song.artUri, note = song.album.takeIf { it != song.title && !it.startsWith("<") }.orEmpty())
+                }
+                MenuItem("Share file", L.drawable.lucide_ic_share_2) {
                     menu = false
                     val send = Intent(Intent.ACTION_SEND).setType(song.mimeType.ifBlank { "audio/*" })
                         .putExtra(Intent.EXTRA_STREAM, song.uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

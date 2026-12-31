@@ -22,6 +22,7 @@ import androidx.media3.exoplayer.offline.DownloadService
 import androidx.media3.exoplayer.scheduler.Scheduler
 import com.sonora.player.R
 import com.sonora.player.container
+import com.sonora.player.youtube.YtIds
 import com.sonora.player.youtube.InnerTube
 import com.sonora.player.youtube.YouTubeRepository
 import com.sonora.player.youtube.YtSong
@@ -163,6 +164,9 @@ class Downloads(
 
     /** Starts downloading [songs] and says what's happening (new, already saved, or already on its way). */
     fun download(songs: List<YtSong>) {
+        // SoundCloud only streams: its songs stay online.
+        val here = songs.filterNot { YtIds.isSoundCloud(it.videoId) }
+        if (here.size < songs.size) { if (here.isEmpty()) toast("SoundCloud songs can't be downloaded") else download(here); return }
         val states = _states.value
         val fresh = songs.filter { states[it.videoId] != DlState.DONE && states[it.videoId] != DlState.DOWNLOADING && states[it.videoId] != DlState.QUEUED }
         when {

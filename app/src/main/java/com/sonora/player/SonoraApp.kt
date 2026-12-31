@@ -62,6 +62,10 @@ class AppContainer(val app: Application) {
     val connections by lazy { com.sonora.player.data.ConnectionsRepository(app, http, external) }
     val effects = AudioEffectsController(app, settings, scope)
     val output = AudioOutputMonitor(app)
+    /** A sound of its own for each speaker and pair of headphones. */
+    val soundProfiles = com.sonora.player.playback.SoundProfiles(app, settings, output, scope)
+    /** How much and how loud you listen on headphones. */
+    val hearing by lazy { com.sonora.player.playback.Hearing(app) }
     val queueStore = QueueStore(app)
     /** Queues you replaced or cleared, to bring back. */
     val pastQueues = com.sonora.player.playback.PastQueues(app, scope)
@@ -88,6 +92,15 @@ class AppContainer(val app: Application) {
     val facts = com.sonora.player.data.MusicFactsRepository(http)
     val appleCharts = com.sonora.player.data.AppleCharts(http)
     val spotifyCharts = com.sonora.player.data.SpotifyCharts(http)
+    /** What a song's words mean, line by line. */
+    val translator = com.sonora.player.lyrics.LyricsTranslator(java.io.File(app.filesDir, "translations"), http)
+    /** New music from the artists you've hearted, and their concerts near you. */
+    val newReleases = com.sonora.player.data.NewReleases(app, http)
+    val concerts = com.sonora.player.data.Concerts(http)
+    /** Radioly's own services: naming a song, listening together, shared playlists and profiles. */
+    val cloud = com.sonora.player.data.Cloud(http)
+    val finder = com.sonora.player.data.TrackFinder(youtube) { library.songs.value }
+    val sharedLists by lazy { com.sonora.player.data.SharedLists(app, cloud) }
     val playlistImport = com.sonora.player.data.PlaylistImport(http)
     /** Online playlists and albums you saved, and the DJ's mixes you kept. */
     val savedLists = com.sonora.player.data.SavedLists(app, youtube, scope)
@@ -131,6 +144,7 @@ class AppContainer(val app: Application) {
 
     val scrobbler = com.sonora.player.playback.Scrobbler(http, settings)
     val playerConnection = PlayerConnection(app, pastQueues)
+    val together by lazy { com.sonora.player.data.Together(cloud, playerConnection, scope, finder::find) }
 }
 
 val Context.container: AppContainer

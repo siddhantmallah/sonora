@@ -655,6 +655,45 @@ class MainViewModel(val c: AppContainer) : ViewModel() {
      * Writes [edit] into [songs]' files, then refreshes the library. [done] gets how many couldn't be changed and the
      * album the first song is in now. Carries on if the page is left: a file is never abandoned half written.
      */
+    /** Copies already removed from the phone: playlists, hearts and play counts move to the copy that stays. Returns how many are really gone. */
+    suspend fun replaceSongs(moves: Map<Long, Long>): Int {
+        val job = c.scope.async {
+            c.library.refresh()
+            val here = c.library.songs.value.mapTo(HashSet()) { it.id }
+            val gone = moves.filterKeys { it !in here }
+            gone.forEach { (from, to) -> c.playlists.replace(from, to); c.stats.merge(from, to) }
+            gone.size
+        }
+        return job.await()
+    }
+
+    // ---- New music and concerts by the artists you've hearted
+    private val _newReleases = MutableStateFlow<List<com.sonora.player.data.Release>>(emptyList())
+    val newReleases: StateFlow<List<com.sonora.player.data.Release>> = _newReleases
+    private val _concerts = MutableStateFlow<List<com.sonora.player.data.Concert>>(emptyList())
+    val concerts: StateFlow<List<com.sonora.player.data.Concert>> = _concerts
+
+    init {
+        if (com.sonora.player.BuildConfig.YOUTUBE) viewModelScope.launch {
+            kotlinx.coroutines.flow.combine(c.artistLikes.all, online) { l, on -> l.map { it.name } to on }.distinctUntilChanged()
+                .collectLatest { (names, on) ->
+                    kotlinx.coroutines.delay(3_000) // Home's own rows load first.
+                    if (on) _newReleases.value = c.newReleases.latest(names)
+                }
+        }
+        if (com.sonora.player.data.Concerts.available) viewModelScope.launch {
+            kotlinx.coroutines.flow.combine(c.artistLikes.all, weather, online) { l, w, on -> Triple(l.map { it.name to it.artUri }, w?.lat?.let { la -> w.lon?.let { la to it } }, on) }
+                .distinctUntilChanged().collectLatest { (artists, here, on) -> if (on && here != null) _concerts.value = c.concerts.near(artists, here.first, here.second) }
+        }
+    }
+
+    /** The page of a new release, found by name; null when it isn't there. */
+    suspend fun findRelease(r: com.sonora.player.data.Release): String? = runCatching {
+        val found = yt.search("${r.title} ${r.artist}", com.sonora.player.youtube.YtSearchFilter.ALBUMS)
+            .shelves.flatMap { it.items }.filterIsInstance<com.sonora.player.youtube.YtCollection>()
+        com.sonora.player.data.AppleCharts.matchAlbum(r.entry, found)?.browseId
+    }.getOrNull()
+
     fun saveTags(songs: List<Song>, edit: com.sonora.player.data.TagEdit, done: (failed: Int, albumId: Long) -> Unit) {
         if (_tagSaving.value) return
         _tagSaving.value = true
@@ -1126,6 +1165,14 @@ val queries = if (langs.isEmpty()) listOf(query) else langs.map { "$query $it" }
                 if (count - base >= 3) { base = count; loadFeed(force = true) }
             }
         }
+    }
+
+    /** A song known by name (shared, or recognised) as one this phone can play. */
+    suspend fun findShared(s: com.sonora.player.data.SharedSong): com.sonora.player.data.Track? = c.finder.find(s)
+
+    suspend fun findAllShared(list: List<com.sonora.player.data.SharedSong>): List<com.sonora.player.data.Track> {
+        val gate = kotlinx.coroutines.sync.Semaphore(4)
+        return kotlinx.coroutines.coroutineScope { list.map { s -> async { gate.withPermit { c.finder.find(s) } } }.mapNotNull { it.await() } }
     }
 
     fun playTracks(tracks: List<com.sonora.player.data.Track>, index: Int = 0, shuffle: Boolean = false) {

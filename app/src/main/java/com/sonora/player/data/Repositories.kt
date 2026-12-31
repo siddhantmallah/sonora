@@ -32,6 +32,19 @@ class StatsRepository(private val dao: StatsDao, scope: CoroutineScope) {
         dao.upsert(cur.copy(skipCount = cur.skipCount + 1))
     }
 
+    /** [to] takes over what [from] had: the heart, the plays and the skips. */
+    suspend fun merge(from: Long, to: Long) {
+        val old = dao.get(from) ?: return
+        val cur = dao.get(to) ?: SongStatsEntity(to)
+        dao.upsert(
+            cur.copy(
+                playCount = cur.playCount + old.playCount, skipCount = cur.skipCount + old.skipCount,
+                lastPlayed = maxOf(cur.lastPlayed, old.lastPlayed), favorite = cur.favorite || old.favorite,
+            ),
+        )
+        dao.upsert(SongStatsEntity(from))
+    }
+
     suspend fun toggleFavorite(songId: Long): Boolean {
         val cur = dao.get(songId) ?: SongStatsEntity(songId)
         val next = !cur.favorite
@@ -99,6 +112,9 @@ class PlaylistRepository(private val dao: PlaylistDao) {
         var order = dao.maxOrder(playlistId)
         dao.insertEntries(songIds.map { PlaylistSongEntity(playlistId = playlistId, songId = it, sortOrder = ++order) })
     }
+
+    /** Playlists with [from] in them get [to] instead. */
+    suspend fun replace(from: Long, to: Long) { dao.replaceSong(from, to); dao.dropRepeats(to) }
 
     suspend fun remove(entryId: Long) = dao.removeEntry(entryId)
     suspend fun rename(id: Long, name: String) = dao.rename(id, name.trim())

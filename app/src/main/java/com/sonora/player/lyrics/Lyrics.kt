@@ -295,6 +295,13 @@ class LyricsRepository(
         _version.update { it + 1 }
     }
 
+    /** Lyrics timed by hand: their times are exact, so any offset set before is dropped. */
+    suspend fun saveTimed(songId: Long, lrc: String) = withContext(Dispatchers.IO) {
+        dao.upsert(LyricsEntity(songId, lrc, "Your timing", 0))
+        misses.edit().remove("m_$songId").apply()
+        _version.update { it + 1 }
+    }
+
     suspend fun adjustOffset(songId: Long, deltaMs: Long, current: Lyrics) = withContext(Dispatchers.IO) {
         val existing = dao.get(songId)
         if (existing != null) {

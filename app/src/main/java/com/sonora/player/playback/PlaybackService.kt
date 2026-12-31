@@ -32,6 +32,7 @@ import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import com.sonora.player.youtube.InnerTube
 import com.sonora.player.youtube.ResolvedStream
 import com.sonora.player.youtube.YtIds
+import com.sonora.player.youtube.online
 import com.sonora.player.youtube.toMediaItem
 import java.io.IOException
 import androidx.media3.exoplayer.audio.AudioSink
@@ -378,11 +379,13 @@ class PlaybackService : MediaLibraryService() {
             val stream = try {
                 c.youtube.resolver.resolve(videoId, dataSaver)
             } catch (e: Exception) {
-                throw IOException("Couldn't load YouTube stream: ${e.message}", e)
+                throw IOException("Couldn't load the stream: ${e.message}", e)
             }
             // Only needed for the songs around the one playing: don't let hours of radio pile up every stream seen.
             if (ytStreams.size > 64) ytStreams.clear()
             ytStreams[videoId] = stream
+            // SoundCloud sends a short list of addresses that expire: never one kept from before.
+            if (YtIds.isSoundCloud(videoId)) return@Factory spec.buildUpon().setUri(Uri.parse(stream.url)).setKey(null).build()
             // The cache key names the exact stream (itag): data saver and full quality are different files, and
             // splicing cached bytes of one onto the network bytes of the other corrupts playback.
             // clen (the file's exact size) too: the same itag can come as different files (e.g. a loudness-normalised
@@ -484,6 +487,8 @@ class PlaybackService : MediaLibraryService() {
             player.play()
             return
         }
+        // The room stays on the host's song, whether or not it plays here.
+        if (com.sonora.player.data.Together.following) return
         // Every song in the queue has failed since anything last played: stop here instead of cycling forever.
         if (++consecutiveErrors >= player.mediaItemCount.coerceAtLeast(1)) {
             consecutiveErrors = 0
@@ -568,7 +573,8 @@ class PlaybackService : MediaLibraryService() {
      */
     private var radioJob: Job? = null
     private fun maybeExtendWithRadio(force: Boolean = false) {
-        if (!c.settings.state.value.ytAutoplay || radioJob?.isActive == true) return
+        // In a friend's room the next song is theirs to choose.
+        if (!c.settings.state.value.ytAutoplay || radioJob?.isActive == true || com.sonora.player.data.Together.following) return
         val remaining = player.mediaItemCount - player.currentMediaItemIndex - 1
         if ((remaining > 2 && !force) || player.repeatMode != Player.REPEAT_MODE_OFF) return
         val lastLocal = player.getMediaItemAt(player.mediaItemCount - 1).mediaId.toLongOrNull()
@@ -581,7 +587,7 @@ class PlaybackService : MediaLibraryService() {
                 ).distinct()
                 val more = runCatching { c.mixes.nextLocal(seeds, ids.toSet(), 15, sessionSkippedArtists.toSet()) }.getOrDefault(emptyList())
                     .filter { it.id.toString() !in sessionSkippedIds }
-                if (more.isNotEmpty()) { autoplayAdded += more.map { it.id.toString() }; player.addMediaItems(more.map { it.toMediaItem() }) }
+                if (more.isNotEmpty() && !com.sonora.player.data.Together.following) { autoplayAdded += more.map { it.id.toString() }; player.addMediaItems(more.map { it.toMediaItem() }) }
             }
             return
         }
@@ -600,7 +606,7 @@ class PlaybackService : MediaLibraryService() {
             val more = runCatching {
                 c.mixes.nextFor(seeds, existing + sessionSkippedIds, 25, sessionSkippedArtists.toSet(), excludeKeys = queued, sessionArtists = sessionArtists.keys.toSet())
             }.getOrDefault(emptyList())
-            if (more.isNotEmpty()) { autoplayAdded += more.map { it.mediaId }; player.addMediaItems(more.map { it.toMediaItem() }) }
+            if (more.isNotEmpty() && !com.sonora.player.data.Together.following) { autoplayAdded += more.map { it.mediaId }; player.addMediaItems(more.map { it.toMediaItem() }) }
         }
     }
 
@@ -647,6 +653,16 @@ class PlaybackService : MediaLibraryService() {
     private var historyRowId: Long? = null
     private var historyStartedAt = 0L
 
+    private var hearSeconds = 0
+
+    /** Adds the last seconds played on this phone's headphones to the week's listening. */
+    private fun countHearing() {
+        val n = hearSeconds
+        hearSeconds = 0
+        if (com.sonora.player.cast.CastState.target.value != null) return
+        c.hearing.add(n.toFloat(), c.output.state.value.type, c.settings.state.value.hearingWarning)
+    }
+
     private fun startHistoryTicker() {
         if (historyTicker?.isActive == true) return
         historyTicker = scope.launch {
@@ -664,6 +680,8 @@ class PlaybackService : MediaLibraryService() {
                 listenedMs += 1000
                 sinceFlush += 1000
                 podcastTick()
+                hearSeconds++
+                if (hearSeconds >= 15) { countHearing() }
                 // The queue is otherwise saved on song changes and pauses: if the process dies mid-song (an update
                 // installing, low memory), resume close to where it was instead of from the top of the song.
                 sinceSave += 1000
@@ -1182,7 +1200,7 @@ class PlaybackService : MediaLibraryService() {
         id.toLongOrNull()?.let { songId -> c.library.song(songId)?.let { return it.toMediaItem() } }
         YtIds.videoId(id)?.let { videoId ->
             // Keep the metadata the controller sent; just attach the resolvable URI.
-            return if (item.mediaMetadata.title != null) item.buildUpon().setUri(Uri.parse("ytm:$videoId")).build()
+            return if (item.mediaMetadata.title != null) item.buildUpon().online(videoId).build()
             else c.youtube.mediaItem(videoId)
         }
         if (id.startsWith("content://") || id.startsWith("file://")) {

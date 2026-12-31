@@ -673,6 +673,7 @@ private fun PlaylistsTab(vm: MainViewModel, actions: UiActions) {
                 ShortcutItem("Import playlist", null, icon = L.drawable.lucide_ic_link, sub = "From a link or a file") { actions.importPlaylist() },
                 ShortcutItem("Podcasts", null, icon = L.drawable.lucide_ic_podcast, sub = podcastSub(vm)) { actions.podcasts() },
             ) + listOfNotNull(
+                if (com.sonora.player.data.Cloud.together) ShortcutItem("Shared playlists", null, icon = L.drawable.lucide_ic_users, sub = "Made with friends") { actions.sharedLists() } else null,
                 if (com.sonora.player.BuildConfig.YOUTUBE) ShortcutItem("Radio", null, icon = L.drawable.lucide_ic_radio, sub = "Live stations, near and far") { actions.radio() } else null,
             )
             // The four cards are one liquid: they split out of Liked songs when Library opens, and a pressed card
@@ -939,6 +940,9 @@ fun AlbumScreen(vm: MainViewModel, albumId: Long, actions: UiActions) {
                     onBack = { actions.back() }, onPlay = { vm.play(album.songs) }, onShuffle = { vm.shuffle(album.songs) },
                     onArtist = { actions.artist(album.artist) }, glitch = vm.settings.collectAsStateWithLifecycle().value.glitchCovers,
                     topActions = {
+                        ToneCircle(L.drawable.lucide_ic_share_2, "Share a card", tone, size = 42.dp, over = tone.bleed) {
+                            com.sonora.player.ui.share.ShareCards.open = com.sonora.player.ui.share.ShareContent(album.title, album.artist, album.artUri, listOfNotNull(year?.toString(), songCount(album.songs.size)).joinToString(" · "))
+                        }
                         ToneCircle(L.drawable.lucide_ic_pencil, "Edit tags", tone, size = 42.dp, over = tone.bleed) { actions.editAlbumTags(album.id) }
                         ToneCircle(L.drawable.lucide_ic_list_plus, "Add to playlist", tone, size = 42.dp, over = tone.bleed) { actions.addToPlaylist(album.songs) }
                     },
@@ -1101,6 +1105,16 @@ fun PlaylistScreen(vm: MainViewModel, id: Long, actions: UiActions) {
     var deleting by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
     val songs = entries.map { it.second }
+    var sharing by remember { mutableStateOf(false) }
+    val shareScope = androidx.compose.runtime.rememberCoroutineScope()
+    val shareContext = androidx.compose.ui.platform.LocalContext.current
+    if (sharing) NewList(vm, { sharing = false }, name.orEmpty()) { n ->
+        shareScope.launch {
+            try { actions.sharedList(vm.c.sharedLists.make(n, songs.map { com.sonora.player.data.SharedSong.of(com.sonora.player.data.Track.Local(it)) }).code) }
+            catch (e: com.sonora.player.data.CloudException) { com.sonora.player.ui.fluid.Island.say(shareContext, e.message ?: "Couldn't share it") }
+            sharing = false
+        }
+    }
     val exporter = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.CreateDocument("audio/x-mpegurl"),
     ) { uri -> if (uri != null) vm.exportPlaylist(uri, name ?: "Playlist", songs) }
@@ -1127,6 +1141,7 @@ fun PlaylistScreen(vm: MainViewModel, id: Long, actions: UiActions) {
                     topActions = {
                         HeroCircle(if (editing) L.drawable.lucide_ic_check else L.drawable.lucide_ic_arrow_down_up, "Reorder") { editing = !editing }
                         HeroCircle(L.drawable.lucide_ic_pencil, "Rename") { renaming = true }
+                        if (songs.isNotEmpty() && com.sonora.player.data.Cloud.together) HeroCircle(L.drawable.lucide_ic_users, "Share with friends") { sharing = true }
                         if (songs.isNotEmpty()) HeroCircle(L.drawable.lucide_ic_share, "Export as a file") {
                             exporter.launch((name ?: "Playlist").replace(Regex("""[\\/:*?"<>|]"""), "_") + ".m3u8")
                         }
@@ -1307,7 +1322,7 @@ private fun LiveBars(color: Color) {
     }
 }
 
-private fun songCount(n: Int) = if (n == 1) "1 song" else "$n songs"
+internal fun songCount(n: Int) = if (n == 1) "1 song" else "$n songs"
 
 /** A card's own colours (a diagonal gradient), painted as part of the liquid (see gooPiece's fill). */
 private fun tileColours(item: ShortcutItem): List<Color> = when {

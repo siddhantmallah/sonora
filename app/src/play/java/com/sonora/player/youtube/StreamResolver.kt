@@ -13,5 +13,6 @@ class StreamResolver(http: OkHttpClient) {
     fun forget(url: String) {}
     fun resolve(videoId: String, dataSaver: Boolean, forCast: Boolean = false): ResolvedStream =
         throw IOException("YouTube isn't available in this build")
+    fun searchSoundCloud(query: String): List<YtSong> = emptyList()
     fun resolveVideo(videoId: String, maxHeight: Int): String = throw IOException("YouTube isn't available in this build")
 }

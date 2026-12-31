@@ -99,6 +99,17 @@ data class YtAccount(val name: String, val handle: String?, val photo: String?)
 
 object YtIds {
     private const val PREFIX = "yt:"
+    private const val SC = "sc~"
+
+    /** A SoundCloud song's id: "sc~artist~track", from its page's address (null when it isn't a song's). */
+    fun soundCloud(url: String): String? =
+        Regex("soundcloud\\.com/([\\w-]+)/([\\w-]+)/?(?:\\?.*)?$").find(url)?.destructured?.let { (who, what) -> "$SC$who~$what" }
+    /** SoundCloud's songs travel as online songs do, but nothing about them can be asked of YouTube. */
+    fun isSoundCloud(videoId: String?) = videoId?.startsWith(SC) == true
+
+    /** The song's page on the web, for sharing. */
+    fun link(videoId: String): String =
+        if (isSoundCloud(videoId)) "https://soundcloud.com/" + videoId.removePrefix(SC).replace('~', '/') else "https://music.youtube.com/watch?v=$videoId"
     fun mediaId(videoId: String) = PREFIX + videoId
     fun videoId(mediaId: String?): String? = mediaId?.takeIf { it.startsWith(PREFIX) }?.removePrefix(PREFIX)
     fun isYouTube(mediaId: String?) = mediaId?.startsWith(PREFIX) == true
@@ -125,10 +136,14 @@ fun hiResThumb(url: String?, size: Int = 544): String? {
     }
 }
 
+/** Points the item at an online song, found when it's about to play. SoundCloud's come as HLS, which has to be said ahead. */
+fun MediaItem.Builder.online(videoId: String): MediaItem.Builder = setUri(Uri.parse("ytm:$videoId"))
+    .setMimeType(if (YtIds.isSoundCloud(videoId)) androidx.media3.common.MimeTypes.APPLICATION_M3U8 else null)
+
 fun YtSong.toMediaItem(): MediaItem =
     MediaItem.Builder()
         .setMediaId(mediaId)
-        .setUri(Uri.parse("ytm:$videoId"))
+        .online(videoId)
         .setMediaMetadata(
             MediaMetadata.Builder()
                 .setTitle(title)

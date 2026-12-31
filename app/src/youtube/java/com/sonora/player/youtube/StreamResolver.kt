@@ -45,6 +45,11 @@ class StreamResolver(http: OkHttpClient) {
     fun resolve(videoId: String, dataSaver: Boolean, forCast: Boolean = false): ResolvedStream {
         val key = audioKey(videoId, dataSaver, forCast)
         cache[key]?.takeIf { it.expiresAt > System.currentTimeMillis() }?.let { return it }
+        if (YtIds.isSoundCloud(videoId)) {
+            // TVs are handed one plain file, which SoundCloud doesn't have.
+            if (forCast) throw IOException("SoundCloud songs can't be cast")
+            return soundCloud(videoId, dataSaver).also { cache[key] = it }
+        }
         val extractor = ServiceList.YouTube.getStreamExtractor("https://www.youtube.com/watch?v=$videoId")
         extractor.fetchPage()
         val streams = extractor.audioStreams
@@ -80,6 +85,32 @@ class StreamResolver(http: OkHttpClient) {
         cache[key] = resolved
         return resolved
     }
+
+    /** SoundCloud's stream: an HLS list, good for a while. */
+    private fun soundCloud(id: String, dataSaver: Boolean): ResolvedStream {
+        val extractor = ServiceList.SoundCloud.getStreamExtractor(YtIds.link(id))
+        extractor.fetchPage()
+        val streams = extractor.audioStreams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.HLS }.ifEmpty { throw IOException("No playable audio stream for $id") }
+        val pick = if (dataSaver) streams.minBy { it.averageBitrate } else streams.maxBy { it.averageBitrate }
+        val expire = Uri.parse(pick.content).getQueryParameter("expires")?.toLongOrNull()?.times(1000)
+        return ResolvedStream(
+            pick.content, pick.format?.mimeType, pick.averageBitrate.coerceAtLeast(0) * 1000, pick.codec,
+            expiresAt = minOf(expire ?: Long.MAX_VALUE, System.currentTimeMillis() + 3600_000L) - 5 * 60_000L,
+        )
+    }
+
+    /** Blocking. Songs on SoundCloud for [query]. */
+    fun searchSoundCloud(query: String): List<YtSong> {
+        val search = ServiceList.SoundCloud.getSearchExtractor(query, listOf("tracks"), "")
+        search.fetchPage()
+        return search.initialPage.items.filterIsInstance<org.schabi.newpipe.extractor.stream.StreamInfoItem>().mapNotNull { s ->
+            YtSong(
+                videoId = YtIds.soundCloud(s.url) ?: return@mapNotNull null, title = s.name.trim(), artists = listOf(YtRef(s.uploaderName.orEmpty(), null)), album = null,
+                durationSec = s.duration.toInt().coerceAtLeast(0), thumbnail = s.thumbnails.firstOrNull()?.url?.replace(Regex("-(mini|t\\d+x\\d+|small|badge|large)\\."), "-t500x500."),
+            )
+        }.distinctBy { it.videoId }
+    }
+
     /**
      * Blocking. A video-only stream for video artwork: MP4 (H.264, decoded in hardware everywhere) up to [maxHeight].
      */

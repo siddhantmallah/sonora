@@ -80,6 +80,7 @@ import com.sonora.player.ui.components.LIcon
 import com.sonora.player.ui.components.MenuItem
 import com.sonora.player.ui.components.SectionHeader
 import com.sonora.player.ui.screens.DetailTopBar
+import com.sonora.player.youtube.YtIds
 import com.sonora.player.youtube.InnerTube
 import com.sonora.player.youtube.YouTubeAuth
 import com.sonora.player.youtube.YtBrowse
@@ -237,7 +238,7 @@ fun YtCard(item: YtItem, vm: MainViewModel, actions: UiActions, modifier: Modifi
  */
 @Composable
 fun DownloadButton(song: YtSong, vm: MainViewModel, modifier: Modifier = Modifier, size: androidx.compose.ui.unit.Dp = 36.dp, tint: Color = MaterialTheme.colorScheme.onSurfaceVariant, done: Color = MaterialTheme.colorScheme.primary) {
-    if (!com.sonora.player.BuildConfig.YOUTUBE) return
+    if (!com.sonora.player.BuildConfig.YOUTUBE || YtIds.isSoundCloud(song.videoId)) return
     val states by vm.downloadStates.collectAsStateWithLifecycle()
     val icon = size * 0.52f
     when (states[song.videoId]) {
@@ -319,7 +320,7 @@ fun YtSongRow(
                 MenuItem("Play next", L.drawable.lucide_ic_list_start) { menu = false; vm.playNextYt(song) }
                 MenuItem("Add to queue", L.drawable.lucide_ic_list_end) { menu = false; vm.addToQueueYt(song) }
                 val pending = vm.downloads.isPending(song.videoId)
-                MenuItem(
+                if (!YtIds.isSoundCloud(song.videoId)) MenuItem(
                     when { downloaded -> "Remove download"; pending -> "Cancel download"; else -> "Download" },
                     if (pending) L.drawable.lucide_ic_x else L.drawable.lucide_ic_download,
                 ) {
@@ -336,10 +337,14 @@ fun YtSongRow(
                     MenuItem("Go to artist", L.drawable.lucide_ic_mic_vocal) { menu = false; actions.yt(a.browseId!!) }
                 }
                 song.album?.browseId?.let { id -> MenuItem("Go to album", L.drawable.lucide_ic_disc_3) { menu = false; actions.yt(id) } }
-                MenuItem("Share", L.drawable.lucide_ic_share_2) {
+                MenuItem("Share a card", L.drawable.lucide_ic_image) {
+                    menu = false
+                    com.sonora.player.ui.share.ShareCards.open = com.sonora.player.ui.share.ShareContent(song.title, song.artistNames, hiResThumb(song.thumbnail, 720)?.let(Uri::parse), note = song.album?.name?.takeIf { it != song.title }.orEmpty())
+                }
+                MenuItem("Share link", L.drawable.lucide_ic_share_2) {
                     menu = false
                     val send = Intent(Intent.ACTION_SEND).setType("text/plain")
-                        .putExtra(Intent.EXTRA_TEXT, "https://music.youtube.com/watch?v=${song.videoId}")
+                        .putExtra(Intent.EXTRA_TEXT, YtIds.link(song.videoId))
                     context.startActivity(Intent.createChooser(send, song.title))
                 }
             }
@@ -446,6 +451,9 @@ fun YtBrowseScreen(vm: MainViewModel, browseId: String, actions: UiActions) {
                         canPlay = songs.isNotEmpty(),
                         fallback = L.drawable.lucide_ic_list_music,
                         topActions = {
+                            if (isAlbum) com.sonora.player.ui.screens.ToneCircle(L.drawable.lucide_ic_share_2, "Share a card", tone, size = 42.dp, over = tone.bleed) {
+                                com.sonora.player.ui.share.ShareCards.open = com.sonora.player.ui.share.ShareContent(pageTitle, albumArtist, cover, listOfNotNull(albumYear, if (songs.size == 1) "1 song" else "${songs.size} songs").joinToString(" · "))
+                            }
                             if (songs.isNotEmpty()) com.sonora.player.ui.screens.ToneCircle(L.drawable.lucide_ic_radio, "Start radio", tone, size = 42.dp, over = tone.bleed) { vm.startRadio(songs.first()) }
                         },
                     )

@@ -39,6 +39,12 @@
         android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
+    <!-- Identify a song: listens for a few seconds, only when asked to -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature
+        android:name="android.hardware.microphone"
+        android:required="false" />
+
     <!-- Online synced lyrics -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- DLNA casting: find TVs on the Wi-Fi (SSDP multicast). -->
@@ -101,6 +107,15 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="sonora" android:host="spotify-auth" />
+            </intent-filter>
+            <!-- "Open in Radioly" on a room's or shared playlist's page at radioly.in -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="radioly" />
+                <data android:host="room" />
+                <data android:host="list" />
             </intent-filter>
             <!-- A playlist link shared from Spotify, Apple Music or YouTube -->
             <intent-filter android:label="Import playlist">

@@ -102,6 +102,14 @@ data class AppSettings(
     /** -100 (left) .. 100 (right) */
     val balance: Int = 0,
     val monoAudio: Boolean = false,
+    /** Each speaker and pair of headphones keeps its own equalizer, effects and balance. */
+    val soundPerOutput: Boolean = false,
+    /** A notification when a week's safe amount of headphone listening is used up. */
+    val hearingWarning: Boolean = true,
+    /** Under each line of the lyrics: 0 nothing, 1 the line in Latin letters, 2 what it means. */
+    val lyricsUnder: Int = 0,
+    /** Home's own order (see HomeLayout); blank for the usual one. */
+    val homeLayout: String = "",
     /** App font: "system" follows the phone's font (incl. Samsung font styles); otherwise a Google Font. */
     val fontStyle: String = "system",
     /** Android 16 Live Update: the playing song as a chip by the camera. */
@@ -178,6 +186,10 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
         val preampDb = intPreferencesKey("preamp_db")
         val balance = intPreferencesKey("balance")
         val monoAudio = booleanPreferencesKey("mono_audio")
+        val soundPerOutput = booleanPreferencesKey("sound_per_output")
+        val hearingWarning = booleanPreferencesKey("hearing_warning")
+        val lyricsUnder = intPreferencesKey("lyrics_under")
+        val homeLayout = stringPreferencesKey("home_layout")
         val fontStyle = stringPreferencesKey("font_style")
         val liveUpdate = booleanPreferencesKey("live_update")
         val smartMix = booleanPreferencesKey("smart_mix")
@@ -240,6 +252,10 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
             preampDb = p[Keys.preampDb] ?: d.preampDb,
             balance = p[Keys.balance] ?: d.balance,
             monoAudio = p[Keys.monoAudio] ?: d.monoAudio,
+            soundPerOutput = p[Keys.soundPerOutput] ?: d.soundPerOutput,
+            hearingWarning = p[Keys.hearingWarning] ?: d.hearingWarning,
+            lyricsUnder = p[Keys.lyricsUnder] ?: d.lyricsUnder,
+            homeLayout = p[Keys.homeLayout] ?: d.homeLayout,
             fontStyle = p[Keys.fontStyle] ?: d.fontStyle,
             liveUpdate = p[Keys.liveUpdate] ?: d.liveUpdate,
             smartMix = p[Keys.smartMix] ?: d.smartMix,
@@ -262,6 +278,11 @@ class SettingsRepository(private val context: Context, scope: CoroutineScope) {
     fun <T> set(key: Preferences.Key<T>, value: T) {
         // A failed write (storage full) must not crash the app: the setting just doesn't stick.
         writeScope.launch { runCatching { context.dataStore.edit { it[key] = value } }.onFailure { android.util.Log.w("SonoraSettings", "couldn't save", it) } }
+    }
+
+    /** Several settings in one go, so nothing sees them half changed. */
+    fun edit(change: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
+        writeScope.launch { runCatching { context.dataStore.edit { change(it) } }.onFailure { android.util.Log.w("SonoraSettings", "couldn't save", it) } }
     }
 
     fun setEqBands(levels: List<Int>) = set(Keys.eqBands, levels.joinToString(","))

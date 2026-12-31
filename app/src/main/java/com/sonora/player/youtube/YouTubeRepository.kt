@@ -24,6 +24,8 @@ enum class YtSearchFilter(val label: String, val params: String?) {
     ALBUMS("Albums", "EgWKAQIYAWoMEA4QChADEAQQCRAF"),
     ARTISTS("Artists", "EgWKAQIgAWoMEA4QChADEAQQCRAF"),
     PLAYLISTS("Playlists", "EgeKAQQoAEABagwQDhAKEAMQBBAJEAU="),
+    /** Not YouTube at all: songs people put on SoundCloud. */
+    SOUNDCLOUD("SoundCloud", null),
 }
 
 object YtBrowse {
@@ -100,7 +102,7 @@ class YouTubeRepository(private val context: Context, http: OkHttpClient, privat
 
     fun mediaItem(videoId: String): MediaItem =
         song(videoId)?.toMediaItem()
-            ?: MediaItem.Builder().setMediaId(YtIds.mediaId(videoId)).setUri(Uri.parse("ytm:$videoId")).build()
+            ?: MediaItem.Builder().setMediaId(YtIds.mediaId(videoId)).online(videoId).build()
 
     // ------------------------------------------------------------ browsing
 
@@ -146,7 +148,10 @@ class YouTubeRepository(private val context: Context, http: OkHttpClient, privat
     suspend fun more(token: String): YtPage = if (!YT) YtPage() else parse(api.browseContinuation(token)).also { remember(it.allSongs) }
 
     suspend fun search(query: String, filter: YtSearchFilter): YtPage =
-        if (!YT) YtPage() else parse(api.search(query, filter.params)).also { remember(it.allSongs) }
+        if (!YT) YtPage()
+        else if (filter == YtSearchFilter.SOUNDCLOUD) withContext(Dispatchers.IO) { resolver.searchSoundCloud(query) }
+            .also(::remember).let { YtPage(shelves = if (it.isEmpty()) emptyList() else listOf(YtShelf("", it))) }
+        else parse(api.search(query, filter.params)).also { remember(it.allSongs) }
 
     suspend fun searchMore(token: String, filter: YtSearchFilter): YtPage =
         if (!YT) YtPage() else parse(api.searchContinuation(token, filter.params)).also { remember(it.allSongs) }
@@ -254,6 +259,13 @@ class YouTubeRepository(private val context: Context, http: OkHttpClient, privat
     /** "Song radio": YouTube Music's endless queue of similar tracks. */
     suspend fun radio(videoId: String, playlistId: String? = null): List<YtSong> {
         if (!YT) return emptyList()
+        // A SoundCloud song's radio starts from the same song on YouTube Music, when it's there.
+        if (YtIds.isSoundCloud(videoId)) {
+            val s = song(videoId) ?: return emptyList()
+            val (artist, title) = s.title.split(" - ", limit = 2).let { if (it.size == 2) it[0] to it[1] else s.artistNames to s.title }
+            val twin = com.sonora.player.data.PlaylistImport.match(com.sonora.player.data.ImportedTrack(title, artist, s.durationSec * 1000L), search("$artist $title", YtSearchFilter.SONGS).allSongs)
+            return if (twin == null) emptyList() else radio(twin.videoId)
+        }
         val root = api.next(videoId, playlistId)
         val songs = withContext(Dispatchers.Default) { YtParser.shelves(root).flatMap { it.songs }.distinctBy { it.videoId } }
         remember(songs)
@@ -263,7 +275,7 @@ class YouTubeRepository(private val context: Context, http: OkHttpClient, privat
     /** The details of songs known only by id. One that's gone from YouTube comes back as [YtSong.unavailable]. */
     suspend fun songs(videoIds: List<String>): List<YtSong> {
         if (!YT) return emptyList()
-        val found = videoIds.chunked(50).flatMap { lookUp(it) }
+        val found = videoIds.filterNot(YtIds::isSoundCloud).chunked(50).flatMap { lookUp(it) }
         remember(found.filterNot { it.isUnavailable })
         return found
     }
@@ -316,7 +328,7 @@ class YouTubeRepository(private val context: Context, http: OkHttpClient, privat
     }
 
     suspend fun setLiked(videoId: String, liked: Boolean) {
-        if (!YT || !auth.signedIn.value) return
+        if (!YT || !auth.signedIn.value || YtIds.isSoundCloud(videoId)) return
         // Keep the stored list in step right away; YouTube confirms on the next sync.
         val cur = _liked.value
         _liked.value = if (liked) listOfNotNull(song(videoId)) + cur.filter { it.videoId != videoId } else cur.filter { it.videoId != videoId }

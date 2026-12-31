@@ -599,7 +599,7 @@ private fun RoundIcon(@DrawableRes icon: Int, label: String, onClick: () -> Unit
 
 /** Radioly's sun, drawn from the launcher icon's own layers (the middle of the adaptive icon, as the launcher shows it). */
 @Composable
-private fun SonoraLogo(size: Dp) {
+internal fun SonoraLogo(size: Dp) {
     Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.28f))) {
         val zoom = Modifier.fillMaxSize().graphicsLayer { scaleX = 1.5f; scaleY = 1.5f }
         Image(painterResource(R.drawable.ic_launcher_background), null, zoom, contentScale = ContentScale.Crop)
@@ -1706,7 +1706,7 @@ private fun Stat(value: String, label: String, modifier: Modifier) {
  * Turns what [layer] last drew (a slide, or the summary card) into a PNG in the app's cache and offers it to the
  * share sheet, through the app's own FileProvider (cache/share, like Replay's card).
  */
-private suspend fun shareImage(context: Context, layer: GraphicsLayer, name: String) {
+internal suspend fun shareImage(context: Context, layer: GraphicsLayer, name: String, prompt: String = "Share your Recap") {
     if (layer.size == androidx.compose.ui.unit.IntSize.Zero) return
     val bmp = runCatching { layer.toImageBitmap().asAndroidBitmap() }.getOrNull() ?: return
     val file = withContext(Dispatchers.IO) {
@@ -1722,7 +1722,7 @@ private suspend fun shareImage(context: Context, layer: GraphicsLayer, name: Str
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     // Also as clip data, so the app picked in the sheet is allowed to read the picture on every Android version.
     send.clipData = ClipData.newRawUri(null, uri)
-    runCatching { context.startActivity(Intent.createChooser(send, "Share your Recap")) }
+    runCatching { context.startActivity(Intent.createChooser(send, prompt)) }
 }
 
 // ------------------------------------------------------------------ the way in

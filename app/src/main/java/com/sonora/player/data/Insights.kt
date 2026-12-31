@@ -72,7 +72,7 @@ object InsightsEngine {
     fun listens(own: List<PlayEventEntity>, external: List<ExternalPlayEntity>): List<Listen> =
         own.map {
             Listen(it.mediaId, it.title, it.artist, it.artUri, it.playedAt, it.listenedMs, it.skipped,
-                if (it.mediaId.startsWith("yt:")) "YouTube Music" else "On this phone", it.album)
+                if (it.mediaId.startsWith("yt:sc~")) "SoundCloud" else if (it.mediaId.startsWith("yt:")) "YouTube Music" else "On this phone", it.album)
         } + external.map {
             Listen("ext:${it.title.lowercase()}|${it.artist.lowercase()}", it.title, it.artist, null, it.playedAt, it.msPlayed, false, it.source, it.album)
         }

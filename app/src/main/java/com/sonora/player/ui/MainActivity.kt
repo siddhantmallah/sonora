@@ -328,6 +328,13 @@ class MainActivity : ComponentActivity() {
             intent.removeExtra(EXTRA_TARGET)
         }
         val uri: Uri? = intent.data
+        // radioly://room/CODE and radioly://list/CODE, from the pages at radioly.in.
+        if (uri?.scheme == "radioly") {
+            intent.data = null
+            val code = com.sonora.player.data.Together.code(uri.lastPathSegment.orEmpty(), if (uri.host == "room") 6 else 12)
+            if (code != null && uri.host in setOf("room", "list")) DeepLink.target.value = "${uri.host}:$code"
+            return
+        }
         // Spotify sign-in redirect (sonora://spotify-auth?code=…).
         if (uri?.scheme == "sonora" && uri.host == "spotify-auth") {
             intent.data = null
@@ -356,7 +363,12 @@ class MainActivity : ComponentActivity() {
             intent.data = null
             lifecycleScope.launch {
                 container.playerConnection.state.first { it.connected }
-                container.playerConnection.playUri(uri)
+                // One of the songs in the library opens as that song, with its lyrics, heart and cover.
+                val own = uri.takeIf { it.authority == android.provider.MediaStore.AUTHORITY }?.lastPathSegment?.toLongOrNull()?.let { id ->
+                    kotlinx.coroutines.withTimeoutOrNull(4_000) { vm.loaded.first { it } }
+                    vm.song(id)
+                }
+                if (own != null) vm.play(listOf(own)) else container.playerConnection.playUri(uri)
                 openPlayer.value = true
             }
         }
@@ -401,6 +413,19 @@ object Routes {
     const val IMPORT = "import"
     /** The music alarm. */
     const val ALARM = "alarm"
+    /** Songs stored twice. */
+    const val DUPLICATES = "duplicates"
+    /** Home's order. */
+    const val HOME_LAYOUT = "home_layout"
+    /** This week's headphone listening. */
+    const val HEARING = "hearing"
+    /** Name the song playing nearby. */
+    const val IDENTIFY = "identify"
+    /** Listen together, with or without a room's code to join. */
+    const val TOGETHER = "together?code={code}"
+    const val SHARED_LISTS = "shared_lists"
+    const val SHARED_LIST = "shared_list/{code}"
+    const val PROFILE = "profile"
     /** Edit the tags of a song on the phone ("song") or of all an album's songs ("album"). */
     const val TAGS = "tags/{kind}/{id}"
     const val DRIVE = "drive"
@@ -481,6 +506,14 @@ class UiActions(
     }
     fun importPlaylist() = nav.navigate(Routes.IMPORT) { launchSingleTop = true }
     fun alarm() = nav.navigate(Routes.ALARM) { launchSingleTop = true }
+    fun duplicates() = nav.navigate(Routes.DUPLICATES) { launchSingleTop = true }
+    fun homeLayout() = nav.navigate(Routes.HOME_LAYOUT) { launchSingleTop = true }
+    fun hearing() = nav.navigate(Routes.HEARING) { launchSingleTop = true }
+    fun identify() = nav.navigate(Routes.IDENTIFY) { launchSingleTop = true }
+    fun together(code: String? = null) = nav.navigate("together" + if (code != null) "?code=$code" else "") { launchSingleTop = true }
+    fun sharedLists() = nav.navigate(Routes.SHARED_LISTS) { launchSingleTop = true }
+    fun sharedList(code: String) = nav.navigate("shared_list/$code") { launchSingleTop = true }
+    fun profile() = nav.navigate(Routes.PROFILE) { launchSingleTop = true }
     fun drive() = nav.navigate(Routes.DRIVE)
     /** A mode's own screen; single-top so picking it twice doesn't stack two. */
     fun modeStage(m: com.sonora.player.ui.screens.HomeMode) = nav.navigate("mode/${m.name}") { launchSingleTop = true }
@@ -533,7 +566,7 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
     val autoDriveOn = vm.settings.collectAsStateWithLifecycle().value.autoDrive
     val playingNow = vm.player.collectAsStateWithLifecycle().value.isPlaying
     // Home's sky runs up behind the status bar.
-    val edgeToEdge = immersive || currentRoute == Routes.HOME || currentRoute == Routes.SEARCH || currentRoute == Routes.LIBRARY || currentRoute == Routes.SETTINGS || currentRoute == Routes.EQUALIZER || currentRoute == Routes.CONNECTIONS || currentRoute == Routes.IMPORT || currentRoute == Routes.ALARM || currentRoute == Routes.TAGS || currentRoute == Routes.LIKED || currentRoute == Routes.DOWNLOADS || currentRoute == Routes.REPLAY || currentRoute == Routes.RECAP || currentRoute == Routes.YOUR_ARTISTS || currentRoute in heroRoutes
+    val edgeToEdge = immersive || currentRoute == Routes.HOME || currentRoute == Routes.SEARCH || currentRoute == Routes.LIBRARY || currentRoute == Routes.SETTINGS || currentRoute == Routes.EQUALIZER || currentRoute == Routes.CONNECTIONS || currentRoute == Routes.IMPORT || currentRoute == Routes.ALARM || currentRoute == Routes.DUPLICATES || currentRoute == Routes.HOME_LAYOUT || currentRoute == Routes.HEARING || currentRoute == Routes.IDENTIFY || currentRoute == Routes.TOGETHER || currentRoute == Routes.SHARED_LISTS || currentRoute == Routes.SHARED_LIST || currentRoute == Routes.PROFILE || currentRoute == Routes.TAGS || currentRoute == Routes.LIKED || currentRoute == Routes.DOWNLOADS || currentRoute == Routes.REPLAY || currentRoute == Routes.RECAP || currentRoute == Routes.YOUR_ARTISTS || currentRoute in heroRoutes
     val player by vm.player.collectAsStateWithLifecycle()
     val hasPermission by vm.hasPermission.collectAsStateWithLifecycle()
     val favorites by vm.favorites.collectAsStateWithLifecycle()
@@ -582,6 +615,8 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
         if (!hasPermission) requestPermissions() else vm.refreshLibrary()
     }
 
+    com.sonora.player.ui.share.ShareCardHost()
+    com.sonora.player.ui.player.LyricsTimingHost(vm)
     // Built once, so toggling a favourite doesn't hand every screen new actions (and recompose them all).
     // isFavorite reads the latest set; rows also read LocalFavorites, so their hearts still update.
     val songActions = remember(nav) {
@@ -625,7 +660,13 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
         val target = deepLink ?: return@LaunchedEffect
         // Pages need the navigation graph, which isn't set until the NavHost is first laid out (and not at all
         // before music access is allowed): navigating sooner throws. Wait for it; this runs again once it's there.
-        if (currentRoute == null && target in setOf("album", "foryou", "search", "liked", "import", "alarm")) return@LaunchedEffect
+        if (currentRoute == null && target in setOf("album", "foryou", "search", "liked", "import", "alarm", "hearing")) return@LaunchedEffect
+        if (currentRoute == null && target.contains(':')) return@LaunchedEffect
+        // "room:CODE" and "list:CODE", from a link.
+        if (com.sonora.player.data.Cloud.together) {
+            if (target.startsWith("room:")) { showPlayer = false; actions.together(target.substringAfter(':')) }
+            if (target.startsWith("list:")) { showPlayer = false; actions.sharedList(target.substringAfter(':')) }
+        }
         when (target) {
             // The player handles these itself once it's open. On a cold start the music is still being restored
             // (nothing loaded yet): give it a moment (this runs again, and returns above, once it's there) before
@@ -643,6 +684,7 @@ fun SonoraAppUi(vm: MainViewModel, openPlayerState: MutableState<Boolean>) {
             // Already there: opening it again would close the old page, which clears the result it is showing.
             "import" -> { showPlayer = false; if (currentRoute != Routes.IMPORT) actions.importPlaylist() }
             "alarm" -> { showPlayer = false; actions.alarm() }
+            "hearing" -> { showPlayer = false; actions.hearing() }
             "aod" -> com.sonora.player.ui.aod.AlwaysOnActivity.open(appContext)
             "shuffle" -> { vm.shuffleAll(); showPlayer = true }
         }
@@ -933,9 +975,17 @@ private fun AppNavHost(nav: NavHostController, actions: UiActions, modifier: Mod
             com.sonora.player.ui.screens.TagScreen(vm, actions, ids, whole)
         }
         page(Routes.ALARM) { com.sonora.player.ui.screens.AlarmScreen(vm, actions) }
+        page(Routes.DUPLICATES) { com.sonora.player.ui.screens.DuplicatesScreen(vm, actions) }
+        page(Routes.HOME_LAYOUT) { com.sonora.player.ui.screens.HomeLayoutScreen(vm, actions) }
+        page(Routes.HEARING) { com.sonora.player.ui.screens.HearingScreen(vm, actions) }
         page(Routes.CONNECTIONS) { com.sonora.player.ui.screens.ConnectionsScreen(vm, actions) }
         page(Routes.DRIVE) { com.sonora.player.ui.drive.DriveScreen(vm, actions) }
         page(Routes.DJ) { com.sonora.player.ui.dj.DjScreen(vm, actions) }
+        page(Routes.IDENTIFY) { com.sonora.player.ui.screens.IdentifyScreen(vm, actions) }
+        page(Routes.TOGETHER, listOf(navArgument("code") { type = NavType.StringType; nullable = true; defaultValue = null })) { com.sonora.player.ui.screens.TogetherScreen(vm, actions, it.arguments?.getString("code")) }
+        page(Routes.SHARED_LISTS) { com.sonora.player.ui.screens.SharedListsScreen(vm, actions) }
+        page(Routes.SHARED_LIST) { com.sonora.player.ui.screens.SharedListScreen(vm, actions, it.arguments?.getString("code").orEmpty()) }
+        page(Routes.PROFILE) { com.sonora.player.ui.screens.ProfileScreen(vm, actions) }
         page(Routes.SAVED) { com.sonora.player.ui.screens.SavedListScreen(vm, actions, Uri.decode(it.arguments?.getString("id").orEmpty())) }
         page(Routes.MODE) {
             val m = com.sonora.player.ui.screens.HomeMode.entries.firstOrNull { e -> e.name == it.arguments?.getString("name") }

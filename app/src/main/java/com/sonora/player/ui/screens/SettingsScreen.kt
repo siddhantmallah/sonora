@@ -167,7 +167,13 @@ fun SettingsScreen(vm: MainViewModel, actions: UiActions) {
             }
         }
 
+        if (com.sonora.player.data.Cloud.together) IosGroup("With friends", largeTitle = true) {
+            row { IosRow("Listen together", L.drawable.lucide_ic_users, IosColors.Green, subtitle = "The same song at the same moment") { actions.together() } }
+            row { IosRow("Shared playlists", L.drawable.lucide_ic_list_music, IosColors.Blue, subtitle = "Playlists several people add to") { actions.sharedLists() } }
+            row { IosRow("Public profile", L.drawable.lucide_ic_user_round, IosColors.Indigo, subtitle = "Your top music as a page to send") { actions.profile() } }
+        }
         IosGroup("Appearance", largeTitle = true) {
+            row { IosRow("Arrange Home", L.drawable.lucide_ic_layout_list, IosColors.Blue, subtitle = "Choose what Home shows, and in what order") { actions.homeLayout() } }
             row {
                 Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -519,6 +525,7 @@ fun SettingsScreen(vm: MainViewModel, actions: UiActions) {
                     }
                 }
             }
+            row { IosRow("Find duplicates", L.drawable.lucide_ic_copy, IosColors.Blue, subtitle = "Songs stored more than once") { actions.duplicates() } }
             row { IosRow("Hidden folders", L.drawable.lucide_ic_eye_off, IosColors.Indigo, detail = "${s.excludedFolders.size}") { editingFolders = true } }
             row {
                 IosRow("Rescan library", L.drawable.lucide_ic_refresh_cw, IosColors.Blue) {

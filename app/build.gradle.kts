@@ -23,6 +23,12 @@ android {
             if (f.exists()) f.inputStream().use { load(it) }
         }
         buildConfigField("String", "TOMTOM_KEY", "\"${secrets.getProperty("tomtom.key", "").trim()}\"")
+        // Concerts near you (Bandsintown). Left out: the shelf doesn't show.
+        buildConfigField("String", "CONCERTS_KEY", "\"${secrets.getProperty("bandsintown.key", "").trim()}\"")
+        // Radioly's own services at radioly.in that are set up (any of: translate, identify, social). One that isn't
+        // listed isn't shown in the app. For testing: -Pradioly.services=… and -Pradioly.api=http://localhost:8791/api
+        buildConfigField("String", "SERVICES", "\"${providers.gradleProperty("radioly.services").getOrElse(secrets.getProperty("radioly.services", "").trim())}\"")
+        buildConfigField("String", "API_BASE", "\"${providers.gradleProperty("radioly.api").getOrElse("https://radioly.in/api")}\"")
         // The map engine is native code: ship phones' ARM builds only (keeps the APK small).
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
@@ -88,6 +94,8 @@ android {
             // Never a built-in service key: F-Droid builds without secrets.properties, and our signed copy has to
             // match its build byte for byte. Live traffic still works with a key the user enters in Settings.
             buildConfigField("String", "TOMTOM_KEY", "\"\"")
+            buildConfigField("String", "CONCERTS_KEY", "\"\"")
+            buildConfigField("String", "SERVICES", "\"\"")
         }
     }
     sourceSets {

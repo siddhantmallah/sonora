@@ -100,6 +100,9 @@ class PlayerConnection(private val context: Context, private val past: PastQueue
         }
     }
 
+    /** The current song couldn't be played. */
+    val failed: Boolean get() = controller?.playerError != null
+
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private var wanted = false
     private val pending = ArrayList<(MediaController) -> Unit>()
@@ -188,12 +191,14 @@ class PlayerConnection(private val context: Context, private val past: PastQueue
 
     private fun sync(p: Player, rebuildQueue: Boolean) {
         val item = p.currentMediaItem
-        val md = item?.mediaMetadata
+        // A file opened from another app comes with no details of its own: they're read from its tags as it loads.
+        val md = item?.mediaMetadata?.let { if (it.title.isNullOrBlank()) p.mediaMetadata else it }
+        val named = md?.title?.toString().orEmpty().ifBlank { item?.localConfiguration?.uri?.lastPathSegment?.substringAfterLast('/').orEmpty() }
         _state.update { s ->
             s.copy(
                 connected = true,
                 mediaId = item?.mediaId,
-                title = md?.title?.toString().orEmpty(),
+                title = named,
                 artist = md?.artist?.toString().orEmpty(),
                 album = md?.albumTitle?.toString().orEmpty(),
                 artUri = md?.artworkUri,

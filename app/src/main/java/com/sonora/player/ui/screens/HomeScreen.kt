@@ -68,6 +68,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.sonora.player.data.HomeSection
 import com.sonora.player.data.Album
 import com.sonora.player.data.SmartMix
 import com.sonora.player.data.Track
@@ -169,6 +170,10 @@ private fun HomeBody(vm: MainViewModel, actions: UiActions, mode: HomeMode?) {
     }
     val firstName = account?.name?.takeIf { signedIn }?.trim()?.split(Regex("\\s+"))?.firstOrNull()
         ?.lowercase()?.replaceFirstChar { it.uppercase() }?.takeIf { it.length in 2..14 }
+    val newReleases by vm.newReleases.collectAsStateWithLifecycle()
+    val concerts by vm.concerts.collectAsStateWithLifecycle()
+    val homeOrder = vm.settings.collectAsStateWithLifecycle().value.homeLayout
+    val homeLayout = remember(homeOrder) { com.sonora.player.data.HomeLayout.parse(homeOrder) }
     val onThisDay by vm.onThisDay.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.loadOnThisDay() }
     val profile = feed.profile
@@ -307,155 +312,181 @@ private fun HomeBody(vm: MainViewModel, actions: UiActions, mode: HomeMode?) {
                 )
             }
 
-            // ---- Right now: cards generated for this moment (your habits, the hour, the weather, your headphones).
-            // ---- No mode on: ask what it's for, and the DJ makes the playlist.
-            if (mode == null && online) flowItem(list, jelly, key = "ask-dj") { AskDjCard(vm, Modifier.padding(top = 4.dp, bottom = 8.dp)) }
-            flowItem(list, jelly, key = "now") { com.sonora.player.ui.fluid.NowStack(vm, onRecap = actions::recap) }
+            // Each part of Home, put on the page below in the order you've chosen (Settings › Arrange Home).
+            val parts = HashMap<HomeSection, () -> Unit>()
 
-            // ---- Music for where you are: home, office, the beach, the gym…
-            if (!online) {
-                flowItem(list, jelly, key = "offline-card") { OfflineCard(downloaded.size, songs.size, onDownloads = actions::downloads, onShuffle = vm::shuffleOffline) }
-                if (downloaded.isNotEmpty()) {
-                    flowItem(list, jelly, key = "offline-dl-header", contentType = "header") {
-                        HomeHeader("Downloaded") {
-                            com.sonora.player.ui.components.AppButton(small = true, solid = false, onClick = actions::downloads) { Text("See all") }
-                        }
-                    }
-                    flowItem(list, jelly, key = "offline-dl") {
-                        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            itemsIndexed(downloaded.take(30), key = { _, t -> "odl-${t.key}" }) { i, t -> TrackCard(t) { vm.playTracks(downloaded, i) } }
-                        }
-                    }
-                }
+            // ---- No mode on: ask what it's for, and the DJ makes the playlist.
+            parts[HomeSection.DJ] = {
+                if (mode == null && online) flowItem(list, jelly, key = "ask-dj") { AskDjCard(vm, Modifier.padding(top = 4.dp, bottom = 8.dp)) }
             }
 
-            if (online) place?.let { p ->
-                flowItem(list, jelly, key = "place") {
-                    PlaceCard(p, firstName) { vm.playSkyMix(p.mix, p.query) }
+            // ---- Right now: cards generated for this moment (your habits, the hour, the weather, your headphones).
+            parts[HomeSection.NOW] = {
+                flowItem(list, jelly, key = "now") { com.sonora.player.ui.fluid.NowStack(vm, onRecap = actions::recap) }
+            }
+
+            parts[HomeSection.PLACE] = {
+                if (online) place?.let { p ->
+                    flowItem(list, jelly, key = "place") {
+                        PlaceCard(p, firstName) { vm.playSkyMix(p.mix, p.query) }
+                    }
                 }
             }
 
             // ---- Top picks
-            val picks = buildList {
-                feed.crossApp?.let { add("Across your apps" to it) }
-                // Four or fewer mixes all go here; a row of "More mixes" with one card in it looks broken.
-                feed.dailyMixes.take(if (feed.dailyMixes.size <= 4) 4 else 3).forEach { add("Made for you" to it) }
-                feed.discover?.let { add("New to you" to it) }
-            }
-            if (online && picks.isNotEmpty()) {
-                flowItem(list, jelly, key = "picks-header", contentType = "header") { HomeHeader("Top picks") }
-                flowItem(list, jelly, key = "picks") {
-                    val pager = androidx.compose.foundation.pager.rememberPagerState { picks.size }
-                    val dragging by pager.interactionSource.collectIsDraggedAsState()
-                    val covered = com.sonora.player.ui.components.LocalPlayerCovering.current.value
-                    // Home stays built beside Search: no rotating while it's off-screen.
-                    val tabActive = com.sonora.player.ui.fluid.LocalTabActive.current
-                    // Gently rotates through your picks; pauses while you're touching it or the player covers it.
-                    LaunchedEffect(pager, dragging, picks.size, covered, tabActive) {
-                        if (dragging || covered || !tabActive || picks.size < 2) return@LaunchedEffect
-                        while (true) {
-                            kotlinx.coroutines.delay(7_000)
-                            pager.animateScrollToPage((pager.currentPage + 1) % picks.size, animationSpec = androidx.compose.animation.core.tween(700))
+            parts[HomeSection.PICKS] = {
+                val picks = buildList {
+                    feed.crossApp?.let { add("Across your apps" to it) }
+                    // Four or fewer mixes all go here; a row of "More mixes" with one card in it looks broken.
+                    feed.dailyMixes.take(if (feed.dailyMixes.size <= 4) 4 else 3).forEach { add("Made for you" to it) }
+                    feed.discover?.let { add("New to you" to it) }
+                }
+                if (online && picks.isNotEmpty()) {
+                    flowItem(list, jelly, key = "picks-header", contentType = "header") { HomeHeader("Top picks") }
+                    flowItem(list, jelly, key = "picks") {
+                        val pager = androidx.compose.foundation.pager.rememberPagerState { picks.size }
+                        val dragging by pager.interactionSource.collectIsDraggedAsState()
+                        val covered = com.sonora.player.ui.components.LocalPlayerCovering.current.value
+                        // Home stays built beside Search: no rotating while it's off-screen.
+                        val tabActive = com.sonora.player.ui.fluid.LocalTabActive.current
+                        // Gently rotates through your picks; pauses while you're touching it or the player covers it.
+                        LaunchedEffect(pager, dragging, picks.size, covered, tabActive) {
+                            if (dragging || covered || !tabActive || picks.size < 2) return@LaunchedEffect
+                            while (true) {
+                                kotlinx.coroutines.delay(7_000)
+                                pager.animateScrollToPage((pager.currentPage + 1) % picks.size, animationSpec = androidx.compose.animation.core.tween(700))
+                            }
+                        }
+                        androidx.compose.foundation.pager.HorizontalPager(
+                            pager,
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            pageSpacing = 12.dp,
+                            pageSize = androidx.compose.foundation.pager.PageSize.Fixed(236.dp),
+                        ) { page ->
+                            val (label, mix) = picks[page]
+                            TopPickCard(label, mix, vm) { vm.playTracks(mix.tracks) }
                         }
                     }
-                    androidx.compose.foundation.pager.HorizontalPager(
-                        pager,
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        pageSpacing = 12.dp,
-                        pageSize = androidx.compose.foundation.pager.PageSize.Fixed(236.dp),
-                    ) { page ->
-                        val (label, mix) = picks[page]
-                        TopPickCard(label, mix, vm) { vm.playTracks(mix.tracks) }
-                    }
+                } else if (online && feed.loadingMixes && !profile.isEmpty) {
+                    flowItem(list, jelly, key = "picks-loading") { LoadingRow() }
                 }
-            } else if (online && feed.loadingMixes && !profile.isEmpty) {
-                flowItem(list, jelly, key = "picks-loading") { LoadingRow() }
             }
 
             // ---- Recently played (Radioly + your YouTube Music history)
             // Offline, only what can still play.
-            val recent = if (online) feed.recent else feed.recent.filter { vm.playableOffline(it) }
-            if (recent.isNotEmpty()) {
-                flowItem(list, jelly, key = "recent-header", contentType = "header") { HomeHeader("Recently played") }
-                flowItem(list, jelly, key = "recent") {
-                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        itemsIndexed(recent, key = { _, t -> "recent-${t.key}" }) { i, t -> TrackCard(t) { vm.playTracks(recent, i) } }
+            parts[HomeSection.RECENT] = {
+                val recent = if (online) feed.recent else feed.recent.filter { vm.playableOffline(it) }
+                if (recent.isNotEmpty()) {
+                    flowItem(list, jelly, key = "recent-header", contentType = "header") { HomeHeader("Recently played") }
+                    flowItem(list, jelly, key = "recent") {
+                        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            itemsIndexed(recent, key = { _, t -> "recent-${t.key}" }) { i, t -> TrackCard(t) { vm.playTracks(recent, i) } }
+                        }
                     }
                 }
             }
 
             // ---- Your artists: the ones you've hearted, then the ones you play most, as colour cards (the deck is a tap away).
-            flowItem(list, jelly, key = "your-artists") { YourArtistsShelf(vm, actions) }
+            parts[HomeSection.ARTISTS] = {
+                flowItem(list, jelly, key = "your-artists") { YourArtistsShelf(vm, actions) }
+            }
+
+            // ---- New from your artists, and their concerts nearby
+            parts[HomeSection.NEW_RELEASES] = {
+                if (online && newReleases.isNotEmpty()) flowItem(list, jelly, key = "new-releases") { NewReleasesShelf(newReleases, vm, actions) }
+            }
+            parts[HomeSection.CONCERTS] = {
+                if (concerts.isNotEmpty()) flowItem(list, jelly, key = "concerts") { ConcertsShelf(concerts) }
+            }
 
             // ---- On this day: what you played a year ago
-            if (onThisDay.isNotEmpty()) {
-                flowItem(list, jelly, key = "otd-header", contentType = "header") { HomeHeader("On this day, a year ago") }
-                flowItem(list, jelly, key = "otd") {
-                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        itemsIndexed(onThisDay, key = { _, t -> "otd-${t.key}" }) { i, t -> TrackCard(t) { vm.playTracks(onThisDay, i) } }
+            parts[HomeSection.ON_THIS_DAY] = {
+                if (onThisDay.isNotEmpty()) {
+                    flowItem(list, jelly, key = "otd-header", contentType = "header") { HomeHeader("On this day, a year ago") }
+                    flowItem(list, jelly, key = "otd") {
+                        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            itemsIndexed(onThisDay, key = { _, t -> "otd-${t.key}" }) { i, t -> TrackCard(t) { vm.playTracks(onThisDay, i) } }
+                        }
                     }
                 }
             }
 
             // ---- Fit my trip: a mix that ends when you arrive
-            if (online && !profile.isEmpty) flowItem(list, jelly, key = "trip") { FitTripCard(vm) }
+            parts[HomeSection.TRIP] = {
+                if (online && !profile.isEmpty) flowItem(list, jelly, key = "trip") { FitTripCard(vm) }
+            }
 
             // ---- Top songs: YouTube Music's charts, and Apple Music's and Spotify's found here to play
-            val songCharts = trending + chartSongs
-            if (online && songCharts.isNotEmpty()) {
-                flowItem(list, jelly, key = "trending") {
-                    TrendingSection("Top songs", songCharts, listOf("IN" to "India", "ZZ" to "Global", "apple" to "Apple Music", "spotify" to "Spotify"), vm)
+            parts[HomeSection.TOP_SONGS] = {
+                val songCharts = trending + chartSongs
+                if (online && songCharts.isNotEmpty()) {
+                    flowItem(list, jelly, key = "trending") {
+                        TrendingSection("Top songs", songCharts, listOf("IN" to "India", "ZZ" to "Global", "apple" to "Apple Music", "spotify" to "Spotify"), vm)
+                    }
                 }
             }
-            if (online && chartAlbums.isNotEmpty()) flowItem(list, jelly, key = "top-albums") { TopAlbumsSection(chartAlbums, vm, actions) }
+
+            parts[HomeSection.TOP_ALBUMS] = {
+                if (online && chartAlbums.isNotEmpty()) flowItem(list, jelly, key = "top-albums") { TopAlbumsSection(chartAlbums, vm, actions) }
+            }
 
             // ---- Made for you
-            val made = if (feed.dailyMixes.size <= 4) emptyList() else feed.dailyMixes.drop(3)
-            if (online && made.isNotEmpty()) {
-                flowItem(list, jelly, key = "made-header", contentType = "header") { HomeHeader("More mixes for you") }
-                flowItem(list, jelly, key = "made") {
-                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(made, key = { it.id }) { m -> MixCard(m) { vm.playTracks(m.tracks) } }
+            parts[HomeSection.MIXES] = {
+                val made = if (feed.dailyMixes.size <= 4) emptyList() else feed.dailyMixes.drop(3)
+                if (online && made.isNotEmpty()) {
+                    flowItem(list, jelly, key = "made-header", contentType = "header") { HomeHeader("More mixes for you") }
+                    flowItem(list, jelly, key = "made") {
+                        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            items(made, key = { it.id }) { m -> MixCard(m) { vm.playTracks(m.tracks) } }
+                        }
                     }
                 }
             }
 
             // ---- Because you listened to…
-            if (online) feed.because?.let { mix ->
-                flowItem(list, jelly, key = "because-header", contentType = "header") { HomeHeader(mix.subtitle) }
-                flowItem(list, jelly, key = "because") {
-                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        itemsIndexed(mix.tracks.take(20), key = { _, t -> t.key }) { i, t -> TrackCard(t) { vm.playTracks(mix.tracks, i) } }
+            parts[HomeSection.BECAUSE] = {
+                if (online) feed.because?.let { mix ->
+                    flowItem(list, jelly, key = "because-header", contentType = "header") { HomeHeader(mix.subtitle) }
+                    flowItem(list, jelly, key = "because") {
+                        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            itemsIndexed(mix.tracks.take(20), key = { _, t -> t.key }) { i, t -> TrackCard(t) { vm.playTracks(mix.tracks, i) } }
+                        }
                     }
                 }
             }
 
             // ---- Live radio: stations for this part of the day, and the most played where you are.
-            if (online) flowItem(list, jelly, key = "radio") { HomeRadio(vm, actions) }
+            parts[HomeSection.RADIO] = {
+                if (online) flowItem(list, jelly, key = "radio") { HomeRadio(vm, actions) }
+            }
 
             // ---- Podcasts: the episode you're partway through, your shows, or what's top here.
-            if (online) flowItem(list, jelly, key = "podcasts") { com.sonora.player.ui.podcast.HomePodcasts(vm, actions) }
+            parts[HomeSection.PODCASTS] = {
+                if (online) flowItem(list, jelly, key = "podcasts") { com.sonora.player.ui.podcast.HomePodcasts(vm, actions) }
+            }
 
             // ---- Your playlists (YouTube + phone)
             // Offline, only the phone's own playlists (YouTube ones need the internet).
-            val ytLists = if (online) feed.ytPlaylists else emptyList()
-            if (ytLists.isNotEmpty() || playlists.isNotEmpty()) {
-                flowItem(list, jelly, key = "playlists-header", contentType = "header") {
-                    HomeHeader("Your playlists") { com.sonora.player.ui.components.AppButton(small = true, solid = false, onClick = actions::libraryTab) { Text("Library") } }
-                }
-                flowItem(list, jelly, key = "playlists") {
-                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(ytLists, key = { "yt-${it.browseId}" }) { p -> YtCard(p, vm, actions) }
-                        items(playlists, key = { "pl-${it.id}" }) { p ->
-                            Column(Modifier.width(140.dp).clickable { actions.playlist(p.id) }) {
-                                Box(
-                                    Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                                    contentAlignment = Alignment.Center,
-                                ) { LIcon(L.drawable.lucide_ic_list_music, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, size = 36.dp) }
-                                Spacer(Modifier.height(6.dp))
-                                Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                                Text("${p.songCount} songs", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            parts[HomeSection.PLAYLISTS] = {
+                val ytLists = if (online) feed.ytPlaylists else emptyList()
+                if (ytLists.isNotEmpty() || playlists.isNotEmpty()) {
+                    flowItem(list, jelly, key = "playlists-header", contentType = "header") {
+                        HomeHeader("Your playlists") { com.sonora.player.ui.components.AppButton(small = true, solid = false, onClick = actions::libraryTab) { Text("Library") } }
+                    }
+                    flowItem(list, jelly, key = "playlists") {
+                        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            items(ytLists, key = { "yt-${it.browseId}" }) { p -> YtCard(p, vm, actions) }
+                            items(playlists, key = { "pl-${it.id}" }) { p ->
+                                Column(Modifier.width(140.dp).clickable { actions.playlist(p.id) }) {
+                                    Box(
+                                        Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                        contentAlignment = Alignment.Center,
+                                    ) { LIcon(L.drawable.lucide_ic_list_music, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, size = 36.dp) }
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                                    Text("${p.songCount} songs", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                             }
                         }
                     }
@@ -463,37 +494,68 @@ private fun HomeBody(vm: MainViewModel, actions: UiActions, mode: HomeMode?) {
             }
 
             // ---- Taste-matched playlists
-            if (online) feed.tasteShelves.forEach { shelf ->
-                flowItem(list, jelly, key = "taste-${shelf.title}") { HomeHeader(shelf.title) }
-                flowItem(list, jelly, key = "taste-row-${shelf.title}") {
-                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        // Search results can repeat a playlist; a repeated key would crash the row (and Home with it).
-                        items(shelf.playlists.distinctBy { it.browseId }, key = { it.browseId }) { p -> YtCard(p, vm, actions) }
+            parts[HomeSection.TASTE] = {
+                if (online) feed.tasteShelves.forEach { shelf ->
+                    flowItem(list, jelly, key = "taste-${shelf.title}") { HomeHeader(shelf.title) }
+                    flowItem(list, jelly, key = "taste-row-${shelf.title}") {
+                        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            // Search results can repeat a playlist; a repeated key would crash the row (and Home with it).
+                            items(shelf.playlists.distinctBy { it.browseId }, key = { it.browseId }) { p -> YtCard(p, vm, actions) }
+                        }
                     }
                 }
             }
 
             // ---- YouTube Music feed (Listen again, Quick picks, charts…)
-            if (online) feed.ytHome?.let { page -> shelves(page.shelves, vm, actions, homeStyle = true) }
-            if (online && feed.ytHome == null && feed.loadingMixes) flowItem(list, jelly, key = "feed-loading") { LoadingRow() }
-            if (online && feed.offline && feed.ytHome == null) {
-                flowItem(list, jelly, key = "offline") {
-                    Text(
-                        "You're offline. Your phone's music is below, and online mixes will appear when you reconnect.",
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(20.dp),
-                    )
+            parts[HomeSection.FEED] = {
+                if (online) feed.ytHome?.let { page -> shelves(page.shelves, vm, actions, homeStyle = true) }
+                if (online && feed.ytHome == null && feed.loadingMixes) flowItem(list, jelly, key = "feed-loading") { LoadingRow() }
+                if (online && feed.offline && feed.ytHome == null) {
+                    flowItem(list, jelly, key = "offline") {
+                        Text(
+                            "You're offline. Your phone's music is below, and online mixes will appear when you reconnect.",
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(20.dp),
+                        )
+                    }
                 }
             }
 
             // ---- On this phone
-            if (albums.isNotEmpty()) {
-                flowItem(list, jelly, key = "added-header", contentType = "header") {
-                    HomeHeader("Recently added") {
-                        com.sonora.player.ui.components.AppButton(small = true, solid = false, onClick = { actions.playlist(SmartPlaylists.RECENTLY_ADDED) }) { Text("See all") }
+            parts[HomeSection.ADDED] = {
+                if (albums.isNotEmpty()) {
+                    flowItem(list, jelly, key = "added-header", contentType = "header") {
+                        HomeHeader("Recently added") {
+                            com.sonora.player.ui.components.AppButton(small = true, solid = false, onClick = { actions.playlist(SmartPlaylists.RECENTLY_ADDED) }) { Text("See all") }
+                        }
+                    }
+                    flowItem(list, jelly, key = "added") { AlbumRow(recentAlbums, actions) }
+                }
+            }
+
+            val offlineMusic = {
+                // ---- No connection: what still plays.
+                if (!online) {
+                    flowItem(list, jelly, key = "offline-card") { OfflineCard(downloaded.size, songs.size, onDownloads = actions::downloads, onShuffle = vm::shuffleOffline) }
+                    if (downloaded.isNotEmpty()) {
+                        flowItem(list, jelly, key = "offline-dl-header", contentType = "header") {
+                            HomeHeader("Downloaded") {
+                                com.sonora.player.ui.components.AppButton(small = true, solid = false, onClick = actions::downloads) { Text("See all") }
+                            }
+                        }
+                        flowItem(list, jelly, key = "offline-dl") {
+                            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                itemsIndexed(downloaded.take(30), key = { _, t -> "odl-${t.key}" }) { i, t -> TrackCard(t) { vm.playTracks(downloaded, i) } }
+                            }
+                        }
                     }
                 }
-                flowItem(list, jelly, key = "added") { AlbumRow(recentAlbums, actions) }
+            }
+            val shown = homeLayout.shown
+            if (HomeSection.NOW !in shown) offlineMusic()
+            shown.forEach { section ->
+                parts[section]?.invoke()
+                if (section == HomeSection.NOW) offlineMusic()
             }
 
             if (com.sonora.player.BuildConfig.YOUTUBE && online && !signedIn) {

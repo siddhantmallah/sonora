@@ -1187,6 +1187,14 @@ private fun LyricsPanel(vm: MainViewModel, song: Song, positionState: androidx.c
         }
     }
     var timing by remember(song.id) { mutableStateOf(false) }
+    val under = rememberUnder(vm, song, lyrics)
+    val editTiming = { if (lyrics != null) LyricsTimingUi.open = TimingTarget(song.id, vm.player.value.mediaId, song.title, song.durationMs, loaded ?: lyrics) }
+    val shareLines: (Int) -> Unit = { from ->
+        val shown = lyrics?.lines.orEmpty().filter { it.text.isNotBlank() }
+        com.sonora.player.ui.share.ShareCards.open = com.sonora.player.ui.share.ShareContent(
+            song.title, song.artist, vm.player.value.artUri, lines = shown.map { it.text }, from = shown.indexOf(lyrics?.lines?.getOrNull(from)).coerceAtLeast(0),
+        )
+    }
 
     // A steady 60 fps for the lyrics: word highlights and the glide look the same as at 120, but each frame gets a
     // full 16 ms instead of racing 8 ms deadlines (the fading list edges redraw the whole list every frame).
@@ -1222,9 +1230,10 @@ private fun LyricsPanel(vm: MainViewModel, song: Song, positionState: androidx.c
             ) {
                 lyrics.lines.filter { it.text.isNotBlank() }.forEach { line ->
                     Text(line.text, style = PlainLyricStyle.copy(fontFamily = com.sonora.player.ui.theme.LocalAppFontFamily.current), color = White.copy(alpha = 0.88f))
+                    under.lines[line.text]?.let { UnderLine(it, 0.6f, Modifier) }
                 }
             }
-            LyricsFooter(lyrics, synced = false, timing = false, onTiming = {}, onSearch = onSearch, onOffset = null)
+            LyricsFooter(lyrics, synced = false, timing = false, onTiming = editTiming, onSearch = onSearch, onOffset = null, under = under, onEdit = editTiming, onShare = { shareLines(0) })
         }
         else -> {
             val conn = vm.c.playerConnection
@@ -1312,19 +1321,24 @@ private fun LyricsPanel(vm: MainViewModel, song: Song, positionState: androidx.c
                             .clip(RoundedCornerShape(12.dp))
                             .clickable(onClick = seek)
                             .padding(vertical = 9.dp, horizontal = 6.dp)
-                        when {
-                            line.text.isBlank() -> InstrumentalDots(active, mod)
-                            active && line.words.isNotEmpty() -> KaraokeLine(line, lyrics.offsetMs, vm.c.playerConnection, playing, live, mod)
+                        val below = under.lines[line.text]
+                        // With words under it, the two move, fade and are tapped as one.
+                        val own = if (below == null) mod else Modifier.fillMaxWidth()
+                        val sung = @Composable { when {
+                            line.text.isBlank() -> InstrumentalDots(active, own)
+                            active && line.words.isNotEmpty() -> KaraokeLine(line, lyrics.offsetMs, vm.c.playerConnection, playing, live, own)
                             else -> {
                                 val alpha by animateFloatAsState(if (active) 1f else if (i < current) 0.30f else 0.42f, tween(350), label = "lyric-alpha")
-                                Text(line.text, style = LyricStyle.copy(fontFamily = com.sonora.player.ui.theme.LocalAppFontFamily.current), color = White.copy(alpha = alpha), modifier = mod)
+                                Text(line.text, style = LyricStyle.copy(fontFamily = com.sonora.player.ui.theme.LocalAppFontFamily.current), color = White.copy(alpha = alpha), modifier = own)
                             }
-                        }
+                        } }
+                        if (below == null) sung() else Column(mod) { sung(); UnderLine(below, if (active) 0.8f else 0.36f, Modifier.padding(top = 3.dp)) }
                     }
                 }
                 }
                 LyricsFooter(
-                    lyrics, synced = true, timing = timing, onTiming = { timing = !timing }, onSearch = onSearch,
+                    lyrics, synced = true, timing = timing, onTiming = { if (lyrics.estimated) editTiming() else timing = !timing }, onSearch = onSearch,
+                    under = under, onEdit = { timing = false; editTiming() }, onShare = { shareLines(current) },
                     onOffset = if (lyrics.estimated) null else { delta -> scope.launch { vm.c.lyrics.adjustOffset(song.id, delta, lyrics) } },
                 )
             }
@@ -1332,6 +1346,46 @@ private fun LyricsPanel(vm: MainViewModel, song: Song, positionState: androidx.c
     }
     }
 }
+
+/** What's shown under the lyrics' lines, by line, and the choice of it. */
+private class UnderState(val mode: Int, val choices: List<Pair<Int, String>>, val lines: Map<String, String>, val status: String?, val onMode: (Int) -> Unit)
+
+@Composable
+private fun rememberUnder(vm: MainViewModel, song: Song, lyrics: Lyrics?): UnderState {
+    val wanted = vm.settings.collectAsStateWithLifecycle().value.lyricsUnder
+    val texts = remember(lyrics) { lyrics?.lines.orEmpty().map { it.text }.filter { it.isNotBlank() }.distinct() }
+    // Worked out off the main thread; null until then.
+    val latin by produceState<Map<String, String>?>(null, texts) {
+        value = null
+        value = withContext(Dispatchers.Default) { if (com.sonora.player.lyrics.Romanize.needed(texts.joinToString(" "))) texts.mapNotNull { t -> com.sonora.player.lyrics.Romanize.line(t)?.let { t to it } }.toMap() else emptyMap() }
+    }
+    val mode = if (wanted == 1 && latin?.isEmpty() == true || wanted == 2 && !com.sonora.player.data.Cloud.translate) 0 else wanted
+    var retry by remember { mutableStateOf(0) }
+    val meaning by produceState<Pair<Map<String, String>, String?>>(emptyMap<String, String>() to null, texts, mode == 2, retry) {
+        value = emptyMap<String, String>() to null
+        if (mode != 2 || texts.isEmpty()) return@produceState
+        value = emptyMap<String, String>() to "Translating…"
+        value = try {
+            val out = vm.c.translator.translate(song.title, song.artist, texts, com.sonora.player.lyrics.LyricsTranslator.language())
+            texts.zip(out).filter { it.second.isNotBlank() }.toMap() to null
+        } catch (e: com.sonora.player.lyrics.TranslateException) { emptyMap<String, String>() to e.message }
+    }
+    val choices = buildList {
+        add(0 to "Off")
+        if (!latin.isNullOrEmpty()) add(1 to "Latin letters")
+        if (com.sonora.player.data.Cloud.translate) add(2 to "Meaning")
+    }
+    return UnderState(mode, choices, if (mode == 1) latin.orEmpty() else if (mode == 2) meaning.first else emptyMap(), if (mode == 2) meaning.second else null) {
+        if (it == 2 && mode == 2) retry++
+        vm.c.settings.set(com.sonora.player.data.SettingsRepository.Keys.lyricsUnder, it)
+    }
+}
+
+@Composable
+private fun UnderLine(text: String, alpha: Float, modifier: Modifier) = Text(
+    text, color = White.copy(alpha = alpha), modifier = modifier,
+    style = PlainLyricStyle.copy(fontSize = 18.sp, lineHeight = 23.sp, fontFamily = com.sonora.player.ui.theme.LocalAppFontFamily.current),
+)
 
 /** Where the line being sung sits, as a share of the lyrics' visible height from the top. */
 private const val LYRIC_ANCHOR = 0.3f
@@ -1438,15 +1492,29 @@ private fun LyricsPill(label: String, icon: Int, onClick: () -> Unit) {
 
 /** Quiet footer: where the lyrics came from, timing adjustment (synced only), and "find other lyrics", in the player's glass. */
 @Composable
-private fun LyricsFooter(lyrics: Lyrics, synced: Boolean, timing: Boolean, onTiming: () -> Unit, onSearch: () -> Unit, onOffset: ((Long) -> Unit)?) {
+private fun LyricsFooter(lyrics: Lyrics, synced: Boolean, timing: Boolean, onTiming: () -> Unit, onSearch: () -> Unit, onOffset: ((Long) -> Unit)?, under: UnderState, onEdit: () -> Unit, onShare: () -> Unit) {
+    var choosing by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (timing && onOffset != null) {
+        if (choosing) {
+            Row(Modifier.glassPill(RoundedCornerShape(50)), verticalAlignment = Alignment.CenterVertically) {
+                under.choices.forEach { (mode, name) ->
+                    Text(
+                        name, color = White.copy(alpha = if (mode == under.mode) 1f else 0.6f), style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (mode == under.mode) FontWeight.Bold else null, maxLines = 1,
+                        modifier = Modifier.clickable { under.onMode(mode); choosing = false }.semantics { selected = mode == under.mode }.padding(horizontal = 14.dp, vertical = 9.dp),
+                    )
+                }
+            }
+        } else if (timing && onOffset != null) {
             Row(Modifier.glassPill(RoundedCornerShape(50)), verticalAlignment = Alignment.CenterVertically) {
                 Text("Earlier", color = White, style = MaterialTheme.typography.labelMedium,
                     modifier = Modifier.clickable { onOffset(500) }.padding(horizontal = 14.dp, vertical = 9.dp))
                 Text("%+.1fs".format(lyrics.offsetMs / 1000f), color = White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelMedium)
                 Text("Later", color = White, style = MaterialTheme.typography.labelMedium,
                     modifier = Modifier.clickable { onOffset(-500) }.padding(horizontal = 14.dp, vertical = 9.dp))
+                Box(Modifier.width(0.8.dp).height(18.dp).background(White.copy(alpha = 0.25f)))
+                Text("Line by line", color = White, style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.clickable(onClick = onEdit).padding(horizontal = 14.dp, vertical = 9.dp))
             }
         } else {
             Row(
@@ -1459,9 +1527,9 @@ private fun LyricsFooter(lyrics: Lyrics, synced: Boolean, timing: Boolean, onTim
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    when {
-                        lyrics.estimated -> "${lyrics.source} · timing estimated"
-                        synced -> "${lyrics.source} · synced"
+                    under.status ?: when {
+                        lyrics.estimated -> "${lyrics.source}, estimated"
+                        synced -> lyrics.source
                         else -> "${lyrics.source} · not synced"
                     },
                     style = MaterialTheme.typography.labelMedium, color = White.copy(alpha = 0.8f),
@@ -1470,10 +1538,17 @@ private fun LyricsFooter(lyrics: Lyrics, synced: Boolean, timing: Boolean, onTim
             }
         }
         Spacer(Modifier.weight(1f).widthIn(min = 8.dp))
-        if (onOffset != null) {
-            FooterCircle(L.drawable.lucide_ic_timer_reset, "Adjust timing", active = timing, onClick = onTiming)
-            Spacer(Modifier.width(8.dp))
+        // Nothing to choose from for a song already in our letters, without the translator.
+        if (!timing && under.choices.size > 1) {
+            FooterCircle(L.drawable.lucide_ic_languages, "Show the words another way", active = choosing || under.mode > 0) { choosing = !choosing }
+            if (!choosing) Spacer(Modifier.width(8.dp))
         }
+        if (choosing) return@Row
+        FooterCircle(L.drawable.lucide_ic_timer_reset, "Adjust timing", active = timing, onClick = onTiming)
+        if (timing) return@Row
+        Spacer(Modifier.width(8.dp))
+        FooterCircle(L.drawable.lucide_ic_share_2, "Share lyrics", onClick = onShare)
+        Spacer(Modifier.width(8.dp))
         FooterCircle(L.drawable.lucide_ic_search, "Find other lyrics", onClick = onSearch)
     }
 }
@@ -2002,6 +2077,11 @@ private fun androidx.compose.foundation.layout.BoxScope.MoreSheet(
                 add(Action("Go to artist", L.drawable.lucide_ic_mic_vocal) { onDismiss(); onCollapse(); actions.yt(a.browseId!!) })
             }
         }
+        add(Action("Share a card", L.drawable.lucide_ic_share_2) {
+            onDismiss()
+            com.sonora.player.ui.share.ShareCards.open = com.sonora.player.ui.share.ShareContent(state.title, state.artist, state.artUri, note = (localSong?.album ?: ytSong?.album?.name).orEmpty().takeIf { it != state.title && !it.startsWith("<") }.orEmpty())
+        })
+        if (com.sonora.player.data.Cloud.together) add(Action("Listen together", L.drawable.lucide_ic_users) { onDismiss(); onCollapse(); actions.together() })
         add(Action("Song story", L.drawable.lucide_ic_book_open) { onOpen(Sheet.STORY) })
         if (canMatchLyrics) add(Action("Find lyrics", L.drawable.lucide_ic_search) { onOpen(Sheet.LYRICS_SEARCH) })
         add(Action("Equalizer", L.drawable.lucide_ic_sliders_horizontal) { onDismiss(); onCollapse(); actions.equalizer() })
@@ -2329,6 +2409,7 @@ private fun SongAbout(vm: MainViewModel, state: PlayerState) {
     val source = when {
         com.sonora.player.data.RadioIds.isRadio(state.mediaId) -> "Internet radio"
         com.sonora.player.data.PodcastIds.isPodcast(state.mediaId) -> "Podcast"
+        com.sonora.player.youtube.YtIds.isSoundCloud(state.youtubeId) -> "SoundCloud"
         com.sonora.player.youtube.YtIds.videoId(state.mediaId) != null ->
             if (vm.downloadStates.collectAsStateWithLifecycle().value[com.sonora.player.youtube.YtIds.videoId(state.mediaId)] == com.sonora.player.playback.DlState.DONE) "Downloaded from YouTube Music" else "YouTube Music stream"
         song != null -> "File on this phone"
@@ -2367,13 +2448,15 @@ private fun LosslessNote(vm: MainViewModel, state: PlayerState) {
     val a = state.audio
     val s by vm.c.settings.state.collectAsStateWithLifecycle()
     if (a.codec == null) return
-    val yt = com.sonora.player.youtube.YtIds.videoId(state.mediaId) != null
+    val sc = com.sonora.player.youtube.YtIds.isSoundCloud(state.youtubeId)
+    val yt = state.youtubeId != null && !sc
     val radio = com.sonora.player.data.RadioIds.isRadio(state.mediaId)
     val saver = yt && (s.ytDataSaver || s.ytDataSaverWifi) && a.bitrate in 1 until 100_000
     val (title, body) = when {
         a.isLossless && a.isHiRes && !s.hiResOutput ->
             "Lossless, Hi-Res file" to "Turn on Hi-Res output in Settings to keep all ${a.bitDepth}-bit of it: with it off, Android gets 16-bit."
         a.isLossless -> "Lossless" to "This ${a.codec} file carries every bit of the original recording, untouched."
+        sc -> "Not lossless: SoundCloud stream" to "SoundCloud sends lossy audio (AAC, up to 160 kbps). Lossless plays from FLAC, ALAC or WAV files on your phone."
         yt -> "Not lossless: YouTube stream" to buildString {
             append("YouTube only sends lossy audio (Opus or AAC, about 128-160 kbps). ")
             append(if (saver) "Data saver is on, so this is its smaller stream. " else "Radioly always plays the best one it offers. ")

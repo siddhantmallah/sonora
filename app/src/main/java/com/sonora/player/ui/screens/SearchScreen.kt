@@ -176,7 +176,7 @@ fun SearchScreen(vm: MainViewModel, actions: UiActions) {
         ) {
             SearchField(
                 query, onChange = { query = it; if (it.isBlank()) submitted = "" },
-                onSubmit = { submit(query) }, onFocus = { focused = it },
+                onSubmit = { submit(query) }, onFocus = { focused = it }, onIdentify = if (com.sonora.player.data.Cloud.identify) ({ actions.identify() }) else null,
             )
         }
         val typing = query.isNotBlank() && query.trim() != submitted
@@ -220,7 +220,7 @@ fun SearchScreen(vm: MainViewModel, actions: UiActions) {
 }
 
 @Composable
-private fun SearchField(query: String, onChange: (String) -> Unit, onSubmit: () -> Unit, onFocus: (Boolean) -> Unit) {
+private fun SearchField(query: String, onChange: (String) -> Unit, onSubmit: () -> Unit, onFocus: (Boolean) -> Unit, onIdentify: (() -> Unit)? = null) {
     val focus = remember { FocusRequester() }
     val fill = MaterialTheme.colorScheme.surfaceContainerHighest
     // Fluid: once you type, a round Search button splits off the end of the bar like a drop pulling away, joined by a
@@ -272,6 +272,9 @@ private fun SearchField(query: String, onChange: (String) -> Unit, onSubmit: () 
                         .onFocusChanged { onFocus(it.isFocused) },
                 )
             }
+            if (query.isEmpty() && onIdentify != null) Box(
+                Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onIdentify), contentAlignment = Alignment.Center,
+            ) { LIcon(L.drawable.lucide_ic_mic, "Identify a song playing nearby", tint = MaterialTheme.colorScheme.onSurfaceVariant, size = 20.dp) }
             if (query.isNotEmpty()) {
                 Box(
                     Modifier.size(22.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f))
@@ -612,7 +615,7 @@ private fun SearchResults(vm: MainViewModel, actions: UiActions, query: String) 
                     }
                     val rest = shelves.map { if (it === top) it.copy(title = "", items = it.items.drop(1)) else it }.filter { it.items.isNotEmpty() }
                     if (shelves.isEmpty()) {
-                        item { EmptyState(L.drawable.lucide_ic_search_x, "No results", "Nothing on YouTube Music matches “$query”.") }
+                        item { EmptyState(L.drawable.lucide_ic_search_x, "No results", "Nothing on ${if (filter == YtSearchFilter.SOUNDCLOUD) "SoundCloud" else "YouTube Music"} matches “$query”.") }
                     } else {
                         // "All": swipeable song grid and card rows, like Home's shelves. A specific filter: a plain list.
                         shelves(rest.take((stage - 2).coerceAtLeast(0)), vm, actions, homeStyle = filter == YtSearchFilter.ALL)
@@ -736,7 +739,7 @@ private fun YouTubeSearch(vm: MainViewModel, actions: UiActions, query: String, 
         is Load.Loading -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         is Load.Error -> EmptyState(L.drawable.lucide_ic_wifi_off, "Search failed", r.message)
         is Load.Ready -> if (r.data.shelves.isEmpty()) {
-            EmptyState(L.drawable.lucide_ic_search_x, "No results", "Nothing on YouTube Music matches “$query”.")
+            EmptyState(L.drawable.lucide_ic_search_x, "No results", "Nothing on ${if (filter == YtSearchFilter.SOUNDCLOUD) "SoundCloud" else "YouTube Music"} matches “$query”.")
         } else YtSearchResults(vm, actions, r.data)
     }
 }

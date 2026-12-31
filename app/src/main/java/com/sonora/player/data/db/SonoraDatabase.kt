@@ -116,6 +116,13 @@ interface PlaylistDao {
     @Query("DELETE FROM playlist_songs WHERE playlistId = :id")
     suspend fun clearEntries(id: Long)
 
+    @Query("UPDATE playlist_songs SET songId = :to WHERE songId = :from")
+    suspend fun replaceSong(from: Long, to: Long)
+
+    /** After two copies became one, a playlist that had both would play it twice. */
+    @Query("DELETE FROM playlist_songs WHERE songId = :id AND entryId NOT IN (SELECT MIN(entryId) FROM playlist_songs WHERE songId = :id GROUP BY playlistId)")
+    suspend fun dropRepeats(id: Long)
+
     @Query("DELETE FROM playlists WHERE id = :id")
     suspend fun deletePlaylistRow(id: Long)
 
