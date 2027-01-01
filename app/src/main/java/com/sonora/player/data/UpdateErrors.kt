@@ -31,6 +31,9 @@ internal object UpdateErrors {
         else -> "The update couldn't be installed. $AGAIN"
     }
 
+    /** Android would refuse the same file again: it is for other phones, or for a Radioly signed by someone else. */
+    fun canRetry(status: Int) = status != PackageInstaller.STATUS_FAILURE_INCOMPATIBLE && status != PackageInstaller.STATUS_FAILURE_CONFLICT
+
     private const val AGAIN = "Try again in a moment."
     private const val FULL = "Your phone is out of space. Free some up, then try again."
 

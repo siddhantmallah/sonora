@@ -37,7 +37,8 @@ sealed interface UpdateState {
     data class Installing(val info: UpdateInfo) : UpdateState
     /** Android needs "Install unknown apps" allowed for Radioly first. */
     data class NeedsPermission(val info: UpdateInfo) : UpdateState
-    data class Failed(val message: String, val info: UpdateInfo? = null) : UpdateState
+    /** [retry]: whether trying the same update again could go any better. */
+    data class Failed(val message: String, val info: UpdateInfo? = null, val retry: Boolean = true) : UpdateState
 }
 
 /**
@@ -198,10 +199,10 @@ class Updater(private val context: Context, private val http: OkHttpClient) {
         }
     }
 
-    internal fun onInstallFailed(message: String) {
+    internal fun onInstallFailed(message: String, retry: Boolean = true) {
         prefs.edit().remove(UpdatedReceiver.KEY_UPDATING_TO).apply()
         val info = (_state.value as? UpdateState.Installing)?.info
-        _state.value = UpdateState.Failed(message, info)
+        _state.value = UpdateState.Failed(message, info, retry)
     }
 
     companion object {
@@ -243,13 +244,13 @@ class InstallResultReceiver : BroadcastReceiver() {
             else -> {
                 val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "status $status"
                 Log.w("SonoraUpdate", "install failed ($status): $msg")
-                failed(context, UpdateErrors.install(status))
+                failed(context, UpdateErrors.install(status), UpdateErrors.canRetry(status))
             }
         }
     }
 
-    private fun failed(context: Context, message: String) {
-        runCatching { (context.applicationContext as com.sonora.player.SonoraApp).container.updater.onInstallFailed(message) }
+    private fun failed(context: Context, message: String, retry: Boolean = true) {
+        runCatching { (context.applicationContext as com.sonora.player.SonoraApp).container.updater.onInstallFailed(message, retry) }
     }
 
     /** Whether one of Radioly's screens is in front (a playback service alone doesn't count). */

@@ -44,6 +44,11 @@ class UpdateErrorsTest {
         assertTrue("an hour" in UpdateErrors.check(technical[7]))
     }
 
+    @Test fun tryAgainIsOnlyOfferedWhenItCouldHelp() {
+        // PackageInstaller: 4 is a damaged file, 5 another signature, 6 no space, 7 another kind of phone.
+        assertEquals(listOf(5, 7), (1..8).filterNot { UpdateErrors.canRetry(it) })
+    }
+
     @Test fun theRealCauseIsFoundInside() {
         assertEquals(UpdateErrors.download(technical[6]), UpdateErrors.download(IOException("wrapped", technical[6])))
         assertEquals(UpdateErrors.check(technical[0]), UpdateErrors.check(RuntimeException(technical[0])))

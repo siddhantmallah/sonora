@@ -61,7 +61,8 @@ fun UpdatePanel(updater: Updater) {
             )
         }
         UpdateBody(state, updater) { info -> scope.launch { updater.downloadAndInstall(info) } }
-        if (state is UpdateState.Idle || state is UpdateState.UpToDate || state is UpdateState.Failed && (state as UpdateState.Failed).info == null) {
+        val failed = state as? UpdateState.Failed
+        if (state is UpdateState.Idle || state is UpdateState.UpToDate || failed != null && (failed.info == null || !failed.retry)) {
             AppButton(small = true, solid = false, onClick = { scope.launch { updater.check(force = true) } }) { Text("Check for updates") }
         }
     }
@@ -98,7 +99,7 @@ private fun UpdateBody(state: UpdateState, updater: Updater, start: (UpdateInfo)
         }
         is UpdateState.Failed -> {
             Text(state.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-            state.info?.let { info -> AppButton(small = true, onClick = { start(info) }) { Text("Try again") } }
+            state.info?.takeIf { state.retry }?.let { info -> AppButton(small = true, onClick = { start(info) }) { Text("Try again") } }
         }
         else -> Unit
     }
@@ -136,7 +137,9 @@ fun UpdatePrompt(updater: Updater) {
             if (state is UpdateState.Installing) TextButton(onClick = { open = false }) { Text("OK") }
         },
         dismissButton = {
-            if (!busy && state !is UpdateState.Installing) TextButton(onClick = { updater.snooze(info.version); open = false }) { Text("Later") }
+            if (!busy && state !is UpdateState.Installing) TextButton(onClick = { updater.snooze(info.version); open = false }) {
+                Text(if ((state as? UpdateState.Failed)?.retry == false) "OK" else "Later")
+            }
         },
     )
 }
