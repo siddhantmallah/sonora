@@ -14,7 +14,23 @@ object WhatsNew {
     data class Release(val version: String, val date: String, val headline: String, val new: List<Item>, val fixed: List<Item>)
 
     /** The Play build starts its own history at its first release (the GitHub build's notes cover features it doesn't have). */
-    val releases: List<Release> get() = if (BuildConfig.PLAY) playReleases else fullReleases
+    val releases: List<Release> get() = when {
+        BuildConfig.PLAY -> playReleases
+        BuildConfig.SELF_UPDATE -> updaterReleases + fullReleases
+        else -> fullReleases
+    }
+
+    /** Releases that only changed how Radioly updates itself: nothing new for builds a store updates. */
+    private val updaterReleases: List<Release> = listOf(
+        Release(
+            "1.11.1", "1 Jan 2027", "Clearer updates",
+            new = emptyList(),
+            fixed = listOf(
+                Item("When an update fails", "Radioly says what went wrong in plain words, like no internet or no space left, and what to do about it."),
+                Item("Try again", "It only shows when trying again could help."),
+            ),
+        ),
+    )
 
     private val playReleases: List<Release> = listOf(
         Release(
@@ -434,6 +450,8 @@ object WhatsNew {
     fun justUpdated(c: Context): Boolean {
         val seen = prefs(c).getInt("seen_code", 0)
         if (seen >= BuildConfig.VERSION_CODE) return false
+        // Nothing to tell about this version in this build: don't announce the last one again.
+        if (releases.none { it.version == BuildConfig.VERSION_NAME }) { markSeen(c); return false }
         if (seen == 0) {
             // No record yet: either a fresh install, or an update from a version before this feature.
             val info = runCatching { c.packageManager.getPackageInfo(c.packageName, 0) }.getOrNull()

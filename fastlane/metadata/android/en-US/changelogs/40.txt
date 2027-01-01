@@ -1,0 +1,1 @@
+• Nothing new in this version: it only improves the built-in updater, which this build does not have
