@@ -63,7 +63,7 @@ class Updater(private val context: Context, private val http: OkHttpClient) {
             runCatching {
                 val req = Request.Builder().url(API_LATEST).header("Accept", "application/vnd.github+json").build()
                 http.newCall(req).execute().use { r ->
-                    if (!r.isSuccessful) error("GitHub said ${r.code}")
+                    if (!r.isSuccessful) throw HttpFailure(r.code)
                     val o = JSONObject(r.body.string())
                     val tag = o.getString("tag_name").removePrefix("v")
                     val assets = o.optJSONArray("assets")
@@ -80,7 +80,10 @@ class Updater(private val context: Context, private val http: OkHttpClient) {
                     if (url == null || !isNewer(tag, currentVersion)) UpdateState.UpToDate
                     else UpdateState.Available(UpdateInfo(tag, o.optString("body"), url, size, o.optString("html_url")))
                 }
-            }.getOrElse { UpdateState.Failed("Couldn't check for updates (${it.message ?: "no connection"})") }
+            }.getOrElse {
+                Log.w("SonoraUpdate", "check failed", it)
+                UpdateState.Failed(UpdateErrors.check(it))
+            }
         }
         prefs.edit().putLong("last_check", now).apply()
         _state.value = result
@@ -129,7 +132,7 @@ class Updater(private val context: Context, private val http: OkHttpClient) {
             runCatching {
                 dir.apply { mkdirs(); listFiles()?.forEach { it.delete() } }
                 http.newCall(Request.Builder().url(info.apkUrl).build()).execute().use { r ->
-                    if (!r.isSuccessful) error("download failed (${r.code})")
+                    if (!r.isSuccessful) throw HttpFailure(r.code)
                     val total = r.body.contentLength().takeIf { it > 0 } ?: info.sizeBytes
                     r.body.byteStream().use { input ->
                         out.outputStream().use { o ->
@@ -151,7 +154,8 @@ class Updater(private val context: Context, private val http: OkHttpClient) {
             }.getOrElse {
                 // A cut-off download (no connection, disk full) is useless: don't leave tens of MB of it in the cache.
                 out.delete()
-                _state.value = UpdateState.Failed("Download failed (${it.message})", info)
+                Log.w("SonoraUpdate", "download failed", it)
+                _state.value = UpdateState.Failed(UpdateErrors.download(it), info)
                 null
             }
         } ?: return
@@ -189,7 +193,8 @@ class Updater(private val context: Context, private val http: OkHttpClient) {
             _state.value = UpdateState.Installing(info)
         }.onFailure {
             prefs.edit().remove(UpdatedReceiver.KEY_UPDATING_TO).apply()
-            _state.value = UpdateState.Failed("Couldn't start the install (${it.message})", info)
+            Log.w("SonoraUpdate", "install not started", it)
+            _state.value = UpdateState.Failed(UpdateErrors.start(it), info)
         }
     }
 
@@ -224,21 +229,21 @@ class InstallResultReceiver : BroadcastReceiver() {
                 @Suppress("DEPRECATION")
                 val confirm = (if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
                 else intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT))?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    ?: return failed(context, "Install didn't finish (no confirm screen)")
+                    ?: return failed(context, "Android didn't ask to confirm the update. Try again in a moment.")
                 // Android blocks activity starts from the background (silently), so when Radioly isn't on screen the
                 // confirm screen waits behind a notification instead.
                 val shown = appOnScreen() && runCatching { context.startActivity(confirm) }.isSuccess
                 // With notifications off too, nothing would ever ask: let Settings offer "Try again" instead of
                 // sitting at "Installing…" for good.
                 if (!shown && !UpdatedReceiver.notifyConfirm(context, confirm)) {
-                    failed(context, "The update is ready: tap Try again to install it")
+                    failed(context, "The update is ready. Tap Try again to install it.")
                 }
             }
             PackageInstaller.STATUS_SUCCESS -> Log.d("SonoraUpdate", "installed")
             else -> {
                 val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "status $status"
-                Log.d("SonoraUpdate", "install failed: $msg")
-                failed(context, "Install didn't finish ($msg)")
+                Log.w("SonoraUpdate", "install failed ($status): $msg")
+                failed(context, UpdateErrors.install(status))
             }
         }
     }
